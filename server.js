@@ -15,6 +15,7 @@ const clientRoutes = require('./src/routes/clients');
 const domainRoutes = require('./src/routes/domains');
 const healthRoutes = require('./src/routes/health');
 const incidentRoutes = require('./src/routes/incidents');
+const adminRoutes = require('./src/routes/admin');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -61,6 +62,9 @@ app.use('/api/domains', domainRoutes);
 
 // Incident log routes (auth + standard rate-limit handled internally)
 app.use('/api/incidents', incidentRoutes);
+
+// Admin routes (auth + admin role check handled internally)
+app.use('/api/admin', adminRoutes);
 
 // ============================================================================
 // 404 HANDLER

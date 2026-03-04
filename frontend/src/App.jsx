@@ -8,14 +8,20 @@ import { Layout } from './components/Layout';
 import { Login } from './pages/Login';
 import { Signup } from './pages/Signup';
 
-// Protected Pages (Placeholders for now)
-const Dashboard = () => <div className="glass-panel"><h1 className="text-2xl font-bold mb-4">Dashboard</h1><p className="text-text-muted">Overview coming soon.</p></div>;
-const Domains = () => <div className="glass-panel"><h1 className="text-2xl font-bold mb-4">Domains</h1><p className="text-text-muted">Domain list coming soon.</p></div>;
-const DomainDetail = () => <div className="glass-panel"><h1 className="text-2xl font-bold mb-4">Domain Detail</h1><p className="text-text-muted">Domain view coming soon.</p></div>;
-const Clients = () => <div className="glass-panel"><h1 className="text-2xl font-bold mb-4">Clients</h1><p className="text-text-muted">Clients management coming soon.</p></div>;
-const Incidents = () => <div className="glass-panel"><h1 className="text-2xl font-bold mb-4">Incidents</h1><p className="text-text-muted">Incident feed coming soon.</p></div>;
-const Billing = () => <div className="glass-panel"><h1 className="text-2xl font-bold mb-4">Billing</h1><p className="text-text-muted">Billing view coming soon.</p></div>;
-const Settings = () => <div className="glass-panel"><h1 className="text-2xl font-bold mb-4">Settings</h1><p className="text-text-muted">Settings view coming soon.</p></div>;
+// Protected Pages
+import { Dashboard } from './pages/Dashboard';
+import { Domains } from './pages/Domains';
+import { DomainDetail } from './pages/DomainDetail';
+import { Clients } from './pages/Clients';
+import { Incidents } from './pages/Incidents';
+import { Billing } from './pages/Billing';
+import { Settings } from './pages/Settings';
+
+// Admin Pages
+import { AdminDashboard } from './pages/admin/AdminDashboard';
+import { AdminAgencies } from './pages/admin/AdminAgencies';
+import { AdminDomains } from './pages/admin/AdminDomains';
+import { AdminIncidents } from './pages/admin/AdminIncidents';
 
 export default function App() {
   return (
@@ -25,7 +31,14 @@ export default function App() {
           {/* Public Auth Routes */}
           <Route path="/login" element={<Login />} />
           <Route path="/signup" element={<Signup />} />
-          <Route path="/forgot-password" element={<div className="p-8 text-center">Forgot password currently unsupported without email setup.</div>} />
+          <Route path="/forgot-password" element={
+            <div className="min-h-screen flex items-center justify-center p-4">
+              <div className="glass-panel max-w-md w-full text-center p-8">
+                <h2 className="mb-4">Password Reset</h2>
+                <p className="text-secondary">Forgot password is currently unsupported without email setup.</p>
+              </div>
+            </div>
+          } />
 
           {/* Protected Area */}
           <Route element={<ProtectedRoute />}>
@@ -38,6 +51,12 @@ export default function App() {
               <Route path="/incidents" element={<Incidents />} />
               <Route path="/billing" element={<Billing />} />
               <Route path="/settings" element={<Settings />} />
+
+              {/* Admin Routes */}
+              <Route path="/admin" element={<AdminDashboard />} />
+              <Route path="/admin/agencies" element={<AdminAgencies />} />
+              <Route path="/admin/domains" element={<AdminDomains />} />
+              <Route path="/admin/incidents" element={<AdminIncidents />} />
             </Route>
           </Route>
 

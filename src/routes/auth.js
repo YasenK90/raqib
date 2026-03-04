@@ -212,13 +212,21 @@ router.get('/me', requireAuth, async (req, res) => {
             .select('id, name, email, logo_url, whatsapp_number, subscription_status, plan_tier, max_domains, created_at')
             .single();
 
+        // Check admin status
+        const adminEmails = (process.env.ADMIN_EMAILS || '')
+            .split(',')
+            .map(e => e.trim().toLowerCase())
+            .filter(Boolean);
+        const isAdmin = adminEmails.includes(req.user.email.toLowerCase());
+
         return res.status(200).json({
             success: true,
             user: {
                 id: req.user.id,
                 email: req.user.email
             },
-            agency: agency || null
+            agency: agency || null,
+            is_admin: isAdmin
         });
     } catch (err) {
         console.error('[Auth] Me error:', err.message);

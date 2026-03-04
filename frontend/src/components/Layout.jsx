@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 
 export const Layout = () => {
-    const { user, agency, logout } = useAuth();
+    const { user, agency, isAdmin, logout } = useAuth();
     const navigate = useNavigate();
+    const [mobileOpen, setMobileOpen] = useState(false);
 
     const handleLogout = async () => {
         await logout();
@@ -20,70 +21,111 @@ export const Layout = () => {
         { name: 'Settings', path: '/settings', icon: 'M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z M15 12a3 3 0 11-6 0 3 3 0 016 0z' },
     ];
 
+    const adminNavItems = [
+        { name: 'Overview', path: '/admin', icon: 'M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z' },
+        { name: 'Agencies', path: '/admin/agencies', icon: 'M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4' },
+        { name: 'All Domains', path: '/admin/domains', icon: 'M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z' },
+        { name: 'All Incidents', path: '/admin/incidents', icon: 'M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z' },
+    ];
+
+    const NavSection = ({ items }) => (
+        <nav className="sidebar-nav">
+            {items.map(item => (
+                <NavLink
+                    key={item.path}
+                    to={item.path}
+                    end={item.path === '/admin'}
+                    onClick={() => setMobileOpen(false)}
+                    className={({ isActive }) =>
+                        `nav-link${isActive ? ' active' : ''}`
+                    }
+                >
+                    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d={item.icon} />
+                    </svg>
+                    {item.name}
+                </NavLink>
+            ))}
+        </nav>
+    );
+
+    const SidebarContent = () => (
+        <>
+            {/* Brand */}
+            <div className="sidebar-brand">
+                <div className="brand-icon">
+                    {agency?.name?.charAt(0) || 'M'}
+                </div>
+                <div className="brand-name">
+                    Monitor<span>SaaS</span>
+                </div>
+            </div>
+
+            {/* Main Navigation */}
+            <NavSection items={navItems} />
+
+            {/* Admin Section */}
+            {isAdmin && (
+                <>
+                    <div className="sidebar-separator">
+                        <span>Admin</span>
+                    </div>
+                    <NavSection items={adminNavItems} />
+                </>
+            )}
+
+            {/* User Footer */}
+            <div className="sidebar-footer">
+                <div className="sidebar-user">
+                    <div className="user-avatar">
+                        {agency?.name?.charAt(0) || user?.email?.charAt(0)?.toUpperCase() || '?'}
+                    </div>
+                    <div className="user-info">
+                        <div className="user-name">{agency?.name || 'Agency'}</div>
+                        <div className="user-email">{user?.email}</div>
+                    </div>
+                </div>
+                <button onClick={handleLogout} className="btn-logout">
+                    <svg style={{ width: '16px', height: '16px' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                    </svg>
+                    Sign out
+                </button>
+            </div>
+        </>
+    );
+
     return (
-        <div className="flex h-screen overflow-hidden">
-            {/* Sidebar */}
-            <aside className="w-64 glass-panel border-y-0 border-l-0 rounded-none flex-col justify-between h-full hidden md:flex">
-                <div>
-                    <div className="flex items-center gap-2 mb-8 px-4">
-                        <div className="w-8 h-8 rounded bg-accent-primary flex items-center justify-center font-bold text-white shadow-[0_0_15px_rgba(124,58,237,0.5)]">
-                            {agency?.name?.charAt(0) || 'M'}
-                        </div>
-                        <span className="font-bold text-lg tracking-tight">Monitor<span className="text-muted font-normal">SaaS</span></span>
-                    </div>
-
-                    <nav className="flex-col gap-2 px-2">
-                        {navItems.map(item => (
-                            <NavLink
-                                key={item.path}
-                                to={item.path}
-                                className={({ isActive }) =>
-                                    `flex items-center gap-3 px-3 py-2.5 rounded-md transition-all ${isActive
-                                        ? 'bg-accent-primary/10 text-accent-primary border border-accent-primary/20 shadow-[inset_0_0_12px_rgba(124,58,237,0.1)]'
-                                        : 'text-text-muted hover:text-text-main hover:bg-surface-hover'
-                                    }`
-                                }
-                            >
-                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d={item.icon} />
-                                </svg>
-                                <span className="font-medium text-sm">{item.name}</span>
-                            </NavLink>
-                        ))}
-                    </nav>
-                </div>
-
-                <div className="p-4 border-t border-surface-border">
-                    <div className="flex items-center justify-between mb-4">
-                        <div className="overflow-hidden">
-                            <p className="text-sm font-semibold truncate">{agency?.name}</p>
-                            <p className="text-xs text-text-muted truncate">{user?.email}</p>
-                        </div>
-                    </div>
-                    <button
-                        onClick={handleLogout}
-                        className="w-full btn btn-secondary text-sm text-text-muted hover:text-danger hover:border-danger/30"
-                    >
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" /></svg>
-                        Sign out
-                    </button>
-                </div>
+        <div className="app-layout">
+            {/* Desktop Sidebar */}
+            <aside className="sidebar">
+                <SidebarContent />
             </aside>
 
-            {/* Main Content */}
-            <main className="flex-1 flex flex-col h-full overflow-hidden relative">
-                <div className="absolute top-0 right-0 p-8 pt-0 w-[500px] h-[500px] bg-accent-primary/5 rounded-full blur-[120px] pointer-events-none -z-10" />
+            {/* Mobile Sidebar Overlay */}
+            {mobileOpen && (
+                <>
+                    <div className="mobile-sidebar-overlay" onClick={() => setMobileOpen(false)} />
+                    <aside className="mobile-sidebar">
+                        <SidebarContent />
+                    </aside>
+                </>
+            )}
 
+            {/* Main Content */}
+            <main className="main-content">
                 {/* Mobile Header */}
-                <header className="md:hidden h-16 glass-panel border-x-0 border-t-0 rounded-none flex items-center justify-between px-4 z-10">
-                    <span className="font-bold">MonitorSaaS</span>
-                    <button className="p-2 text-text-muted">
-                        <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h16" /></svg>
+                <header className="mobile-header">
+                    <span className="font-bold" style={{ fontSize: '1rem' }}>MonitorSaaS</span>
+                    <button className="btn-icon" onClick={() => setMobileOpen(true)}>
+                        <svg style={{ width: '22px', height: '22px' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h16" />
+                        </svg>
                     </button>
                 </header>
 
                 {/* Page Content */}
-                <div className="flex-1 overflow-y-auto p-4 md:p-8 z-10">
+                <div className="page-content">
                     <Outlet />
                 </div>
             </main>

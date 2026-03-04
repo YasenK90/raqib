@@ -26,32 +26,32 @@ export const Incidents = () => {
         }
     };
 
-    useEffect(() => {
-        fetchIncidents();
-    }, [filters]);
+    useEffect(() => { fetchIncidents(); }, [filters]);
 
-    const severityBadge = (sav) => {
+    const severityBadge = (sev) => {
         const cls = {
             critical: 'badge-danger',
             high: 'badge-danger',
             medium: 'badge-warning',
             low: 'badge-neutral'
-        }[sav] || 'badge-neutral';
-        return <span className={`badge ${cls}`}>{sav}</span>;
+        }[sev] || 'badge-neutral';
+        return <span className={`badge ${cls}`}>{sev}</span>;
     };
 
     return (
-        <div className="space-y-6">
-            <div>
-                <h1 className="text-2xl font-bold mb-1">Incident Log</h1>
-                <p className="text-text-muted">Comprehensive history of all automated alerts across monitored domains.</p>
+        <div className="space-y-6 animate-fade-in">
+            <div className="page-header">
+                <h1>Incident Log</h1>
+                <p>Comprehensive history of all automated alerts across monitored domains.</p>
             </div>
 
+            {/* Filters */}
             <div className="glass-panel p-4 flex flex-wrap gap-4 items-end">
-                <div className="form-group mb-0">
+                <div className="form-group" style={{ marginBottom: 0 }}>
                     <label className="form-label">Type</label>
                     <select
-                        className="form-input py-1.5"
+                        className="form-input"
+                        style={{ padding: '0.375rem 2rem 0.375rem 0.75rem' }}
                         value={filters.type}
                         onChange={e => setFilters({ ...filters, type: e.target.value, page: 1 })}
                     >
@@ -62,11 +62,11 @@ export const Incidents = () => {
                         <option value="ssl_warning">SSL Warning</option>
                     </select>
                 </div>
-
-                <div className="form-group mb-0">
+                <div className="form-group" style={{ marginBottom: 0 }}>
                     <label className="form-label">Severity</label>
                     <select
-                        className="form-input py-1.5"
+                        className="form-input"
+                        style={{ padding: '0.375rem 2rem 0.375rem 0.75rem' }}
                         value={filters.severity}
                         onChange={e => setFilters({ ...filters, severity: e.target.value, page: 1 })}
                     >
@@ -77,18 +77,24 @@ export const Incidents = () => {
                         <option value="low">Low</option>
                     </select>
                 </div>
-
-                <div className="ml-auto text-sm text-text-muted">
+                <div className="ml-auto text-sm text-secondary">
                     Showing {incidents.length} of {pagination?.total || 0} incidents
                 </div>
             </div>
 
+            {/* Table */}
             <div className="glass-panel p-0 overflow-hidden">
                 {loading ? (
-                    <div className="p-8 text-center text-text-muted">Loading incidents...</div>
+                    <div className="p-8 text-center text-secondary">Loading incidents...</div>
                 ) : incidents.length === 0 ? (
-                    <div className="p-12 text-center text-text-muted">
-                        <p>No incidents found matching these filters.</p>
+                    <div className="empty-state">
+                        <div className="empty-icon">
+                            <svg style={{ width: '24px', height: '24px' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            </svg>
+                        </div>
+                        <h3>No incidents found</h3>
+                        <p>No incidents match the selected filters.</p>
                     </div>
                 ) : (
                     <div className="table-container">
@@ -102,20 +108,20 @@ export const Incidents = () => {
                                     <th>Details</th>
                                 </tr>
                             </thead>
-                            <tbody className="text-sm">
+                            <tbody>
                                 {incidents.map(inc => (
                                     <tr key={inc.id}>
-                                        <td className="text-text-muted whitespace-nowrap">
+                                        <td className="text-secondary whitespace-nowrap">
                                             {new Date(inc.created_at).toLocaleString()}
                                         </td>
                                         <td className="font-medium">
-                                            <Link to={`/domains/${inc.domain.id}`} className="hover:underline text-white">
+                                            <Link to={`/domains/${inc.domain.id}`} style={{ color: 'var(--text-primary)', textDecoration: 'none' }}>
                                                 {inc.domain.url}
                                             </Link>
                                         </td>
                                         <td className="capitalize">{inc.type.replace('_', ' ')}</td>
                                         <td>{severityBadge(inc.severity)}</td>
-                                        <td className="text-text-muted max-w-xs truncate">
+                                        <td className="text-secondary truncate" style={{ maxWidth: '220px' }}>
                                             {inc.type === 'defacement' && `Variance: ${inc.details.variance?.toFixed(1)}%`}
                                             {inc.type === 'downtime' && `Status: ${inc.details.status_code || 'Timeout'}`}
                                             {inc.type.includes('ssl') && inc.details.message}
@@ -128,20 +134,23 @@ export const Incidents = () => {
                 )}
             </div>
 
+            {/* Pagination */}
             {pagination && pagination.totalPages > 1 && (
-                <div className="flex justify-center gap-2">
+                <div className="flex justify-center items-center gap-3">
                     <button
-                        className="btn btn-secondary text-sm px-3 py-1"
+                        className="btn btn-secondary"
+                        style={{ padding: '0.375rem 0.75rem', fontSize: '0.8125rem' }}
                         disabled={pagination.page <= 1}
                         onClick={() => setFilters(f => ({ ...f, page: f.page - 1 }))}
                     >
                         Previous
                     </button>
-                    <span className="flex items-center text-sm text-text-muted px-2">
+                    <span className="text-sm text-secondary">
                         Page {pagination.page} of {pagination.totalPages}
                     </span>
                     <button
-                        className="btn btn-secondary text-sm px-3 py-1"
+                        className="btn btn-secondary"
+                        style={{ padding: '0.375rem 0.75rem', fontSize: '0.8125rem' }}
                         disabled={pagination.page >= pagination.totalPages}
                         onClick={() => setFilters(f => ({ ...f, page: f.page + 1 }))}
                     >

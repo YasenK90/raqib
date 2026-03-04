@@ -4,17 +4,15 @@ import { api } from '../lib/api';
 
 const StatusBadge = ({ status }) => {
     const map = {
-        healthy: { label: 'Online', class: 'badge-success' },
-        down: { label: 'Offline', class: 'badge-danger' },
-        defaced: { label: 'Defaced', class: 'badge-danger' },
-        ssl_warning: { label: 'SSL Warning', class: 'badge-warning' },
-        pending: { label: 'Pending', class: 'badge-neutral' },
+        healthy: { label: 'Online', cls: 'badge-success' },
+        down: { label: 'Offline', cls: 'badge-danger' },
+        defaced: { label: 'Defaced', cls: 'badge-danger' },
+        ssl_warning: { label: 'SSL Warning', cls: 'badge-warning' },
+        pending: { label: 'Pending', cls: 'badge-neutral' },
     };
-
     const config = map[status] || map.pending;
-
     return (
-        <span className={`badge ${config.class}`}>
+        <span className={`badge ${config.cls}`}>
             <span className={`status-dot status-${status}`} />
             {config.label}
         </span>
@@ -49,9 +47,7 @@ export const Domains = () => {
         }
     };
 
-    useEffect(() => {
-        fetchData();
-    }, []);
+    useEffect(() => { fetchData(); }, []);
 
     const handleAddDomain = async (e) => {
         e.preventDefault();
@@ -77,28 +73,32 @@ export const Domains = () => {
     };
 
     return (
-        <div className="space-y-6">
+        <div className="space-y-6 animate-fade-in">
             <div className="flex justify-between items-center">
-                <div>
-                    <h1 className="text-2xl font-bold mb-1">Domains</h1>
-                    <p className="text-text-muted">Manage the websites you are monitoring.</p>
+                <div className="page-header" style={{ marginBottom: 0 }}>
+                    <h1>Domains</h1>
+                    <p>Manage the websites you are monitoring.</p>
                 </div>
-                <button className="btn btn-primary" onClick={() => setIsAddOpen(true)}>
-                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" /></svg>
+                <button id="add-domain-btn" className="btn btn-primary" onClick={() => setIsAddOpen(true)}>
+                    <svg style={{ width: '16px', height: '16px' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
+                    </svg>
                     Add Domain
                 </button>
             </div>
 
             <div className="glass-panel p-0 overflow-hidden">
                 {loading ? (
-                    <div className="p-8 text-center text-text-muted">Loading domains...</div>
+                    <div className="p-8 text-center text-secondary">Loading domains...</div>
                 ) : domains.length === 0 ? (
-                    <div className="p-12 text-center">
-                        <div className="w-16 h-16 rounded-full bg-surface-hover mx-auto flex items-center justify-center mb-4">
-                            <svg className="w-8 h-8 text-text-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9" /></svg>
+                    <div className="empty-state">
+                        <div className="empty-icon">
+                            <svg style={{ width: '24px', height: '24px' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9" />
+                            </svg>
                         </div>
-                        <h3 className="text-lg font-medium mb-2">No domains monitored yet</h3>
-                        <p className="text-text-muted max-w-sm mx-auto mb-6">Start monitoring your clients' websites for defacement, downtime, and SSL expiry.</p>
+                        <h3>No domains monitored yet</h3>
+                        <p>Start monitoring your clients' websites for defacement, downtime, and SSL expiry.</p>
                         <button className="btn btn-primary" onClick={() => setIsAddOpen(true)}>Add your first domain</button>
                     </div>
                 ) : (
@@ -117,21 +117,25 @@ export const Domains = () => {
                                 {domains.map(domain => (
                                     <tr key={domain.id}>
                                         <td>
-                                            <div className="font-medium flex items-center gap-2">
+                                            <div className="flex items-center gap-2 font-medium">
                                                 {domain.url}
-                                                {!domain.is_active && <span className="text-xs text-text-muted px-2 py-0.5 rounded bg-surface border border-surface-border">Paused</span>}
+                                                {!domain.is_active && (
+                                                    <span className="badge badge-neutral" style={{ fontSize: '0.625rem' }}>Paused</span>
+                                                )}
                                             </div>
                                         </td>
-                                        <td className="text-text-muted">{domain.client?.name || 'Unknown'}</td>
+                                        <td className="text-secondary">{domain.client?.name || 'Unknown'}</td>
                                         <td><StatusBadge status={domain.last_status} /></td>
-                                        <td className="text-text-muted text-sm text-nowrap">
+                                        <td className="text-secondary text-sm whitespace-nowrap">
                                             {domain.last_checked_at ? new Date(domain.last_checked_at).toLocaleString() : 'Never'}
                                         </td>
                                         <td className="text-right">
                                             <div className="flex items-center justify-end gap-2">
-                                                <Link to={`/domains/${domain.id}`} className="btn btn-secondary !py-1 !px-3 text-sm">View</Link>
-                                                <button onClick={() => handleDelete(domain.id)} className="p-1.5 text-text-muted hover:text-danger rounded shadow-sm hover:bg-surface-hover transition-colors">
-                                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                                                <Link to={`/domains/${domain.id}`} className="btn btn-secondary" style={{ padding: '0.25rem 0.75rem', fontSize: '0.75rem' }}>View</Link>
+                                                <button onClick={() => handleDelete(domain.id)} className="btn-icon danger">
+                                                    <svg style={{ width: '15px', height: '15px' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                                    </svg>
                                                 </button>
                                             </div>
                                         </td>
@@ -143,16 +147,21 @@ export const Domains = () => {
                 )}
             </div>
 
+            {/* Add Domain Modal */}
             {isAddOpen && (
                 <div className="modal-overlay" onClick={() => setIsAddOpen(false)}>
                     <div className="modal-content" onClick={e => e.stopPropagation()}>
                         <div className="modal-header">
-                            <h2 className="text-xl font-bold m-0">Add Domain</h2>
-                            <button onClick={() => setIsAddOpen(false)} className="text-text-muted hover:text-white">✕</button>
+                            <h2>Add Domain</h2>
+                            <button className="btn-icon" onClick={() => setIsAddOpen(false)}>
+                                <svg style={{ width: '18px', height: '18px' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
+                                </svg>
+                            </button>
                         </div>
                         <form onSubmit={handleAddDomain}>
                             <div className="modal-body space-y-4">
-                                {addError && <div className="p-3 bg-danger/10 border border-danger/20 text-danger text-sm rounded">{addError}</div>}
+                                {addError && <div className="alert alert-danger">{addError}</div>}
                                 <div className="form-group">
                                     <label className="form-label">Client</label>
                                     {clients.length > 0 ? (
@@ -160,8 +169,8 @@ export const Domains = () => {
                                             {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                                         </select>
                                     ) : (
-                                        <div className="text-sm text-warning p-3 bg-warning/10 border border-warning/20 rounded">
-                                            You must <Link to="/clients" className="font-bold underline">add a client</Link> before adding domains.
+                                        <div className="alert alert-warning">
+                                            You must <Link to="/clients" className="font-bold" style={{ textDecoration: 'underline' }}>add a client</Link> before adding domains.
                                         </div>
                                     )}
                                 </div>

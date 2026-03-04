@@ -7,6 +7,7 @@ const AuthContext = createContext({});
 export const AuthProvider = ({ children }) => {
     const [user, setUser] = useState(null);
     const [agency, setAgency] = useState(null);
+    const [isAdmin, setIsAdmin] = useState(false);
     const [loading, setLoading] = useState(true);
 
     // Initialize auth state
@@ -24,6 +25,7 @@ export const AuthProvider = ({ children }) => {
                     if (mounted) {
                         setUser(data.user);
                         setAgency(data.agency);
+                        setIsAdmin(data.is_admin || false);
                     }
                 }
             } catch (err) {
@@ -47,12 +49,14 @@ export const AuthProvider = ({ children }) => {
                     const data = await api.auth.me();
                     setUser(data.user);
                     setAgency(data.agency);
+                    setIsAdmin(data.is_admin || false);
                 } catch (err) {
                     console.error('Failed to sync user data after auth event', err);
                 }
             } else if (event === 'SIGNED_OUT') {
                 setUser(null);
                 setAgency(null);
+                setIsAdmin(false);
             }
         });
 
@@ -92,12 +96,14 @@ export const AuthProvider = ({ children }) => {
         } finally {
             setUser(null);
             setAgency(null);
+            setIsAdmin(false);
         }
     };
 
     const value = {
         user,
         agency,
+        isAdmin,
         loading,
         login,
         loginWithGoogle,

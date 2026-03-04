@@ -70,5 +70,23 @@ export const api = {
     // Billing
     billing: {
         checkout: (data) => fetchApi('/billing/checkout', { method: 'POST', body: JSON.stringify(data) }),
+    },
+
+    // Admin
+    admin: {
+        stats: () => fetchApi('/admin/stats'),
+        agencies: {
+            list: () => fetchApi('/admin/agencies'),
+            get: (id) => fetchApi(`/admin/agencies/${id}`),
+            update: (id, data) => fetchApi(`/admin/agencies/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+        },
+        domains: (params) => {
+            const query = new URLSearchParams(params).toString();
+            return fetchApi(`/admin/domains?${query}`);
+        },
+        incidents: (params) => {
+            const query = new URLSearchParams(params).toString();
+            return fetchApi(`/admin/incidents?${query}`);
+        },
     }
 };
