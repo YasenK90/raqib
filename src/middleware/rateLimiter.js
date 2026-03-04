@@ -1,0 +1,93 @@
+'use strict';
+
+const redis = require('../config/redis');
+
+// ── Lua script for atomic token-bucket consumption ──────────────────────────
+// Atomically checks and decrements the bucket. Returns [allowed (0/1), remaining, retryAfterMs].
+const TOKEN_BUCKET_SCRIPT = `
+local key = KEYS[1]
+local max_tokens = tonumber(ARGV[1])
+local refill_rate = tonumber(ARGV[2])
+local now = tonumber(ARGV[3])
+
+local bucket = redis.call('HMGET', key, 'tokens', 'last_refill')
+local tokens = tonumber(bucket[1])
+local last_refill = tonumber(bucket[2])
+
+if tokens == nil then
+    tokens = max_tokens
+    last_refill = now
+end
+
+local elapsed = now - last_refill
+local new_tokens = math.min(max_tokens, tokens + (elapsed * refill_rate / 1000))
+local retry_after = 0
+
+if new_tokens >= 1 then
+    new_tokens = new_tokens - 1
+    redis.call('HMSET', key, 'tokens', new_tokens, 'last_refill', now)
+    redis.call('PEXPIRE', key, math.ceil(max_tokens / refill_rate * 1000) + 1000)
+    return {1, math.floor(new_tokens), 0}
+else
+    local time_for_token = math.ceil((1 - new_tokens) / refill_rate * 1000)
+    redis.call('HMSET', key, 'tokens', new_tokens, 'last_refill', now)
+    redis.call('PEXPIRE', key, time_for_token + 1000)
+    return {0, 0, time_for_token}
+end
+`;
+
+/**
+ * Token-bucket rate limiter backed by Redis.
+ * @param {'strict'|'standard'} preset — 'strict' = 5/min (auth/billing), 'standard' = 100/min
+ */
+function rateLimiter(preset = 'standard') {
+    const config = {
+        strict: { maxTokens: 5, refillRate: 5 / 60 },     // 5 per 60s
+        standard: { maxTokens: 100, refillRate: 100 / 60 }    // 100 per 60s
+    };
+
+    const { maxTokens, refillRate } = config[preset] || config.standard;
+
+    return async (req, res, next) => {
+        // Key by IP + route prefix for granular limiting
+        const identifier = req.ip || req.connection.remoteAddress || 'unknown';
+        const key = `rl:${preset}:${identifier}`;
+        const now = Date.now();
+
+        try {
+            const result = await redis.eval(
+                TOKEN_BUCKET_SCRIPT,
+                1,
+                key,
+                maxTokens,
+                refillRate,
+                now
+            );
+
+            const [allowed, remaining, retryAfter] = result;
+
+            res.set({
+                'X-RateLimit-Limit': String(maxTokens),
+                'X-RateLimit-Remaining': String(remaining),
+                'X-RateLimit-Reset': String(Math.ceil(now / 1000) + Math.ceil(maxTokens / refillRate))
+            });
+
+            if (!allowed) {
+                res.set('Retry-After', String(Math.ceil(retryAfter / 1000)));
+                return res.status(429).json({
+                    error: 'Too Many Requests',
+                    message: `Rate limit exceeded. Retry after ${Math.ceil(retryAfter / 1000)}s.`,
+                    retryAfterMs: retryAfter
+                });
+            }
+
+            next();
+        } catch (err) {
+            // If Redis is down, fail open with a warning (don't block requests)
+            console.error('[RateLimiter] Redis error, failing open:', err.message);
+            next();
+        }
+    };
+}
+
+module.exports = { rateLimiter };
