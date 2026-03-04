@@ -10,6 +10,10 @@ node_modules/
 build/
 Release/
 Debug/
+frontend/dist/
+
+# Frontend dependencies
+frontend/node_modules/
 
 # Native addon compiled output
 src/native/build/

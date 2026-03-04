@@ -9,9 +9,12 @@ const { helmetMiddleware, corsMiddleware } = require('./src/middleware/security'
 const { rateLimiter } = require('./src/middleware/rateLimiter');
 
 // ── Route imports ────────────────────────────────────────────────────────────
+const authRoutes = require('./src/routes/auth');
 const billingRoutes = require('./src/routes/billing');
+const clientRoutes = require('./src/routes/clients');
 const domainRoutes = require('./src/routes/domains');
 const healthRoutes = require('./src/routes/health');
+const incidentRoutes = require('./src/routes/incidents');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -44,11 +47,20 @@ app.use(express.json({ limit: '1mb' }));
 // Health check (no auth, no rate-limit)
 app.use('/health', healthRoutes);
 
+// Auth routes (signup, login, logout, refresh, me — has own strict rate-limiter)
+app.use('/api/auth', authRoutes);
+
 // Billing routes (has own strict rate-limiter internally)
 app.use('/api/billing', billingRoutes);
 
+// Client management routes (auth + standard rate-limit handled internally)
+app.use('/api/clients', clientRoutes);
+
 // Domain management routes (auth + standard rate-limit handled internally)
 app.use('/api/domains', domainRoutes);
+
+// Incident log routes (auth + standard rate-limit handled internally)
+app.use('/api/incidents', incidentRoutes);
 
 // ============================================================================
 // 404 HANDLER
@@ -79,13 +91,15 @@ app.use((err, req, res, _next) => {
 // ============================================================================
 // START SERVER
 // ============================================================================
-app.listen(PORT, () => {
-    console.log(`\n══════════════════════════════════════════════════`);
-    console.log(`  Defacement Monitor API — v1.0.0`);
-    console.log(`  Environment : ${process.env.NODE_ENV || 'development'}`);
-    console.log(`  Port        : ${PORT}`);
-    console.log(`  CORS Origin : ${process.env.FRONTEND_URL}`);
-    console.log(`══════════════════════════════════════════════════\n`);
-});
+if (process.env.NODE_ENV !== 'test') {
+    app.listen(PORT, () => {
+        console.log(`\n══════════════════════════════════════════════════`);
+        console.log(`  Defacement Monitor API — v1.0.0`);
+        console.log(`  Environment : ${process.env.NODE_ENV || 'development'}`);
+        console.log(`  Port        : ${PORT}`);
+        console.log(`  CORS Origin : ${process.env.FRONTEND_URL}`);
+        console.log(`══════════════════════════════════════════════════\n`);
+    });
+}
 
 module.exports = app;

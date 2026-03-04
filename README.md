@@ -18,17 +18,24 @@ White-labeled B2B micro-SaaS platform for defacement detection, uptime monitorin
 ```bash
 # 1. Install dependencies
 npm install
+cd frontend && npm install && cd ..
 
 # 2. Copy and fill in your environment variables
 cp .env.example .env
 
-# 3. Set up Supabase (see below)
+# 3. Start services with Docker Compose (Postgres, Redis)
+docker compose up -d
 
-# 4. Start the development server
+# 4. Set up Supabase (see below)
+
+# 5. Start the development server
 npm run dev
 
-# 5. Start the monitoring worker (separate terminal)
+# 6. Start the monitoring worker (separate terminal)
 npm run worker
+
+# 7. Start the frontend development server (separate terminal)
+cd frontend && npm run dev
 ```
 
 ---
@@ -126,6 +133,18 @@ defacement-monitor/
 | `npm run worker` | Start the background monitoring worker |
 | `npm run build:native` | Compile the C++ hashing addon |
 | `npm run lint` | Run ESLint |
+| `npm test` | Run Jest unit tests |
+| `npm run test:integration` | Run Jest integration tests |
+
+## Testing
+
+1. **Unit tests**: `npm test` runs isolated unit tests for the auth middleware, SSRF validator, and rate limiters.
+2. **Integration tests**: `npm run test:integration` tests the API endpoints (health, auth, domains) using Supertest.
+
+## Frontend
+The dashboard is a Vite + React SPA located in `frontend/`.
+- Development: `cd frontend && npm run dev`
+- Build for production: `cd frontend && npm run build`
 
 ## License
 
