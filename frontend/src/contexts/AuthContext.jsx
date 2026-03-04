@@ -18,8 +18,11 @@ export const AuthProvider = ({ children }) => {
                 const { data: { session } } = await supabase.auth.getSession();
 
                 if (session) {
-                    // If we have a Supabase session, verify it with our backend and get agency profile
-                    const data = await api.auth.me();
+                    // Sync session with backend to ensure cookie is set and agency exists
+                    const data = await api.auth.sync({
+                        access_token: session.access_token,
+                        refresh_token: session.refresh_token
+                    });
                     if (mounted) {
                         setUser(data.user);
                         setAgency(data.agency);
@@ -43,7 +46,10 @@ export const AuthProvider = ({ children }) => {
 
             if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
                 try {
-                    const data = await api.auth.me();
+                    const data = await api.auth.sync({
+                        access_token: session.access_token,
+                        refresh_token: session.refresh_token
+                    });
                     setUser(data.user);
                     setAgency(data.agency);
                 } catch (err) {
@@ -68,6 +74,16 @@ export const AuthProvider = ({ children }) => {
         return data;
     };
 
+    const loginWithGoogle = async () => {
+        const { error } = await supabase.auth.signInWithOAuth({
+            provider: 'google',
+            options: {
+                redirectTo: window.location.origin + '/dashboard',
+            }
+        });
+        if (error) throw error;
+    };
+
     const signup = async (email, password, agency_name) => {
         const data = await api.auth.signup({ email, password, agency_name });
         setUser(data.user);
@@ -90,6 +106,7 @@ export const AuthProvider = ({ children }) => {
         agency,
         loading,
         login,
+        loginWithGoogle,
         signup,
         logout
     };

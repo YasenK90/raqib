@@ -29,6 +29,7 @@ export const api = {
         login: (data) => fetchApi('/auth/login', { method: 'POST', body: JSON.stringify(data) }),
         logout: () => fetchApi('/auth/logout', { method: 'POST' }),
         me: () => fetchApi('/auth/me'),
+        sync: (data) => fetchApi('/auth/sync', { method: 'POST', body: JSON.stringify(data) }),
     },
 
     // Stats
