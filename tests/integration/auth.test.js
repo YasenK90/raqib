@@ -67,9 +67,6 @@ describe('Auth API Integration', () => {
             expect(res.body.success).toBe(true);
             expect(res.body.user.id).toBe('usr_1');
             expect(res.body.agency.name).toBe('Test Agency');
-
-            // Verify session cookie was set
-            expect(res.headers['set-cookie']).toBeDefined();
         });
     });
 
@@ -115,7 +112,6 @@ describe('Auth API Integration', () => {
             expect(res.body.success).toBe(true);
             expect(res.body.user.id).toBe('usr_1');
             expect(res.body.agency.name).toBe('Test Agency');
-            expect(res.headers['set-cookie']).toBeDefined();
         });
     });
 

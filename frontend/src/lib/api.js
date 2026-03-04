@@ -1,10 +1,15 @@
 // API Helper functions to interact with the Express backend
 
+import { supabase } from './supabase';
+
 const API_BASE = '/api'; // Proxied by Vite to our backend
 
 async function fetchApi(endpoint, options = {}) {
+    const { data: { session } } = await supabase.auth.getSession();
+
     const headers = {
         'Content-Type': 'application/json',
+        ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
         ...options.headers,
     };
 
@@ -29,7 +34,6 @@ export const api = {
         login: (data) => fetchApi('/auth/login', { method: 'POST', body: JSON.stringify(data) }),
         logout: () => fetchApi('/auth/logout', { method: 'POST' }),
         me: () => fetchApi('/auth/me'),
-        sync: (data) => fetchApi('/auth/sync', { method: 'POST', body: JSON.stringify(data) }),
     },
 
     // Stats

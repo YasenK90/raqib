@@ -24,43 +24,22 @@ function computeFingerprint(req) {
  */
 async function requireAuth(req, res, next) {
     try {
-        const accessToken = req.session?.accessToken;
-
-        if (!accessToken) {
+        // ── Extract JWT from Authorization Header ───────────────────────────
+        const authHeader = req.headers.authorization;
+        if (!authHeader || !authHeader.startsWith('Bearer ')) {
             return res.status(401).json({
                 error: 'Unauthorized',
-                message: 'No active session. Please log in.'
+                message: 'Missing or invalid Authorization header.'
             });
         }
 
-        // ── Anti-Session Hijacking: fingerprint check ──────────────────────
-        const currentFingerprint = computeFingerprint(req);
-        const storedFingerprint = req.session.fingerprint;
-
-        if (storedFingerprint && storedFingerprint !== currentFingerprint) {
-            // Sudden IP/User-Agent change detected — possible session hijacking
-            console.warn(
-                `[Auth] Session hijack detected! ` +
-                `Stored: ${storedFingerprint.slice(0, 12)}... ` +
-                `Current: ${currentFingerprint.slice(0, 12)}... ` +
-                `IP: ${req.ip}`
-            );
-
-            // Destroy the session immediately
-            req.session = null;
-
-            return res.status(401).json({
-                error: 'Session Invalidated',
-                message: 'Security anomaly detected. Please re-authenticate.'
-            });
-        }
+        const accessToken = authHeader.split(' ')[1];
 
         // ── Validate JWT with Supabase ─────────────────────────────────────
         const userClient = createUserClient(accessToken);
         const { data: { user }, error } = await userClient.auth.getUser();
 
         if (error || !user) {
-            req.session = null;
             return res.status(401).json({
                 error: 'Unauthorized',
                 message: 'Invalid or expired token.'
@@ -84,12 +63,10 @@ async function requireAuth(req, res, next) {
 
 /**
  * Call after successful login to stamp the session with a fingerprint.
+ * [DEPRECATED] With pure Supabase Auth, we no longer use cookie sessions for the API.
  */
 function stampSession(req, accessToken, refreshToken) {
-    req.session.accessToken = accessToken;
-    req.session.refreshToken = refreshToken;
-    req.session.fingerprint = computeFingerprint(req);
-    req.session.createdAt = Date.now();
+    // No-op for now as we transition to Bearer tokens entirely
 }
 
 module.exports = { requireAuth, stampSession, computeFingerprint };

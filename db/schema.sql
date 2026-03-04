@@ -229,7 +229,37 @@ CREATE POLICY "incidents_select_own" ON incident_logs
 -- Incidents are insert-only from the worker (service role), no tenant INSERT/UPDATE/DELETE
 
 -- ============================================================================
--- 8. AUTO-UPDATE TIMESTAMPS
+-- 8. AUTO-PROVISION AGENCY ON SIGNUP
+-- ============================================================================
+-- Automatically create an agency row when a new user signs up (e.g. via Google OAuth)
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER SET search_path = public
+AS $$
+BEGIN
+  INSERT INTO public.agencies (auth_user_id, name, email, logo_url, subscription_status, plan_tier, max_domains)
+  VALUES (
+    NEW.id,
+    COALESCE(NEW.raw_user_meta_data->>'full_name', 'My Agency'),
+    NEW.email,
+    NEW.raw_user_meta_data->>'avatar_url',
+    'trialing',
+    'starter',
+    10
+  );
+  RETURN NEW;
+END;
+$$;
+
+-- Trigger the function every time a user is created
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+CREATE TRIGGER on_auth_user_created
+  AFTER INSERT ON auth.users
+  FOR EACH ROW EXECUTE PROCEDURE public.handle_new_user();
+
+-- ============================================================================
+-- 9. AUTO-UPDATE TIMESTAMPS
 -- ============================================================================
 CREATE OR REPLACE FUNCTION update_updated_at()
 RETURNS TRIGGER

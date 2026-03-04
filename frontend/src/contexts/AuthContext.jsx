@@ -18,11 +18,9 @@ export const AuthProvider = ({ children }) => {
                 const { data: { session } } = await supabase.auth.getSession();
 
                 if (session) {
-                    // Sync session with backend to ensure cookie is set and agency exists
-                    const data = await api.auth.sync({
-                        access_token: session.access_token,
-                        refresh_token: session.refresh_token
-                    });
+                    // With Supabase purely handling Auth, we just get our profile from the backend
+                    // The backend middleware will read the Supabase JWT directly
+                    const data = await api.auth.me();
                     if (mounted) {
                         setUser(data.user);
                         setAgency(data.agency);
@@ -46,10 +44,7 @@ export const AuthProvider = ({ children }) => {
 
             if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
                 try {
-                    const data = await api.auth.sync({
-                        access_token: session.access_token,
-                        refresh_token: session.refresh_token
-                    });
+                    const data = await api.auth.me();
                     setUser(data.user);
                     setAgency(data.agency);
                 } catch (err) {
@@ -93,9 +88,8 @@ export const AuthProvider = ({ children }) => {
 
     const logout = async () => {
         try {
-            await api.auth.logout();
-        } finally {
             await supabase.auth.signOut();
+        } finally {
             setUser(null);
             setAgency(null);
         }

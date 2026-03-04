@@ -203,66 +203,6 @@ router.post('/refresh', async (req, res) => {
 });
 
 // ============================================================================
-// POST /api/auth/sync — Sync OAuth session from frontend to backend
-// ============================================================================
-router.post('/sync', async (req, res) => {
-    try {
-        const { access_token, refresh_token } = req.body;
-
-        if (!access_token || !refresh_token) {
-            return res.status(400).json({ error: 'Tokens are required.' });
-        }
-
-        // 1. Verify the access token with Supabase
-        const { data: { user }, error } = await supabaseAdmin.auth.getUser(access_token);
-
-        if (error || !user) {
-            return res.status(401).json({ error: 'Invalid token.' });
-        }
-
-        // 2. Check if an agency exists for this user
-        let { data: agency } = await supabaseAdmin
-            .from('agencies')
-            .select('id, name, email, logo_url, whatsapp_number, subscription_status, plan_tier, max_domains')
-            .eq('auth_user_id', user.id)
-            .single();
-
-        // 3. Auto-provision agency if it doesn't exist (e.g. first-time Google Sign-In)
-        if (!agency) {
-            const { data: newAgency, error: agencyError } = await supabaseAdmin
-                .from('agencies')
-                .insert({
-                    auth_user_id: user.id,
-                    name: user.user_metadata?.full_name || 'My Agency',
-                    email: user.email,
-                    subscription_status: 'trialing',
-                    plan_tier: 'starter',
-                    max_domains: 10,
-                    logo_url: user.user_metadata?.avatar_url || null
-                })
-                .select()
-                .single();
-
-            if (agencyError) throw agencyError;
-            agency = newAgency;
-        }
-
-        // 4. Stamp session cookie for subsequent API calls
-        stampSession(req, access_token, refresh_token);
-
-        return res.status(200).json({
-            success: true,
-            user: { id: user.id, email: user.email },
-            agency
-        });
-
-    } catch (err) {
-        console.error('[Auth] Sync error:', err.message);
-        return res.status(500).json({ error: 'Failed to sync session.' });
-    }
-});
-
-// ============================================================================
 // GET /api/auth/me — Get current user profile + agency
 // ============================================================================
 router.get('/me', requireAuth, async (req, res) => {
