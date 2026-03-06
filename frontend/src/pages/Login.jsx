@@ -1,12 +1,21 @@
-import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 
 export const Login = () => {
+    const [searchParams, setSearchParams] = useSearchParams();
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [error, setError] = useState('');
+    const [success, setSuccess] = useState('');
     const [isLoading, setIsLoading] = useState(false);
+
+    useEffect(() => {
+        if (searchParams.get('reset') === 'success') {
+            setSuccess('Your password has been reset. You can sign in with your new password.');
+            setSearchParams({}, { replace: true });
+        }
+    }, [searchParams, setSearchParams]);
 
     const { login, loginWithGoogle } = useAuth();
     const navigate = useNavigate();
@@ -98,6 +107,14 @@ export const Login = () => {
                     <h1>Welcome back</h1>
                     <p className="auth-subtitle">Sign in to manage your monitored domains</p>
 
+                    {success && (
+                        <div className="alert alert-success mb-4">
+                            <svg style={{ width: '16px', height: '16px', flexShrink: 0 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                            </svg>
+                            {success}
+                        </div>
+                    )}
                     {error && (
                         <div className="alert alert-danger mb-4">
                             <svg style={{ width: '16px', height: '16px', flexShrink: 0 }} fill="none" stroke="currentColor" viewBox="0 0 24 24">

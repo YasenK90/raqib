@@ -34,6 +34,8 @@ export const api = {
         login: (data) => fetchApi('/auth/login', { method: 'POST', body: JSON.stringify(data) }),
         logout: () => fetchApi('/auth/logout', { method: 'POST' }),
         me: () => fetchApi('/auth/me'),
+        forgotPassword: (email) => fetchApi('/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) }),
+        updateAgency: (data) => fetchApi('/auth/agency', { method: 'PATCH', body: JSON.stringify(data) }),
     },
 
     // Stats

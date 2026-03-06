@@ -7,6 +7,7 @@ import { Layout } from './components/Layout';
 // Auth Pages
 import { Login } from './pages/Login';
 import { Signup } from './pages/Signup';
+import { ForgotPassword } from './pages/ForgotPassword';
 
 // Protected Pages
 import { Dashboard } from './pages/Dashboard';
@@ -31,14 +32,7 @@ export default function App() {
           {/* Public Auth Routes */}
           <Route path="/login" element={<Login />} />
           <Route path="/signup" element={<Signup />} />
-          <Route path="/forgot-password" element={
-            <div className="min-h-screen flex items-center justify-center p-4">
-              <div className="glass-panel max-w-md w-full text-center p-8">
-                <h2 className="mb-4">Password Reset</h2>
-                <p className="text-secondary">Forgot password is currently unsupported without email setup.</p>
-              </div>
-            </div>
-          } />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
 
           {/* Protected Area */}
           <Route element={<ProtectedRoute />}>

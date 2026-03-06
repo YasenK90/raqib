@@ -101,6 +101,10 @@ curl http://localhost:3000/health
 
 If the server starts without Supabase errors, you're connected.
 
+### Admin access
+
+Admin routes (`/admin`, `/api/admin/*`) are available only to users whose email is listed in `ADMIN_EMAILS` (comma-separated) in `.env`. Set it to your platform admin email(s), e.g. `ADMIN_EMAILS=admin@yourdomain.com`.
+
 ---
 
 ## Project Structure
@@ -145,6 +149,10 @@ defacement-monitor/
 The dashboard is a Vite + React SPA located in `frontend/`.
 - Development: `cd frontend && npm run dev`
 - Build for production: `cd frontend && npm run build`
+
+## Roadmap
+
+Planned features (monitoring, billing, admin, reporting, security) are listed in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## License
 

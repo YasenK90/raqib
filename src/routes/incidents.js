@@ -146,6 +146,27 @@ router.get('/stats', async (req, res) => {
             .select('id', { count: 'exact', head: true })
             .eq('last_status', 'ssl_warning');
 
+        // Activity by day (last 14 days) for dashboard chart
+        const fourteenDaysAgo = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
+        const { data: incidentsForChart } = await req.userClient
+            .from('incident_logs')
+            .select('created_at')
+            .gte('created_at', fourteenDaysAgo);
+        const countByDay = {};
+        for (let i = 0; i < 14; i++) {
+            const d = new Date();
+            d.setDate(d.getDate() - (13 - i));
+            const key = d.toISOString().slice(0, 10);
+            countByDay[key] = 0;
+        }
+        (incidentsForChart || []).forEach(inc => {
+            const key = inc.created_at.slice(0, 10);
+            if (countByDay[key] !== undefined) countByDay[key]++;
+        });
+        const activityByDay = Object.entries(countByDay)
+            .sort((a, b) => a[0].localeCompare(b[0]))
+            .map(([date, count]) => ({ date, count }));
+
         return res.status(200).json({
             success: true,
             stats: {
@@ -156,7 +177,8 @@ router.get('/stats', async (req, res) => {
                 recentIncidents24h: recentIncidents || 0,
                 totalIncidents: totalIncidents || 0,
                 incidentBreakdown,
-                sslWarnings: sslWarnings || 0
+                sslWarnings: sslWarnings || 0,
+                activityByDay
             }
         });
     } catch (err) {

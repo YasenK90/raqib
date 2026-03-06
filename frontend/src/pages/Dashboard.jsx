@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 
 const StatCard = ({ title, value, subtitle, icon, accentColor, iconColor }) => (
@@ -28,20 +29,25 @@ const SkeletonCard = () => (
 
 export const Dashboard = () => {
     const [stats, setStats] = useState(null);
+    const [recentIncidents, setRecentIncidents] = useState([]);
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
-        const fetchStats = async () => {
+        const fetchData = async () => {
             try {
-                const data = await api.stats.getOverview();
-                setStats(data.stats);
+                const [statsRes, incidentsRes] = await Promise.all([
+                    api.stats.getOverview(),
+                    api.incidents.list({ limit: 5 })
+                ]);
+                setStats(statsRes.stats);
+                setRecentIncidents(incidentsRes.incidents || []);
             } catch (err) {
-                console.error('Failed to load stats', err);
+                console.error('Failed to load dashboard', err);
             } finally {
                 setLoading(false);
             }
         };
-        fetchStats();
+        fetchData();
     }, []);
 
     return (
@@ -100,23 +106,58 @@ export const Dashboard = () => {
             )}
 
             <div className="grid grid-cols-1 lg-grid-cols-3 gap-6">
-                <div className="lg-col-span-2 glass-panel animate-slide-up stagger-4" style={{ height: '380px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <div className="text-center">
-                        <svg style={{ width: '40px', height: '40px', margin: '0 auto 1rem', color: 'var(--text-tertiary)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4h16v12a1 1 0 01-1 1H5a1 1 0 01-1-1V4z" />
-                        </svg>
-                        <p className="text-secondary text-sm">Incident Activity Chart</p>
-                        <p className="text-tertiary text-xs mt-1">Coming soon</p>
-                    </div>
+                <div className="lg-col-span-2 glass-panel animate-slide-up stagger-4 p-6">
+                    <h3 className="font-semibold mb-4">Incident Activity (last 14 days)</h3>
+                    {stats?.activityByDay?.length > 0 ? (
+                        <div className="flex items-end gap-1" style={{ height: '280px' }}>
+                            {stats.activityByDay.map(({ date, count }) => {
+                                const max = Math.max(1, ...stats.activityByDay.map(d => d.count));
+                                const pct = max ? (count / max) * 100 : 0;
+                                return (
+                                    <div key={date} className="flex-1 flex flex-col items-center gap-1">
+                                        <div
+                                            className="w-full rounded-t min-h-[4px] transition-all"
+                                            style={{
+                                                height: `${Math.max(pct, 4)}%`,
+                                                background: 'var(--accent)',
+                                                opacity: count ? 0.9 : 0.2
+                                            }}
+                                            title={`${date}: ${count} incident(s)`}
+                                        />
+                                        <span className="text-tertiary text-xs truncate w-full text-center" style={{ fontSize: '0.65rem' }}>
+                                            {new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                                        </span>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    ) : (
+                        <div className="flex items-center justify-center" style={{ height: '280px' }}>
+                            <p className="text-secondary text-sm">No incident data in the last 14 days.</p>
+                        </div>
+                    )}
                 </div>
-                <div className="glass-panel animate-slide-up stagger-5" style={{ height: '380px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <div className="text-center">
-                        <svg style={{ width: '40px', height: '40px', margin: '0 auto 1rem', color: 'var(--text-tertiary)' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
-                        </svg>
-                        <p className="text-secondary text-sm">Recent Alerts</p>
-                        <p className="text-tertiary text-xs mt-1">Coming soon</p>
-                    </div>
+                <div className="glass-panel animate-slide-up stagger-5 p-6 flex flex-col">
+                    <h3 className="font-semibold mb-4">Recent Alerts</h3>
+                    {recentIncidents.length > 0 ? (
+                        <ul className="space-y-3 flex-1 overflow-auto">
+                            {recentIncidents.map(inc => (
+                                <li key={inc.id} className="border-b border-border pb-3 last:border-0 last:pb-0">
+                                    <Link to={`/domains/${inc.domain?.id}`} className="font-medium text-sm block truncate" style={{ color: 'var(--text-primary)', textDecoration: 'none' }}>
+                                        {inc.domain?.url}
+                                    </Link>
+                                    <span className="text-tertiary text-xs">
+                                        {inc.type.replace('_', ' ')} · {new Date(inc.created_at).toLocaleString()}
+                                    </span>
+                                </li>
+                            ))}
+                        </ul>
+                    ) : (
+                        <p className="text-secondary text-sm">No recent incidents.</p>
+                    )}
+                    <Link to="/incidents" className="btn btn-secondary mt-4 w-full text-center" style={{ padding: '0.5rem', fontSize: '0.8125rem', textDecoration: 'none' }}>
+                        View all incidents
+                    </Link>
                 </div>
             </div>
         </div>

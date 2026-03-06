@@ -79,6 +79,12 @@ router.post('/signup', async (req, res) => {
         // 4. Stamp session with tokens + fingerprint
         stampSession(req, signInData.session.access_token, signInData.session.refresh_token);
 
+        const adminEmails = (process.env.ADMIN_EMAILS || '')
+            .split(',')
+            .map(e => e.trim().toLowerCase())
+            .filter(Boolean);
+        const isAdmin = adminEmails.includes((authData.user.email || '').toLowerCase());
+
         return res.status(201).json({
             success: true,
             user: {
@@ -91,7 +97,10 @@ router.post('/signup', async (req, res) => {
                 plan_tier: agency.plan_tier,
                 subscription_status: agency.subscription_status,
                 max_domains: agency.max_domains
-            }
+            },
+            is_admin: isAdmin,
+            access_token: signInData.session.access_token,
+            refresh_token: signInData.session.refresh_token
         });
     } catch (err) {
         console.error('[Auth] Signup error:', err.message);
@@ -138,13 +147,22 @@ router.post('/login', async (req, res) => {
             .eq('auth_user_id', data.user.id)
             .single();
 
+        const adminEmails = (process.env.ADMIN_EMAILS || '')
+            .split(',')
+            .map(e => e.trim().toLowerCase())
+            .filter(Boolean);
+        const isAdmin = adminEmails.includes((data.user.email || '').toLowerCase());
+
         return res.status(200).json({
             success: true,
             user: {
                 id: data.user.id,
                 email: data.user.email
             },
-            agency: agency || null
+            agency: agency || null,
+            is_admin: isAdmin,
+            access_token: data.session.access_token,
+            refresh_token: data.session.refresh_token
         });
     } catch (err) {
         console.error('[Auth] Login error:', err.message);
@@ -161,6 +179,39 @@ router.post('/login', async (req, res) => {
 router.post('/logout', (req, res) => {
     req.session = null;
     return res.status(200).json({ success: true, message: 'Logged out.' });
+});
+
+// ============================================================================
+// POST /api/auth/forgot-password — Send password reset email (Supabase)
+// ============================================================================
+router.post('/forgot-password', async (req, res) => {
+    try {
+        const { email } = req.body;
+        if (!email || typeof email !== 'string') {
+            return res.status(400).json({
+                error: 'Bad Request',
+                message: 'Email is required.'
+            });
+        }
+        const redirectTo = (process.env.FRONTEND_URL || '').replace(/\/$/, '') + '/login?reset=success';
+        const { error } = await supabaseAdmin.auth.resetPasswordForEmail(email.trim().toLowerCase(), {
+            redirectTo
+        });
+        if (error) {
+            console.error('[Auth] Forgot password error:', error.message);
+            return res.status(400).json({
+                error: 'Request Failed',
+                message: error.message
+            });
+        }
+        return res.status(200).json({
+            success: true,
+            message: 'If an account exists for this email, you will receive a password reset link.'
+        });
+    } catch (err) {
+        console.error('[Auth] Forgot password error:', err.message);
+        return res.status(500).json({ error: 'Failed to send reset email.' });
+    }
 });
 
 // ============================================================================
@@ -231,6 +282,38 @@ router.get('/me', requireAuth, async (req, res) => {
     } catch (err) {
         console.error('[Auth] Me error:', err.message);
         return res.status(500).json({ error: 'Failed to fetch profile.' });
+    }
+});
+
+// ============================================================================
+// PATCH /api/auth/agency — Update current user's agency (name, whatsapp_number)
+// ============================================================================
+router.patch('/agency', requireAuth, async (req, res) => {
+    try {
+        const allowed = ['name', 'whatsapp_number'];
+        const updates = {};
+        for (const field of allowed) {
+            if (req.body[field] !== undefined) {
+                updates[field] = typeof req.body[field] === 'string' ? req.body[field].trim() : req.body[field];
+            }
+        }
+        if (Object.keys(updates).length === 0) {
+            return res.status(400).json({ error: 'No valid fields to update.' });
+        }
+        const { data: agency, error } = await req.userClient
+            .from('agencies')
+            .update(updates)
+            .eq('auth_user_id', req.user.id)
+            .select()
+            .single();
+        if (error) throw error;
+        if (!agency) {
+            return res.status(404).json({ error: 'Agency not found.' });
+        }
+        return res.status(200).json({ success: true, agency });
+    } catch (err) {
+        console.error('[Auth] Update agency error:', err.message);
+        return res.status(500).json({ error: 'Failed to update agency.' });
     }
 });
 

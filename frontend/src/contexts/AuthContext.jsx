@@ -70,6 +70,13 @@ export const AuthProvider = ({ children }) => {
         const data = await api.auth.login({ email, password });
         setUser(data.user);
         setAgency(data.agency);
+        setIsAdmin(data.is_admin || false);
+        if (data.access_token && data.refresh_token) {
+            await supabase.auth.setSession({
+                access_token: data.access_token,
+                refresh_token: data.refresh_token
+            });
+        }
         return data;
     };
 
@@ -87,6 +94,13 @@ export const AuthProvider = ({ children }) => {
         const data = await api.auth.signup({ email, password, agency_name });
         setUser(data.user);
         setAgency(data.agency);
+        setIsAdmin(data.is_admin || false);
+        if (data.access_token && data.refresh_token) {
+            await supabase.auth.setSession({
+                access_token: data.access_token,
+                refresh_token: data.refresh_token
+            });
+        }
         return data;
     };
 
@@ -100,6 +114,17 @@ export const AuthProvider = ({ children }) => {
         }
     };
 
+    const refreshProfile = async () => {
+        try {
+            const data = await api.auth.me();
+            setUser(data.user);
+            setAgency(data.agency);
+            setIsAdmin(data.is_admin || false);
+        } catch (err) {
+            console.error('Failed to refresh profile', err);
+        }
+    };
+
     const value = {
         user,
         agency,
@@ -108,7 +133,8 @@ export const AuthProvider = ({ children }) => {
         login,
         loginWithGoogle,
         signup,
-        logout
+        logout,
+        refreshProfile
     };
 
     return (
