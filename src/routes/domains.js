@@ -1,9 +1,13 @@
 'use strict';
 
 const express = require('express');
+const { supabaseAdmin } = require('../config/supabase');
 const { requireAuth } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
+const { getPlan } = require('../config/plans');
+const { logger } = require('../config/logger');
 
+const log = logger.child({ component: 'domains' });
 const router = express.Router();
 
 // All domain routes require authentication + standard rate-limiting
@@ -34,7 +38,7 @@ router.get('/', async (req, res) => {
 
         return res.status(200).json({ success: true, domains: data });
     } catch (err) {
-        console.error('[Domains] List error:', err.message);
+        log.error({ err }, 'List error');
         return res.status(500).json({ error: 'Failed to fetch domains.' });
     }
 });
@@ -66,7 +70,7 @@ router.get('/:id', async (req, res) => {
 
         return res.status(200).json({ success: true, domain });
     } catch (err) {
-        console.error('[Domains] Get error:', err.message);
+        log.error({ err }, 'Get error');
         return res.status(500).json({ error: 'Failed to fetch domain.' });
     }
 });
@@ -94,34 +98,45 @@ router.post('/', async (req, res) => {
             return res.status(400).json({ error: 'Invalid URL format.' });
         }
 
-        // Lookup the agency_id from the authenticated user's agency
-        const { data: agency, error: agencyErr } = await req.userClient
-            .from('agencies')
-            .select('id, max_domains')
+        // Lookup the workspace via membership
+        const { data: membership, error: memberErr } = await supabaseAdmin
+            .from('memberships')
+            .select('workspace_id, workspace:workspaces(id, max_domains, subscription_status, plan_tier)')
+            .eq('user_id', req.user.id)
+            .limit(1)
             .single();
 
-        if (agencyErr || !agency) {
-            return res.status(403).json({ error: 'Agency not found.' });
+        if (memberErr || !membership?.workspace) {
+            return res.status(403).json({ error: 'Workspace not found.' });
+        }
+
+        const workspace = membership.workspace;
+
+        // Gate: reject if subscription is past_due or canceled
+        if (['past_due', 'canceled'].includes(workspace.subscription_status)) {
+            return res.status(403).json({
+                error: 'Your subscription is inactive. Please update your billing to add domains.'
+            });
         }
 
         // Check domain limit
         const { count, error: countErr } = await req.userClient
             .from('domains')
             .select('id', { count: 'exact', head: true })
-            .eq('agency_id', agency.id);
+            .eq('workspace_id', workspace.id);
 
-        if (!countErr && count >= agency.max_domains) {
+        if (!countErr && count >= workspace.max_domains) {
             return res.status(403).json({
-                error: `Domain limit reached (${agency.max_domains}). Upgrade your plan.`
+                error: `Domain limit reached (${workspace.max_domains}). Upgrade your plan.`
             });
         }
 
-        // Insert domain (RLS ensures agency_id matches)
+        // Insert domain (RLS ensures workspace_id matches)
         const { data: domain, error: insertErr } = await req.userClient
             .from('domains')
             .insert({
                 client_id,
-                agency_id: agency.id,
+                workspace_id: workspace.id,
                 url: url.replace(/\/+$/, ''),    // strip trailing slashes
                 is_active: true
             })
@@ -137,7 +152,7 @@ router.post('/', async (req, res) => {
 
         return res.status(201).json({ success: true, domain });
     } catch (err) {
-        console.error('[Domains] Create error:', err.message);
+        log.error({ err }, 'Create error');
         return res.status(500).json({ error: 'Failed to add domain.' });
     }
 });
@@ -161,6 +176,25 @@ router.patch('/:id', async (req, res) => {
             return res.status(400).json({ error: 'No valid fields to update.' });
         }
 
+        // Enforce min_check_interval from plan config
+        if (updates.check_interval !== undefined) {
+            const { data: membership } = await supabaseAdmin
+                .from('memberships')
+                .select('workspace:workspaces(plan_tier)')
+                .eq('user_id', req.user.id)
+                .limit(1)
+                .single();
+
+            if (membership?.workspace) {
+                const plan = getPlan(membership.workspace.plan_tier);
+                if (plan && updates.check_interval < plan.min_check_interval) {
+                    return res.status(400).json({
+                        error: `Minimum check interval for your plan is ${plan.min_check_interval}s.`
+                    });
+                }
+            }
+        }
+
         const { data: domain, error } = await req.userClient
             .from('domains')
             .update(updates)
@@ -174,7 +208,7 @@ router.patch('/:id', async (req, res) => {
 
         return res.status(200).json({ success: true, domain });
     } catch (err) {
-        console.error('[Domains] Update error:', err.message);
+        log.error({ err }, 'Update error');
         return res.status(500).json({ error: 'Failed to update domain.' });
     }
 });
@@ -195,7 +229,7 @@ router.delete('/:id', async (req, res) => {
 
         return res.status(200).json({ success: true, message: 'Domain removed.' });
     } catch (err) {
-        console.error('[Domains] Delete error:', err.message);
+        log.error({ err }, 'Delete error');
         return res.status(500).json({ error: 'Failed to delete domain.' });
     }
 });

@@ -1,22 +1,19 @@
 'use strict';
 
 const path = require('path');
+const { logger } = require('../config/logger');
+
+const log = logger.child({ component: 'hasher' });
 
 let hasherAddon;
 
 try {
-    // Attempt to load the compiled native addon
     hasherAddon = require(path.join(__dirname, 'build', 'Release', 'hasher.node'));
 } catch {
     try {
         hasherAddon = require(path.join(__dirname, 'build', 'Debug', 'hasher.node'));
     } catch (err) {
-        console.error(
-            '[Native Hasher] ⚠ Failed to load C++ addon. ' +
-            'Run: cd src/native && node-gyp configure build\n' +
-            `Error: ${err.message}`
-        );
-        // Provide a JS fallback so the app doesn't crash during development
+        log.warn({ err }, 'Failed to load C++ addon, using JS fallback. Run: cd src/native && node-gyp configure build');
         hasherAddon = null;
     }
 }
@@ -35,7 +32,7 @@ function computeHash(rgbaBuffer, width, height) {
     }
 
     // ── JS fallback (slower, for development only) ──────────────────────
-    console.warn('[Native Hasher] Using JS fallback — performance will be degraded.');
+    log.warn('Using JS fallback — performance will be degraded');
     return jsFallbackHash(rgbaBuffer, width, height);
 }
 

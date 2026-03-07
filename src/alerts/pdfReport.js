@@ -6,6 +6,9 @@ const cron = require('node-cron');
 const PDFDocument = require('pdfkit');
 const nodemailer = require('nodemailer');
 const { supabaseAdmin } = require('../config/supabase');
+const { logger } = require('../config/logger');
+
+const log = logger.child({ component: 'reports' });
 
 // ── Configuration ───────────────────────────────────────────────────────────
 const REPORT_CRON = process.env.REPORT_CRON || '0 9 * * 1';   // Monday 9 AM
@@ -207,7 +210,7 @@ async function sendReport(agency, pdfBuffer, startDate, endDate) {
     };
 
     await transporter.sendMail(mailOptions);
-    console.log(`[Reports] ✓ Report sent to ${agency.email}`);
+    log.info({ to: agency.email }, 'Report sent');
 }
 
 // ============================================================================
@@ -215,27 +218,27 @@ async function sendReport(agency, pdfBuffer, startDate, endDate) {
 // ============================================================================
 
 async function generateWeeklyReports() {
-    console.log(`[Reports] ─── Weekly report generation started ───`);
+    log.info('Weekly report generation started');
 
     const endDate = new Date();
     const startDate = new Date(endDate);
     startDate.setDate(startDate.getDate() - 7);
 
     try {
-        // Fetch all active agencies
-        const { data: agencies, error: agencyErr } = await supabaseAdmin
-            .from('agencies')
+        // Fetch all active workspaces
+        const { data: workspaces, error: wsErr } = await supabaseAdmin
+            .from('workspaces')
             .select('id, name, email, logo_url')
             .in('subscription_status', ['active', 'trialing']);
 
-        if (agencyErr || !agencies) {
-            console.error('[Reports] Failed to fetch agencies:', agencyErr?.message);
+        if (wsErr || !workspaces) {
+            log.error({ err: wsErr }, 'Failed to fetch workspaces');
             return;
         }
 
-        for (const agency of agencies) {
+        for (const workspace of workspaces) {
             try {
-                // Fetch agency's domains with recent incidents
+                // Fetch workspace's domains with recent incidents
                 const { data: domains, error: domainErr } = await supabaseAdmin
                     .from('domains')
                     .select(`
@@ -244,37 +247,37 @@ async function generateWeeklyReports() {
                             id, type, severity, details, created_at
                         )
                     `)
-                    .eq('agency_id', agency.id)
+                    .eq('workspace_id', workspace.id)
                     .gte('incident_logs.created_at', startDate.toISOString())
                     .order('url');
 
                 if (domainErr) {
-                    console.error(`[Reports] Failed to fetch domains for ${agency.name}:`, domainErr.message);
+                    log.error({ err: domainErr, workspace: workspace.name }, 'Failed to fetch domains');
                     continue;
                 }
 
                 if (!domains || domains.length === 0) {
-                    console.log(`[Reports] No domains for ${agency.name}, skipping.`);
+                    log.debug({ workspace: workspace.name }, 'No domains, skipping');
                     continue;
                 }
 
                 // Generate & send report
-                const pdfBuffer = await generateReport(agency, domains, startDate, endDate);
-                await sendReport(agency, pdfBuffer, startDate, endDate);
+                const pdfBuffer = await generateReport(workspace, domains, startDate, endDate);
+                await sendReport(workspace, pdfBuffer, startDate, endDate);
             } catch (err) {
-                console.error(`[Reports] Error generating report for ${agency.name}:`, err.message);
+                log.error({ err, workspace: workspace.name }, 'Error generating report');
             }
         }
     } catch (err) {
-        console.error('[Reports] Weekly report error:', err.message);
+        log.error({ err }, 'Weekly report error');
     }
 
-    console.log(`[Reports] ─── Weekly report generation complete ───`);
+    log.info('Weekly report generation complete');
 }
 
 // ── Cron Scheduler ──────────────────────────────────────────────────────────
 function startReportCron() {
-    console.log(`[Reports] Starting weekly report cron: ${REPORT_CRON}`);
+    log.info({ cron: REPORT_CRON }, 'Starting weekly report cron');
 
     cron.schedule(REPORT_CRON, generateWeeklyReports, {
         scheduled: true,

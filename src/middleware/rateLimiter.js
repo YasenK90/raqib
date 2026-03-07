@@ -1,6 +1,9 @@
 'use strict';
 
 const redis = require('../config/redis');
+const { logger } = require('../config/logger');
+
+const log = logger.child({ component: 'rateLimiter' });
 
 // ── Lua script for atomic token-bucket consumption ──────────────────────────
 // Atomically checks and decrements the bucket. Returns [allowed (0/1), remaining, retryAfterMs].
@@ -84,7 +87,7 @@ function rateLimiter(preset = 'standard') {
             next();
         } catch (err) {
             // If Redis is down, fail open with a warning (don't block requests)
-            console.error('[RateLimiter] Redis error, failing open:', err.message);
+            log.warn({ err, ip: identifier }, 'Redis error, failing open');
             next();
         }
     };

@@ -5,7 +5,9 @@ const { supabaseAdmin } = require('../config/supabase');
 const { requireAuth } = require('../middleware/auth');
 const { requireAdmin } = require('../middleware/adminAuth');
 const { rateLimiter } = require('../middleware/rateLimiter');
+const { logger } = require('../config/logger');
 
+const log = logger.child({ component: 'admin' });
 const router = express.Router();
 
 // All admin routes require auth + admin check
@@ -18,20 +20,20 @@ router.use(requireAdmin);
 // ============================================================================
 router.get('/stats', async (req, res) => {
     try {
-        // Total agencies
-        const { count: totalAgencies } = await supabaseAdmin
-            .from('agencies')
+        // Total workspaces
+        const { count: totalWorkspaces } = await supabaseAdmin
+            .from('workspaces')
             .select('*', { count: 'exact', head: true });
 
         // Active subscriptions
         const { count: activeSubscriptions } = await supabaseAdmin
-            .from('agencies')
+            .from('workspaces')
             .select('*', { count: 'exact', head: true })
             .eq('subscription_status', 'active');
 
-        // Trialing agencies
-        const { count: trialingAgencies } = await supabaseAdmin
-            .from('agencies')
+        // Trialing workspaces
+        const { count: trialingWorkspaces } = await supabaseAdmin
+            .from('workspaces')
             .select('*', { count: 'exact', head: true })
             .eq('subscription_status', 'trialing');
 
@@ -70,7 +72,7 @@ router.get('/stats', async (req, res) => {
 
         // Plan tier breakdown
         const { data: tierData } = await supabaseAdmin
-            .from('agencies')
+            .from('workspaces')
             .select('plan_tier');
 
         const planBreakdown = {};
@@ -81,9 +83,9 @@ router.get('/stats', async (req, res) => {
         return res.json({
             success: true,
             stats: {
-                totalAgencies: totalAgencies || 0,
+                totalWorkspaces: totalWorkspaces || 0,
                 activeSubscriptions: activeSubscriptions || 0,
-                trialingAgencies: trialingAgencies || 0,
+                trialingWorkspaces: trialingWorkspaces || 0,
                 totalDomains: totalDomains || 0,
                 activeDomains: activeDomains || 0,
                 totalIncidents: totalIncidents || 0,
@@ -93,91 +95,98 @@ router.get('/stats', async (req, res) => {
             }
         });
     } catch (err) {
-        console.error('[Admin] Stats error:', err.message);
+        log.error({ err }, 'Stats error');
         return res.status(500).json({ error: 'Failed to fetch admin stats.' });
     }
 });
 
 // ============================================================================
-// GET /api/admin/agencies — List all agencies
+// GET /api/admin/workspaces — List all workspaces
 // ============================================================================
-router.get('/agencies', async (req, res) => {
+router.get('/workspaces', async (req, res) => {
     try {
-        const { data: agencies, error } = await supabaseAdmin
-            .from('agencies')
+        const { data: workspaces, error } = await supabaseAdmin
+            .from('workspaces')
             .select('id, name, email, subscription_status, plan_tier, max_domains, created_at, updated_at')
             .order('created_at', { ascending: false });
 
         if (error) throw error;
 
-        // Get domain counts per agency
+        // Get domain counts per workspace
         const { data: domainCounts } = await supabaseAdmin
             .from('domains')
-            .select('agency_id');
+            .select('workspace_id');
 
         const countMap = {};
         (domainCounts || []).forEach(d => {
-            countMap[d.agency_id] = (countMap[d.agency_id] || 0) + 1;
+            countMap[d.workspace_id] = (countMap[d.workspace_id] || 0) + 1;
         });
 
-        const enriched = (agencies || []).map(a => ({
-            ...a,
-            domain_count: countMap[a.id] || 0
+        const enriched = (workspaces || []).map(w => ({
+            ...w,
+            domain_count: countMap[w.id] || 0
         }));
 
-        return res.json({ success: true, agencies: enriched });
+        return res.json({ success: true, workspaces: enriched });
     } catch (err) {
-        console.error('[Admin] List agencies error:', err.message);
-        return res.status(500).json({ error: 'Failed to list agencies.' });
+        log.error({ err }, 'List workspaces error');
+        return res.status(500).json({ error: 'Failed to list workspaces.' });
     }
 });
 
 // ============================================================================
-// GET /api/admin/agencies/:id — Get single agency detail
+// GET /api/admin/workspaces/:id — Get single workspace detail
 // ============================================================================
-router.get('/agencies/:id', async (req, res) => {
+router.get('/workspaces/:id', async (req, res) => {
     try {
-        const { data: agency, error } = await supabaseAdmin
-            .from('agencies')
+        const { data: workspace, error } = await supabaseAdmin
+            .from('workspaces')
             .select('*')
             .eq('id', req.params.id)
             .single();
 
-        if (error || !agency) {
-            return res.status(404).json({ error: 'Agency not found.' });
+        if (error || !workspace) {
+            return res.status(404).json({ error: 'Workspace not found.' });
         }
 
-        // Get domains for this agency
+        // Get domains for this workspace
         const { data: domains } = await supabaseAdmin
             .from('domains')
             .select('id, url, is_active, last_status, last_checked_at')
-            .eq('agency_id', agency.id)
+            .eq('workspace_id', workspace.id)
             .order('created_at', { ascending: false });
 
         // Get recent incidents
         const { data: incidents } = await supabaseAdmin
             .from('incident_logs')
             .select('id, type, severity, created_at, domain_id')
-            .eq('agency_id', agency.id)
+            .eq('workspace_id', workspace.id)
             .order('created_at', { ascending: false })
             .limit(20);
 
+        // Get members
+        const { data: members } = await supabaseAdmin
+            .from('memberships')
+            .select('id, user_id, role, created_at')
+            .eq('workspace_id', workspace.id);
+
         return res.json({
             success: true,
-            agency,
+            workspace,
             domains: domains || [],
-            incidents: incidents || []
+            incidents: incidents || [],
+            members: members || []
         });
     } catch (err) {
-        console.error('[Admin] Get agency error:', err.message);
-        return res.status(500).json({ error: 'Failed to get agency.' });
+        log.error({ err }, 'Get workspace error');
+        return res.status(500).json({ error: 'Failed to get workspace.' });
     }
 });
 
 // ============================================================================
-// PATCH /api/admin/agencies/:id — Update agency (plan, limits, status)
+// PATCH /api/admin/workspaces/:id — Update workspace (plan, limits, status)
 // ============================================================================
-router.patch('/agencies/:id', async (req, res) => {
+router.patch('/workspaces/:id', async (req, res) => {
     try {
         const allowedFields = ['plan_tier', 'max_domains', 'subscription_status', 'name'];
         const updates = {};
@@ -192,8 +201,8 @@ router.patch('/agencies/:id', async (req, res) => {
             return res.status(400).json({ error: 'No valid fields to update.' });
         }
 
-        const { data: agency, error } = await supabaseAdmin
-            .from('agencies')
+        const { data: workspace, error } = await supabaseAdmin
+            .from('workspaces')
             .update(updates)
             .eq('id', req.params.id)
             .select()
@@ -201,10 +210,10 @@ router.patch('/agencies/:id', async (req, res) => {
 
         if (error) throw error;
 
-        return res.json({ success: true, agency });
+        return res.json({ success: true, workspace });
     } catch (err) {
-        console.error('[Admin] Update agency error:', err.message);
-        return res.status(500).json({ error: 'Failed to update agency.' });
+        log.error({ err }, 'Update workspace error');
+        return res.status(500).json({ error: 'Failed to update workspace.' });
     }
 });
 
@@ -220,7 +229,7 @@ router.get('/domains', async (req, res) => {
 
         let query = supabaseAdmin
             .from('domains')
-            .select('id, url, is_active, last_status, last_checked_at, check_interval, consecutive_failures, agency_id, client_id, created_at', { count: 'exact' });
+            .select('id, url, is_active, last_status, last_checked_at, check_interval, consecutive_failures, workspace_id, client_id, created_at', { count: 'exact' });
 
         if (status) {
             query = query.eq('last_status', status);
@@ -232,19 +241,19 @@ router.get('/domains', async (req, res) => {
 
         if (error) throw error;
 
-        // Get agency names
-        const agencyIds = [...new Set((domains || []).map(d => d.agency_id))];
-        const { data: agencies } = await supabaseAdmin
-            .from('agencies')
+        // Get workspace names
+        const wsIds = [...new Set((domains || []).map(d => d.workspace_id))];
+        const { data: workspaces } = await supabaseAdmin
+            .from('workspaces')
             .select('id, name')
-            .in('id', agencyIds);
+            .in('id', wsIds);
 
-        const agencyMap = {};
-        (agencies || []).forEach(a => { agencyMap[a.id] = a.name; });
+        const wsMap = {};
+        (workspaces || []).forEach(w => { wsMap[w.id] = w.name; });
 
         const enriched = (domains || []).map(d => ({
             ...d,
-            agency_name: agencyMap[d.agency_id] || 'Unknown'
+            workspace_name: wsMap[d.workspace_id] || 'Unknown'
         }));
 
         return res.json({
@@ -258,7 +267,7 @@ router.get('/domains', async (req, res) => {
             }
         });
     } catch (err) {
-        console.error('[Admin] List domains error:', err.message);
+        log.error({ err }, 'List domains error');
         return res.status(500).json({ error: 'Failed to list domains.' });
     }
 });
@@ -276,7 +285,7 @@ router.get('/incidents', async (req, res) => {
 
         let query = supabaseAdmin
             .from('incident_logs')
-            .select('id, domain_id, agency_id, type, severity, details, created_at', { count: 'exact' });
+            .select('id, domain_id, workspace_id, type, severity, details, created_at', { count: 'exact' });
 
         if (type) query = query.eq('type', type);
         if (severity) query = query.eq('severity', severity);
@@ -287,24 +296,24 @@ router.get('/incidents', async (req, res) => {
 
         if (error) throw error;
 
-        // Enrich with domain URLs and agency names
+        // Enrich with domain URLs and workspace names
         const domainIds = [...new Set((incidents || []).map(i => i.domain_id))];
-        const agencyIds = [...new Set((incidents || []).map(i => i.agency_id))];
+        const wsIds = [...new Set((incidents || []).map(i => i.workspace_id))];
 
-        const [{ data: domains }, { data: agencies }] = await Promise.all([
+        const [{ data: domains }, { data: workspaces }] = await Promise.all([
             supabaseAdmin.from('domains').select('id, url').in('id', domainIds),
-            supabaseAdmin.from('agencies').select('id, name').in('id', agencyIds)
+            supabaseAdmin.from('workspaces').select('id, name').in('id', wsIds)
         ]);
 
         const domainMap = {};
         (domains || []).forEach(d => { domainMap[d.id] = d.url; });
-        const agencyMap = {};
-        (agencies || []).forEach(a => { agencyMap[a.id] = a.name; });
+        const wsMap = {};
+        (workspaces || []).forEach(w => { wsMap[w.id] = w.name; });
 
         const enriched = (incidents || []).map(i => ({
             ...i,
             domain_url: domainMap[i.domain_id] || 'Unknown',
-            agency_name: agencyMap[i.agency_id] || 'Unknown'
+            workspace_name: wsMap[i.workspace_id] || 'Unknown'
         }));
 
         return res.json({
@@ -318,7 +327,7 @@ router.get('/incidents', async (req, res) => {
             }
         });
     } catch (err) {
-        console.error('[Admin] List incidents error:', err.message);
+        log.error({ err }, 'List incidents error');
         return res.status(500).json({ error: 'Failed to list incidents.' });
     }
 });

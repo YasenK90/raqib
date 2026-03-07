@@ -1,6 +1,9 @@
 'use strict';
 
 const puppeteer = require('puppeteer');
+const { logger } = require('../config/logger');
+
+const log = logger.child({ component: 'puppeteer' });
 
 let browserInstance = null;
 
@@ -13,6 +16,7 @@ async function getBrowser() {
         return browserInstance;
     }
 
+    log.info('Launching browser instance');
     browserInstance = await puppeteer.launch({
         headless: 'new',
         args: [
@@ -39,7 +43,7 @@ async function getBrowser() {
 
     // Handle unexpected disconnections
     browserInstance.on('disconnected', () => {
-        console.warn('[Puppeteer] Browser disconnected, will recreate on next use.');
+        log.warn('Browser disconnected, will recreate on next use');
         browserInstance = null;
     });
 

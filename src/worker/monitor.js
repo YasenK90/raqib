@@ -366,7 +366,7 @@ async function runMonitoringCycle() {
         // Fetch all active domains that are due for checking
         const { data: domains, error } = await supabaseAdmin
             .from('domains')
-            .select('id, url, agency_id, baseline_hash, last_checked_at, consecutive_failures, check_interval')
+            .select('id, url, workspace_id, baseline_hash, last_checked_at, consecutive_failures, check_interval')
             .eq('is_active', true)
             .order('last_checked_at', { ascending: true, nullsFirst: true });
 

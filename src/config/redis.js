@@ -1,6 +1,9 @@
 'use strict';
 
 const Redis = require('ioredis');
+const { logger } = require('./logger');
+
+const log = logger.child({ component: 'redis' });
 
 const redis = new Redis(process.env.REDIS_URL, {
     maxRetriesPerRequest: 3,
@@ -13,11 +16,11 @@ const redis = new Redis(process.env.REDIS_URL, {
 });
 
 redis.on('error', (err) => {
-    console.error('[Redis] Connection error:', err.message);
+    log.error({ err }, 'Connection error');
 });
 
 redis.on('connect', () => {
-    console.log('[Redis] Connected');
+    log.info('Connected');
 });
 
 module.exports = redis;

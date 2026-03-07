@@ -1,7 +1,10 @@
 'use strict';
 
 const crypto = require('crypto');
-const { createUserClient } = require('../config/supabase');
+const { createUserClient, supabaseAdmin } = require('../config/supabase');
+const { logger } = require('../config/logger');
+
+const log = logger.child({ component: 'auth' });
 
 /**
  * Compute a fingerprint from client IP + User-Agent.
@@ -53,7 +56,7 @@ async function requireAuth(req, res, next) {
 
         next();
     } catch (err) {
-        console.error('[Auth] Middleware error:', err.message);
+        log.error({ err }, 'Middleware error');
         return res.status(500).json({
             error: 'Internal Server Error',
             message: 'Authentication service unavailable.'
@@ -69,4 +72,90 @@ function stampSession(req, accessToken, refreshToken) {
     // No-op for now as we transition to Bearer tokens entirely
 }
 
-module.exports = { requireAuth, stampSession, computeFingerprint };
+/**
+ * Workspace middleware — validates X-Workspace-Id header and checks membership.
+ * Must be used after requireAuth.
+ *
+ * Attaches req.workspace and req.membership to the request.
+ */
+async function requireWorkspace(req, res, next) {
+    try {
+        const workspaceId = req.headers['x-workspace-id'];
+
+        if (!workspaceId) {
+            return res.status(400).json({
+                error: 'Bad Request',
+                message: 'X-Workspace-Id header is required.'
+            });
+        }
+
+        // Validate UUID format
+        const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+        if (!uuidRegex.test(workspaceId)) {
+            return res.status(400).json({
+                error: 'Bad Request',
+                message: 'Invalid workspace ID format.'
+            });
+        }
+
+        // Check membership
+        const { data: membership, error: memberErr } = await supabaseAdmin
+            .from('memberships')
+            .select('id, role, workspace_id, user_id')
+            .eq('workspace_id', workspaceId)
+            .eq('user_id', req.user.id)
+            .single();
+
+        if (memberErr || !membership) {
+            return res.status(403).json({
+                error: 'Forbidden',
+                message: 'You are not a member of this workspace.'
+            });
+        }
+
+        // Fetch workspace
+        const { data: workspace, error: wsErr } = await supabaseAdmin
+            .from('workspaces')
+            .select('*')
+            .eq('id', workspaceId)
+            .single();
+
+        if (wsErr || !workspace) {
+            return res.status(404).json({
+                error: 'Not Found',
+                message: 'Workspace not found.'
+            });
+        }
+
+        req.workspace = workspace;
+        req.membership = membership;
+
+        next();
+    } catch (err) {
+        log.error({ err }, 'Workspace middleware error');
+        return res.status(500).json({
+            error: 'Internal Server Error',
+            message: 'Workspace validation failed.'
+        });
+    }
+}
+
+/**
+ * Role gate factory — checks req.membership.role against allowed roles.
+ * Must be used after requireWorkspace.
+ *
+ * @param  {...string} roles — e.g. 'owner', 'admin'
+ */
+function requireRole(...roles) {
+    return (req, res, next) => {
+        if (!req.membership || !roles.includes(req.membership.role)) {
+            return res.status(403).json({
+                error: 'Forbidden',
+                message: `This action requires one of: ${roles.join(', ')}.`
+            });
+        }
+        next();
+    };
+}
+
+module.exports = { requireAuth, requireWorkspace, requireRole, stampSession, computeFingerprint };

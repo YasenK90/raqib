@@ -4,23 +4,25 @@ const express = require('express');
 const { supabaseAdmin } = require('../config/supabase');
 const { requireAuth, stampSession } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
+const { logger } = require('../config/logger');
 
+const log = logger.child({ component: 'auth' });
 const router = express.Router();
 
 // ── Strict rate-limiting on all auth routes (5 req/min) ────────────────────
 router.use(rateLimiter('strict'));
 
 // ============================================================================
-// POST /api/auth/signup — Register a new agency
+// POST /api/auth/signup — Register a new user (workspace auto-provisioned by DB trigger)
 // ============================================================================
 router.post('/signup', async (req, res) => {
     try {
-        const { email, password, agency_name } = req.body;
+        const { email, password, workspace_name } = req.body;
 
-        if (!email || !password || !agency_name) {
+        if (!email || !password || !workspace_name) {
             return res.status(400).json({
                 error: 'Bad Request',
-                message: 'email, password, and agency_name are required.'
+                message: 'email, password, and workspace_name are required.'
             });
         }
 
@@ -32,10 +34,12 @@ router.post('/signup', async (req, res) => {
         }
 
         // 1. Create the auth user in Supabase
+        //    The DB trigger (handle_new_user) auto-creates a workspace + owner membership
         const { data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
             email,
             password,
-            email_confirm: true    // auto-confirm for now (can enable email verification later)
+            email_confirm: true,
+            user_metadata: { full_name: workspace_name }
         });
 
         if (authError) {
@@ -48,25 +52,21 @@ router.post('/signup', async (req, res) => {
             throw authError;
         }
 
-        // 2. Auto-provision the agency row (using service role to bypass RLS)
-        const { data: agency, error: agencyError } = await supabaseAdmin
-            .from('agencies')
-            .insert({
-                auth_user_id: authData.user.id,
-                name: agency_name,
-                email: email,
-                subscription_status: 'trialing',
-                plan_tier: 'starter',
-                max_domains: 10
-            })
-            .select()
+        // 2. Fetch the auto-provisioned workspace via membership
+        const { data: membership, error: memberErr } = await supabaseAdmin
+            .from('memberships')
+            .select('workspace_id, role, workspace:workspaces(*)')
+            .eq('user_id', authData.user.id)
+            .eq('role', 'owner')
             .single();
 
-        if (agencyError) {
-            // Rollback: delete the auth user if agency creation fails
+        if (memberErr || !membership?.workspace) {
+            // Rollback: delete the auth user if workspace wasn't provisioned
             await supabaseAdmin.auth.admin.deleteUser(authData.user.id);
-            throw agencyError;
+            throw new Error('Workspace auto-provisioning failed');
         }
+
+        const workspace = membership.workspace;
 
         // 3. Sign in to get tokens
         const { data: signInData, error: signInError } = await supabaseAdmin.auth.signInWithPassword({
@@ -91,19 +91,19 @@ router.post('/signup', async (req, res) => {
                 id: authData.user.id,
                 email: authData.user.email
             },
-            agency: {
-                id: agency.id,
-                name: agency.name,
-                plan_tier: agency.plan_tier,
-                subscription_status: agency.subscription_status,
-                max_domains: agency.max_domains
+            workspace: {
+                id: workspace.id,
+                name: workspace.name,
+                plan_tier: workspace.plan_tier,
+                subscription_status: workspace.subscription_status,
+                max_domains: workspace.max_domains
             },
             is_admin: isAdmin,
             access_token: signInData.session.access_token,
             refresh_token: signInData.session.refresh_token
         });
     } catch (err) {
-        console.error('[Auth] Signup error:', err.message);
+        log.error({ err }, 'Signup error');
         return res.status(500).json({
             error: 'Registration Failed',
             message: 'Unable to create account. Please try again.'
@@ -140,11 +140,12 @@ router.post('/login', async (req, res) => {
         // Stamp session
         stampSession(req, data.session.access_token, data.session.refresh_token);
 
-        // Fetch agency profile
-        const { data: agency } = await supabaseAdmin
-            .from('agencies')
-            .select('id, name, email, logo_url, whatsapp_number, subscription_status, plan_tier, max_domains')
-            .eq('auth_user_id', data.user.id)
+        // Fetch workspace via membership
+        const { data: membership } = await supabaseAdmin
+            .from('memberships')
+            .select('workspace_id, role, workspace:workspaces(id, name, email, logo_url, whatsapp_number, subscription_status, plan_tier, max_domains, trial_ends_at, current_period_start, current_period_end, cancel_at_period_end, pending_plan_tier)')
+            .eq('user_id', data.user.id)
+            .limit(1)
             .single();
 
         const adminEmails = (process.env.ADMIN_EMAILS || '')
@@ -159,13 +160,13 @@ router.post('/login', async (req, res) => {
                 id: data.user.id,
                 email: data.user.email
             },
-            agency: agency || null,
+            workspace: membership?.workspace || null,
             is_admin: isAdmin,
             access_token: data.session.access_token,
             refresh_token: data.session.refresh_token
         });
     } catch (err) {
-        console.error('[Auth] Login error:', err.message);
+        log.error({ err }, 'Login error');
         return res.status(500).json({
             error: 'Login Failed',
             message: 'Unable to sign in. Please try again.'
@@ -198,7 +199,7 @@ router.post('/forgot-password', async (req, res) => {
             redirectTo
         });
         if (error) {
-            console.error('[Auth] Forgot password error:', error.message);
+            log.error({ err: error }, 'Forgot password error');
             return res.status(400).json({
                 error: 'Request Failed',
                 message: error.message
@@ -209,7 +210,7 @@ router.post('/forgot-password', async (req, res) => {
             message: 'If an account exists for this email, you will receive a password reset link.'
         });
     } catch (err) {
-        console.error('[Auth] Forgot password error:', err.message);
+        log.error({ err }, 'Forgot password error');
         return res.status(500).json({ error: 'Failed to send reset email.' });
     }
 });
@@ -248,19 +249,22 @@ router.post('/refresh', async (req, res) => {
             expiresAt: data.session.expires_at
         });
     } catch (err) {
-        console.error('[Auth] Refresh error:', err.message);
+        log.error({ err }, 'Refresh error');
         return res.status(500).json({ error: 'Token refresh failed.' });
     }
 });
 
 // ============================================================================
-// GET /api/auth/me — Get current user profile + agency
+// GET /api/auth/me — Get current user profile + workspace
 // ============================================================================
 router.get('/me', requireAuth, async (req, res) => {
     try {
-        const { data: agency } = await req.userClient
-            .from('agencies')
-            .select('id, name, email, logo_url, whatsapp_number, subscription_status, plan_tier, max_domains, created_at')
+        // Fetch workspace via membership
+        const { data: membership } = await supabaseAdmin
+            .from('memberships')
+            .select('workspace_id, role, workspace:workspaces(id, name, email, logo_url, whatsapp_number, subscription_status, plan_tier, max_domains, trial_ends_at, current_period_start, current_period_end, cancel_at_period_end, pending_plan_tier, created_at)')
+            .eq('user_id', req.user.id)
+            .limit(1)
             .single();
 
         // Check admin status
@@ -276,19 +280,20 @@ router.get('/me', requireAuth, async (req, res) => {
                 id: req.user.id,
                 email: req.user.email
             },
-            agency: agency || null,
+            workspace: membership?.workspace || null,
+            membership: membership ? { role: membership.role, workspace_id: membership.workspace_id } : null,
             is_admin: isAdmin
         });
     } catch (err) {
-        console.error('[Auth] Me error:', err.message);
+        log.error({ err }, 'Me error');
         return res.status(500).json({ error: 'Failed to fetch profile.' });
     }
 });
 
 // ============================================================================
-// PATCH /api/auth/agency — Update current user's agency (name, whatsapp_number)
+// PATCH /api/auth/workspace — Update current user's workspace (name, whatsapp_number)
 // ============================================================================
-router.patch('/agency', requireAuth, async (req, res) => {
+router.patch('/workspace', requireAuth, async (req, res) => {
     try {
         const allowed = ['name', 'whatsapp_number'];
         const updates = {};
@@ -300,20 +305,35 @@ router.patch('/agency', requireAuth, async (req, res) => {
         if (Object.keys(updates).length === 0) {
             return res.status(400).json({ error: 'No valid fields to update.' });
         }
-        const { data: agency, error } = await req.userClient
-            .from('agencies')
+
+        // Get workspace via membership (must be owner or admin)
+        const { data: membership, error: memberErr } = await supabaseAdmin
+            .from('memberships')
+            .select('workspace_id, role')
+            .eq('user_id', req.user.id)
+            .in('role', ['owner', 'admin'])
+            .limit(1)
+            .single();
+
+        if (memberErr || !membership) {
+            return res.status(403).json({ error: 'You do not have permission to update this workspace.' });
+        }
+
+        const { data: workspace, error } = await supabaseAdmin
+            .from('workspaces')
             .update(updates)
-            .eq('auth_user_id', req.user.id)
+            .eq('id', membership.workspace_id)
             .select()
             .single();
+
         if (error) throw error;
-        if (!agency) {
-            return res.status(404).json({ error: 'Agency not found.' });
+        if (!workspace) {
+            return res.status(404).json({ error: 'Workspace not found.' });
         }
-        return res.status(200).json({ success: true, agency });
+        return res.status(200).json({ success: true, workspace });
     } catch (err) {
-        console.error('[Auth] Update agency error:', err.message);
-        return res.status(500).json({ error: 'Failed to update agency.' });
+        log.error({ err }, 'Update workspace error');
+        return res.status(500).json({ error: 'Failed to update workspace.' });
     }
 });
 

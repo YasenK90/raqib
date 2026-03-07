@@ -1,9 +1,12 @@
 'use strict';
 
 const express = require('express');
+const { supabaseAdmin } = require('../config/supabase');
 const { requireAuth } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
+const { logger } = require('../config/logger');
 
+const log = logger.child({ component: 'clients' });
 const router = express.Router();
 
 // All client routes require authentication + standard rate-limiting
@@ -39,7 +42,7 @@ router.get('/', async (req, res) => {
 
         return res.status(200).json({ success: true, clients });
     } catch (err) {
-        console.error('[Clients] List error:', err.message);
+        log.error({ err }, 'List error');
         return res.status(500).json({ error: 'Failed to fetch clients.' });
     }
 });
@@ -68,7 +71,7 @@ router.get('/:id', async (req, res) => {
 
         return res.status(200).json({ success: true, client });
     } catch (err) {
-        console.error('[Clients] Get error:', err.message);
+        log.error({ err }, 'Get error');
         return res.status(500).json({ error: 'Failed to fetch client.' });
     }
 });
@@ -84,20 +87,22 @@ router.post('/', async (req, res) => {
             return res.status(400).json({ error: 'Client name is required.' });
         }
 
-        // Get agency ID from the authenticated user
-        const { data: agency, error: agencyErr } = await req.userClient
-            .from('agencies')
-            .select('id')
+        // Get workspace ID via membership
+        const { data: membership, error: memberErr } = await supabaseAdmin
+            .from('memberships')
+            .select('workspace_id')
+            .eq('user_id', req.user.id)
+            .limit(1)
             .single();
 
-        if (agencyErr || !agency) {
-            return res.status(403).json({ error: 'Agency not found.' });
+        if (memberErr || !membership) {
+            return res.status(403).json({ error: 'Workspace not found.' });
         }
 
         const { data: client, error: insertErr } = await req.userClient
             .from('clients')
             .insert({
-                agency_id: agency.id,
+                workspace_id: membership.workspace_id,
                 name,
                 contact_email: contact_email || null,
                 contact_phone: contact_phone || null,
@@ -110,7 +115,7 @@ router.post('/', async (req, res) => {
 
         return res.status(201).json({ success: true, client });
     } catch (err) {
-        console.error('[Clients] Create error:', err.message);
+        log.error({ err }, 'Create error');
         return res.status(500).json({ error: 'Failed to create client.' });
     }
 });
@@ -147,7 +152,7 @@ router.patch('/:id', async (req, res) => {
 
         return res.status(200).json({ success: true, client });
     } catch (err) {
-        console.error('[Clients] Update error:', err.message);
+        log.error({ err }, 'Update error');
         return res.status(500).json({ error: 'Failed to update client.' });
     }
 });
@@ -168,7 +173,7 @@ router.delete('/:id', async (req, res) => {
 
         return res.status(200).json({ success: true, message: 'Client removed.' });
     } catch (err) {
-        console.error('[Clients] Delete error:', err.message);
+        log.error({ err }, 'Delete error');
         return res.status(500).json({ error: 'Failed to delete client.' });
     }
 });

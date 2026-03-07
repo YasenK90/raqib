@@ -2,6 +2,9 @@
 
 const axios = require('axios');
 const FormData = require('form-data') || null;  // May not be needed — axios handles buffers
+const { logger } = require('../config/logger');
+
+const log = logger.child({ component: 'whatsapp' });
 
 // ── Configuration ───────────────────────────────────────────────────────────
 const WA_API_VERSION = process.env.WHATSAPP_API_VERSION || 'v21.0';
@@ -48,20 +51,20 @@ async function uploadMedia(imageBuffer) {
  */
 async function sendDefacementAlert(domain, variance, screenshot) {
     if (!WA_PHONE_ID || !WA_TOKEN) {
-        console.warn('[WhatsApp] API credentials not configured, skipping alert.');
+        log.warn('API credentials not configured, skipping alert');
         return;
     }
 
-    // Lookup agency WhatsApp number
+    // Lookup workspace WhatsApp number
     const { supabaseAdmin } = require('../config/supabase');
-    const { data: agency, error } = await supabaseAdmin
-        .from('agencies')
+    const { data: workspace, error } = await supabaseAdmin
+        .from('workspaces')
         .select('whatsapp_number, name')
-        .eq('id', domain.agency_id)
+        .eq('id', domain.agency_id || domain.workspace_id)
         .single();
 
-    if (error || !agency?.whatsapp_number) {
-        console.warn(`[WhatsApp] No WhatsApp number for agency ${domain.agency_id}, skipping.`);
+    if (error || !workspace?.whatsapp_number) {
+        log.warn({ workspaceId: domain.agency_id || domain.workspace_id }, 'No WhatsApp number for workspace, skipping');
         return;
     }
 
@@ -73,7 +76,7 @@ async function sendDefacementAlert(domain, variance, screenshot) {
         const messagePayload = {
             messaging_product: 'whatsapp',
             recipient_type: 'individual',
-            to: agency.whatsapp_number,
+            to: workspace.whatsapp_number,
             type: 'image',
             image: {
                 id: mediaId,
@@ -81,7 +84,7 @@ async function sendDefacementAlert(domain, variance, screenshot) {
                     `🚨 *DEFACEMENT ALERT*\n\n` +
                     `*Domain:* ${domain.url}\n` +
                     `*Variance:* ${variance.toFixed(1)}%\n` +
-                    `*Agency:* ${agency.name}\n` +
+                    `*Workspace:* ${workspace.name}\n` +
                     `*Time:* ${new Date().toLocaleString('en-AE', { timeZone: 'Asia/Dubai' })}\n\n` +
                     `⚠️ Immediate investigation required. ` +
                     `The visual fingerprint of this website has changed beyond the safe threshold.`
@@ -100,9 +103,9 @@ async function sendDefacementAlert(domain, variance, screenshot) {
             }
         );
 
-        console.log(`[WhatsApp] ✓ Alert sent to ${agency.whatsapp_number} for ${domain.url}`);
+        log.info({ to: workspace.whatsapp_number, domain: domain.url }, 'Alert sent');
     } catch (err) {
-        console.error(`[WhatsApp] Failed to send alert:`, err.response?.data || err.message);
+        log.error({ err: err.response?.data || err.message, domain: domain.url }, 'Failed to send alert');
         throw err;
     }
 }

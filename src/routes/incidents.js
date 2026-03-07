@@ -3,7 +3,9 @@
 const express = require('express');
 const { requireAuth } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
+const { logger } = require('../config/logger');
 
+const log = logger.child({ component: 'incidents' });
 const router = express.Router();
 
 router.use(requireAuth);
@@ -61,7 +63,7 @@ router.get('/', async (req, res) => {
             }
         });
     } catch (err) {
-        console.error('[Incidents] List error:', err.message);
+        log.error({ err }, 'List error');
         return res.status(500).json({ error: 'Failed to fetch incidents.' });
     }
 });
@@ -182,7 +184,7 @@ router.get('/stats', async (req, res) => {
             }
         });
     } catch (err) {
-        console.error('[Incidents] Stats error:', err.message);
+        log.error({ err }, 'Stats error');
         return res.status(500).json({ error: 'Failed to fetch stats.' });
     }
 });

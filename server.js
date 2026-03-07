@@ -7,6 +7,9 @@ const express = require('express');
 const sessionConfig = require('./src/config/session');
 const { helmetMiddleware, corsMiddleware } = require('./src/middleware/security');
 const { rateLimiter } = require('./src/middleware/rateLimiter');
+const { logger } = require('./src/config/logger');
+
+const log = logger.child({ component: 'server' });
 
 // ── Route imports ────────────────────────────────────────────────────────────
 const authRoutes = require('./src/routes/auth');
@@ -16,6 +19,8 @@ const domainRoutes = require('./src/routes/domains');
 const healthRoutes = require('./src/routes/health');
 const incidentRoutes = require('./src/routes/incidents');
 const adminRoutes = require('./src/routes/admin');
+const { startBillingCrons } = require('./src/worker/billingCron');
+const { startReportCron } = require('./src/alerts/pdfReport');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -81,7 +86,7 @@ app.use((req, res) => {
 // ============================================================================
 app.use((err, req, res, _next) => {
     // Log full error server-side
-    console.error('[Server] Unhandled error:', err);
+    log.error({ err, method: req.method, path: req.path }, 'Unhandled error');
 
     // Never leak stack traces to the client
     res.status(err.status || 500).json({
@@ -97,12 +102,18 @@ app.use((err, req, res, _next) => {
 // ============================================================================
 if (process.env.NODE_ENV !== 'test') {
     app.listen(PORT, () => {
-        console.log(`\n══════════════════════════════════════════════════`);
-        console.log(`  Defacement Monitor API — v1.0.0`);
-        console.log(`  Environment : ${process.env.NODE_ENV || 'development'}`);
-        console.log(`  Port        : ${PORT}`);
-        console.log(`  CORS Origin : ${process.env.FRONTEND_URL}`);
-        console.log(`══════════════════════════════════════════════════\n`);
+        log.info({
+            version: '1.0.0',
+            env: process.env.NODE_ENV || 'development',
+            port: PORT,
+            corsOrigin: process.env.FRONTEND_URL
+        }, 'Defacement Monitor API started');
+
+        // Start billing cron jobs alongside the server
+        startBillingCrons();
+
+        // Start weekly PDF report cron
+        startReportCron();
     });
 }
 
