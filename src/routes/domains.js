@@ -28,6 +28,9 @@ router.get('/', async (req, res) => {
                 last_checked_at,
                 last_status,
                 ssl_expiry_at,
+                baseline_hash,
+                baseline_screenshot_url,
+                baseline_set_at,
                 consecutive_failures,
                 created_at,
                 client:clients ( id, name )

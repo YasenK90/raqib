@@ -94,8 +94,10 @@ CREATE TABLE domains (
     last_checked_at TIMESTAMPTZ,
     last_status     TEXT DEFAULT 'pending'
         CHECK (last_status IN ('pending', 'healthy', 'down', 'defaced', 'ssl_warning')),
-    baseline_hash   TEXT,                                      -- perceptual hash of known-good screenshot
-    ssl_expiry_at   TIMESTAMPTZ,
+    baseline_hash           TEXT,                               -- perceptual hash of known-good screenshot
+    baseline_screenshot_url TEXT,                               -- Supabase Storage URL of baseline image
+    baseline_set_at         TIMESTAMPTZ,                       -- when the baseline was last established
+    ssl_expiry_at           TIMESTAMPTZ,
     consecutive_failures INT NOT NULL DEFAULT 0,
 
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -156,7 +158,28 @@ CREATE INDEX idx_invoices_workspace ON invoices (workspace_id);
 CREATE INDEX idx_invoices_created   ON invoices (created_at DESC);
 
 -- ============================================================================
--- 7. AUDIT_LOGS — Immutable change log (read-only for tenants)
+-- 7. INVITATIONS — Token-based workspace invite flow
+-- ============================================================================
+CREATE TABLE invitations (
+    id           UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    workspace_id UUID NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    email        TEXT NOT NULL,
+    role         TEXT NOT NULL DEFAULT 'member'
+        CHECK (role IN ('admin', 'member')),
+    token        TEXT NOT NULL UNIQUE,
+    invited_by   UUID NOT NULL,
+    expires_at   TIMESTAMPTZ NOT NULL,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+    UNIQUE (workspace_id, email)
+);
+
+CREATE INDEX idx_invitations_workspace ON invitations (workspace_id);
+CREATE INDEX idx_invitations_token     ON invitations (token);
+CREATE INDEX idx_invitations_expires   ON invitations (expires_at);
+
+-- ============================================================================
+-- 8. AUDIT_LOGS — Immutable change log (read-only for tenants)
 -- ============================================================================
 CREATE TABLE audit_logs (
     id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -178,7 +201,7 @@ CREATE INDEX idx_audit_workspace ON audit_logs (workspace_id);
 CREATE INDEX idx_audit_created   ON audit_logs (created_at DESC);
 
 -- ============================================================================
--- 8. TRIGGER: Auto-log domain changes to audit_logs
+-- 9. TRIGGER: Auto-log domain changes to audit_logs
 -- ============================================================================
 CREATE OR REPLACE FUNCTION log_domain_changes()
 RETURNS TRIGGER
@@ -315,8 +338,32 @@ CREATE POLICY "audit_logs_read_member" ON audit_logs
 
 -- No INSERT/UPDATE/DELETE policies for regular users → immutable
 
+-- ---------- INVITATIONS ----------
+ALTER TABLE invitations ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "invitations_select_admin" ON invitations
+    FOR SELECT
+    USING (workspace_id IN (
+        SELECT workspace_id FROM memberships
+        WHERE user_id = auth.uid() AND role IN ('owner', 'admin')
+    ));
+
+CREATE POLICY "invitations_insert_admin" ON invitations
+    FOR INSERT
+    WITH CHECK (workspace_id IN (
+        SELECT workspace_id FROM memberships
+        WHERE user_id = auth.uid() AND role IN ('owner', 'admin')
+    ));
+
+CREATE POLICY "invitations_delete_admin" ON invitations
+    FOR DELETE
+    USING (workspace_id IN (
+        SELECT workspace_id FROM memberships
+        WHERE user_id = auth.uid() AND role IN ('owner', 'admin')
+    ));
+
 -- ============================================================================
--- 10. AUTO-PROVISION WORKSPACE ON SIGNUP
+-- 11. AUTO-PROVISION WORKSPACE ON SIGNUP
 -- ============================================================================
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS trigger
@@ -353,7 +400,7 @@ CREATE TRIGGER on_auth_user_created
   FOR EACH ROW EXECUTE PROCEDURE public.handle_new_user();
 
 -- ============================================================================
--- 11. AUTO-UPDATE TIMESTAMPS
+-- 12. AUTO-UPDATE TIMESTAMPS
 -- ============================================================================
 CREATE OR REPLACE FUNCTION update_updated_at()
 RETURNS TRIGGER

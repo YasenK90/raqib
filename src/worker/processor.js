@@ -271,9 +271,33 @@ async function checkDomain(jobData, log) {
         const result = await visualCheck(url, baselineHash, log);
 
         if (result.isBaseline) {
+            // Upload baseline screenshot to storage
+            let baselineScreenshotUrl = null;
+            const filename = `baselines/${workspaceId}/${domainId}/${Date.now()}.png`;
+            try {
+                const { error: upErr } = await supabaseAdmin
+                    .storage
+                    .from('screenshots')
+                    .upload(filename, result.screenshot, { contentType: 'image/png', upsert: true });
+
+                if (!upErr) {
+                    const { data: urlData } = supabaseAdmin
+                        .storage
+                        .from('screenshots')
+                        .getPublicUrl(filename);
+                    baselineScreenshotUrl = urlData?.publicUrl || null;
+                }
+            } catch {
+                // Non-critical
+            }
+
             await supabaseAdmin
                 .from('domains')
-                .update({ baseline_hash: result.hash })
+                .update({
+                    baseline_hash: result.hash,
+                    baseline_screenshot_url: baselineScreenshotUrl,
+                    baseline_set_at: new Date().toISOString()
+                })
                 .eq('id', domainId);
 
             await updateDomainStatus(domainId, 'healthy');

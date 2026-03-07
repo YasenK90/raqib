@@ -66,7 +66,7 @@
 
 ### Multi-Tenant / Agency
 
-- **Team members & roles** — No support for multiple users per agency. Single owner only. No invite flow, no role-based permissions (viewer, editor, admin) within an agency.
+- **Team members & roles** — ~~No support for multiple users per agency.~~ Invite flow complete: `POST /api/workspaces/:id/invites` (create link), `GET` (list), `DELETE` (revoke), `POST /api/invites/accept` (redeem token). RBAC-gated (owner/admin). 7-day expiry tokens. Frontend UI still needed.
 - **Agency onboarding wizard** — No guided setup after signup (add first client, add first domain, configure WhatsApp).
 - **Agency branding / white-label portal** — No custom subdomain, logo on dashboard, or client-facing portal.
 - **Client login / client portal** — Clients have no self-service access. Agency-only view.
@@ -75,7 +75,7 @@
 
 ### Detection Engine
 
-- **Baseline management UI** — No way for agencies to view, approve, or reset the baseline screenshot/hash from the frontend. Baseline is set automatically on first check.
+- **Baseline management UI** — ~~No way for agencies to view, approve, or reset the baseline screenshot/hash from the frontend.~~ API complete (`GET /api/baselines/:domainId`, `POST /api/baselines/:domainId/reset`). Workspace + role-gated (owner/admin for reset). Screenshot stored in Supabase Storage. Frontend UI still needed.
 - **Manual re-check / on-demand scan** — No button to trigger an immediate check for a specific domain.
 - **Content-based detection** — Only visual (perceptual hash). No HTML content diffing, keyword blacklist, or DOM structure comparison.
 - **DNS/WHOIS monitoring** — No detection of DNS hijacking or domain expiry.

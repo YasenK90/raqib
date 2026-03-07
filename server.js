@@ -16,9 +16,11 @@ const authRoutes = require('./src/routes/auth');
 const billingRoutes = require('./src/routes/billing');
 const clientRoutes = require('./src/routes/clients');
 const domainRoutes = require('./src/routes/domains');
+const baselineRoutes = require('./src/routes/baselines');
 const healthRoutes = require('./src/routes/health');
 const incidentRoutes = require('./src/routes/incidents');
 const adminRoutes = require('./src/routes/admin');
+const inviteRoutes = require('./src/routes/invites');
 const { startBillingCrons } = require('./src/worker/billingCron');
 const { startReportCron } = require('./src/alerts/pdfReport');
 
@@ -65,11 +67,17 @@ app.use('/api/clients', clientRoutes);
 // Domain management routes (auth + standard rate-limit handled internally)
 app.use('/api/domains', domainRoutes);
 
+// Baseline management routes (auth + workspace + role check handled internally)
+app.use('/api/baselines', baselineRoutes);
+
 // Incident log routes (auth + standard rate-limit handled internally)
 app.use('/api/incidents', incidentRoutes);
 
 // Admin routes (auth + admin role check handled internally)
 app.use('/api/admin', adminRoutes);
+
+// Invite routes (mixed: workspace-scoped create/list/revoke + standalone accept)
+app.use('/api', inviteRoutes);
 
 // ============================================================================
 // 404 HANDLER
