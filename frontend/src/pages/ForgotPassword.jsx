@@ -1,95 +1,108 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
+import { Button } from '../components/ui/Button';
+
+/* ── Shared input class ── */
+const inputClass =
+  "bg-surface-0 border border-border-default rounded-[var(--radius-sm)] px-3 py-2.5 text-sm text-text-primary outline-none transition-all duration-[var(--duration-fast)] focus:border-border-focus focus:bg-surface-1 focus:shadow-[0_0_0_3px_rgba(99,102,241,0.15)] w-full placeholder:text-text-tertiary";
+
+/* ── Shield icon ── */
+const ShieldIcon = ({ size = 20 }) => (
+  <svg style={{ width: size, height: size }} fill="none" viewBox="0 0 24 24" stroke="white">
+    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+  </svg>
+);
 
 export const ForgotPassword = () => {
-    const [email, setEmail] = useState('');
-    const [sent, setSent] = useState(false);
-    const [error, setError] = useState('');
-    const [isLoading, setIsLoading] = useState(false);
+  const [email, setEmail] = useState('');
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
 
-    const handleSubmit = async (e) => {
-        e.preventDefault();
-        setError('');
-        setIsLoading(true);
-        try {
-            await api.auth.forgotPassword(email);
-            setSent(true);
-        } catch (err) {
-            setError(err.message || 'Failed to send reset link');
-        } finally {
-            setIsLoading(false);
-        }
-    };
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    setIsLoading(true);
+    try {
+      await api.auth.forgotPassword(email);
+      setSent(true);
+    } catch (err) {
+      setError(err.message || 'Failed to send reset link');
+    } finally {
+      setIsLoading(false);
+    }
+  };
 
-    return (
-        <div className="auth-layout">
-            <div className="auth-hero">
-                <div className="hero-content">
-                    <div className="hero-logo">
-                        <svg style={{ width: '22px', height: '22px' }} fill="none" viewBox="0 0 24 24" stroke="white">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                        </svg>
-                    </div>
-                    <h1>Reset your password</h1>
-                    <p className="hero-subtitle">
-                        Enter your account email and we’ll send you a link to set a new password.
-                    </p>
-                </div>
-            </div>
+  return (
+    <div className="flex min-h-screen">
+      {/* ── Hero Panel ── */}
+      <div className="hidden lg:flex flex-1 bg-[linear-gradient(135deg,#080a18_0%,#0f1029_50%,#0a0c1a_100%)] relative overflow-hidden p-12 flex-col justify-center">
+        <div className="absolute -top-[20%] -right-[30%] w-[600px] h-[600px] rounded-full bg-[radial-gradient(circle,rgba(99,102,241,0.15),transparent_70%)] animate-pulse" />
+        <div className="absolute -bottom-[10%] -left-[20%] w-[400px] h-[400px] rounded-full bg-[radial-gradient(circle,rgba(56,189,248,0.08),transparent_70%)]" />
 
-            <div className="auth-form-side">
-                <div className="auth-form-container">
-                    <div className="logo-mark">
-                        <svg style={{ width: '20px', height: '20px' }} fill="none" viewBox="0 0 24 24" stroke="white">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
-                        </svg>
-                    </div>
-                    <h2 className="mb-2">Password Reset</h2>
-                    <p className="text-secondary text-sm mb-6">We’ll email you a link to reset your password.</p>
-
-                    {sent ? (
-                        <div className="space-y-4">
-                            <div className="alert alert-success">
-                                If an account exists for <strong>{email}</strong>, you will receive a password reset link. Check your inbox and spam folder.
-                            </div>
-                            <Link to="/login" className="btn btn-primary w-full" style={{ padding: '0.625rem 1rem', fontSize: '0.875rem', textDecoration: 'none', textAlign: 'center', display: 'block' }}>
-                                Back to Sign in
-                            </Link>
-                        </div>
-                    ) : (
-                        <form onSubmit={handleSubmit}>
-                            {error && (
-                                <div className="alert alert-danger mb-4">{error}</div>
-                            )}
-                            <div className="form-group mb-6">
-                                <label className="form-label">Email address</label>
-                                <input
-                                    type="email"
-                                    className="form-input"
-                                    placeholder="you@agency.com"
-                                    value={email}
-                                    onChange={(e) => setEmail(e.target.value)}
-                                    required
-                                    autoComplete="email"
-                                />
-                            </div>
-                            <button
-                                type="submit"
-                                className="btn btn-primary w-full"
-                                style={{ padding: '0.625rem 1rem', fontSize: '0.875rem' }}
-                                disabled={isLoading}
-                            >
-                                {isLoading ? 'Sending…' : 'Send reset link'}
-                            </button>
-                        </form>
-                    )}
-
-                    <div className="auth-footer mt-6">
-                        <Link to="/login">Back to Sign in</Link>
-                    </div>
-                </div>
-            </div>
+        <div className="relative z-10 max-w-[460px]">
+          <div className="w-11 h-11 rounded-[var(--radius-md)] bg-gradient-to-br from-brand-500 to-brand-700 flex items-center justify-center mb-8 shadow-glow">
+            <ShieldIcon size={22} />
+          </div>
+          <h1 className="font-display text-4xl font-extrabold tracking-tight leading-[1.15] mb-4">
+            Reset your password
+          </h1>
+          <p className="text-text-secondary text-base leading-relaxed">
+            Enter your account email and we'll send you a link to set a new password.
+          </p>
         </div>
-    );
+      </div>
+
+      {/* ── Form Panel ── */}
+      <div className="flex-1 flex items-center justify-center p-6 min-h-screen">
+        <div className="w-full max-w-[400px] animate-slide-up">
+          <div className="w-10 h-10 rounded-[var(--radius-md)] bg-gradient-to-br from-brand-500 to-brand-700 flex items-center justify-center mx-auto mb-6 shadow-glow">
+            <ShieldIcon />
+          </div>
+
+          <h1 className="font-display text-2xl font-bold tracking-tight text-center mb-1">Password Reset</h1>
+          <p className="text-text-secondary text-sm text-center mb-8">We'll email you a link to reset your password.</p>
+
+          {sent ? (
+            <div className="space-y-4">
+              <div className="flex items-start gap-2 px-3.5 py-2.5 rounded-[var(--radius-sm)] bg-success-muted border border-success/20 text-success text-[0.8125rem]">
+                If an account exists for <strong className="mx-1">{email}</strong>, you will receive a password reset link. Check your inbox and spam folder.
+              </div>
+              <Link to="/login" className="no-underline block">
+                <Button size="lg" className="w-full">Back to Sign in</Button>
+              </Link>
+            </div>
+          ) : (
+            <form onSubmit={handleSubmit}>
+              {error && (
+                <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-[var(--radius-sm)] bg-danger-muted border border-danger/20 text-danger text-[0.8125rem] mb-4">
+                  {error}
+                </div>
+              )}
+              <div className="flex flex-col gap-1.5 mb-6">
+                <label className="text-[0.8125rem] font-medium text-text-secondary">Email address</label>
+                <input
+                  type="email"
+                  className={inputClass}
+                  placeholder="you@agency.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                  autoComplete="email"
+                />
+              </div>
+              <Button type="submit" size="lg" className="w-full" loading={isLoading}>
+                {isLoading ? 'Sending...' : 'Send reset link'}
+              </Button>
+            </form>
+          )}
+
+          <p className="text-center mt-6 text-[0.8125rem] text-text-tertiary">
+            <Link to="/login" className="text-brand-400 font-medium hover:text-brand-300">Back to Sign in</Link>
+          </p>
+        </div>
+      </div>
+    </div>
+  );
 };
