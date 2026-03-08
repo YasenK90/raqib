@@ -1,16 +1,16 @@
 'use strict';
 
 const express = require('express');
-const { supabaseAdmin } = require('../config/supabase');
-const { requireAuth } = require('../middleware/auth');
+const { requireAuth, requireWorkspace } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
 const { logger } = require('../config/logger');
 
 const log = logger.child({ component: 'clients' });
 const router = express.Router();
 
-// All client routes require authentication + standard rate-limiting
+// All client routes require authentication + workspace + standard rate-limiting
 router.use(requireAuth);
+router.use(requireWorkspace);
 router.use(rateLimiter('standard'));
 
 // ============================================================================
@@ -83,29 +83,26 @@ router.post('/', async (req, res) => {
     try {
         const { name, contact_email, contact_phone, notes } = req.body;
 
-        if (!name) {
-            return res.status(400).json({ error: 'Client name is required.' });
+        if (!name || typeof name !== 'string' || name.trim().length === 0 || name.length > 255) {
+            return res.status(400).json({ error: 'Client name is required (max 255 characters).' });
         }
-
-        // Get workspace ID via membership
-        const { data: membership, error: memberErr } = await supabaseAdmin
-            .from('memberships')
-            .select('workspace_id')
-            .eq('user_id', req.user.id)
-            .limit(1)
-            .single();
-
-        if (memberErr || !membership) {
-            return res.status(403).json({ error: 'Workspace not found.' });
+        if (contact_email && (typeof contact_email !== 'string' || contact_email.length > 255)) {
+            return res.status(400).json({ error: 'Email must be 255 characters or fewer.' });
+        }
+        if (contact_phone && (typeof contact_phone !== 'string' || contact_phone.length > 30)) {
+            return res.status(400).json({ error: 'Phone must be 30 characters or fewer.' });
+        }
+        if (notes && (typeof notes !== 'string' || notes.length > 5000)) {
+            return res.status(400).json({ error: 'Notes must be 5000 characters or fewer.' });
         }
 
         const { data: client, error: insertErr } = await req.userClient
             .from('clients')
             .insert({
-                workspace_id: membership.workspace_id,
-                name,
-                contact_email: contact_email || null,
-                contact_phone: contact_phone || null,
+                workspace_id: req.workspace.id,
+                name: name.trim(),
+                contact_email: contact_email?.trim() || null,
+                contact_phone: contact_phone?.trim() || null,
                 notes: notes || null
             })
             .select()
@@ -137,6 +134,31 @@ router.patch('/:id', async (req, res) => {
 
         if (Object.keys(updates).length === 0) {
             return res.status(400).json({ error: 'No valid fields to update.' });
+        }
+
+        // Validate field lengths (same constraints as POST)
+        if (updates.name !== undefined) {
+            if (typeof updates.name !== 'string' || updates.name.trim().length === 0 || updates.name.length > 255) {
+                return res.status(400).json({ error: 'Client name is required (max 255 characters).' });
+            }
+            updates.name = updates.name.trim();
+        }
+        if (updates.contact_email !== undefined && updates.contact_email !== null) {
+            if (typeof updates.contact_email !== 'string' || updates.contact_email.length > 255) {
+                return res.status(400).json({ error: 'Email must be 255 characters or fewer.' });
+            }
+            updates.contact_email = updates.contact_email.trim() || null;
+        }
+        if (updates.contact_phone !== undefined && updates.contact_phone !== null) {
+            if (typeof updates.contact_phone !== 'string' || updates.contact_phone.length > 30) {
+                return res.status(400).json({ error: 'Phone must be 30 characters or fewer.' });
+            }
+            updates.contact_phone = updates.contact_phone.trim() || null;
+        }
+        if (updates.notes !== undefined && updates.notes !== null) {
+            if (typeof updates.notes !== 'string' || updates.notes.length > 5000) {
+                return res.status(400).json({ error: 'Notes must be 5000 characters or fewer.' });
+            }
         }
 
         const { data: client, error } = await req.userClient

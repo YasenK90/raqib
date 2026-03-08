@@ -4,8 +4,12 @@ const dns = require('dns');
 const { promisify } = require('util');
 const net = require('net');
 
-const dnsResolve4 = promisify(dns.resolve4);
-const dnsResolve6 = promisify(dns.resolve6);
+const dnsResolver = new dns.Resolver();
+dnsResolver.setServers(dns.getServers());
+const dnsResolve4 = promisify(dnsResolver.resolve4.bind(dnsResolver));
+const dnsResolve6 = promisify(dnsResolver.resolve6.bind(dnsResolver));
+
+const DNS_TIMEOUT_MS = 5000;
 
 // ============================================================================
 // SSRF BLACKLIST — Prevents Server-Side Request Forgery
@@ -106,9 +110,12 @@ function isBlockedIP(ip) {
  * Validate a URL's domain by resolving it to IP addresses
  * and checking them against the SSRF blacklist.
  *
+ * Returns the validated hostname AND resolved IPs so callers can
+ * pin the connection to the same addresses (prevents DNS rebinding).
+ *
  * @param {string} urlString — The target URL to validate
  * @throws {Error} if the URL resolves to a blocked IP range
- * @returns {Promise<string>} the validated hostname
+ * @returns {Promise<{ hostname: string, resolvedIPs: string[] }>}
  */
 async function validateTargetUrl(urlString) {
     let hostname;
@@ -126,27 +133,37 @@ async function validateTargetUrl(urlString) {
             if (isBlockedIP(hostname)) {
                 throw new Error(`SSRF blocked: direct IP ${hostname} is in a restricted range.`);
             }
-            return hostname;
+            return { hostname, resolvedIPs: [hostname] };
         }
     } catch (err) {
         if (err.message.startsWith('SSRF')) throw err;
         throw new Error(`Invalid URL: ${err.message}`);
     }
 
-    // Resolve DNS and check ALL returned addresses
+    // Resolve DNS with timeout and check ALL returned addresses
     const ips = [];
 
+    const withTimeout = (promise) =>
+        Promise.race([
+            promise,
+            new Promise((_, reject) =>
+                setTimeout(() => reject(new Error('DNS resolution timed out')), DNS_TIMEOUT_MS)
+            )
+        ]);
+
     try {
-        const ipv4s = await dnsResolve4(hostname);
+        const ipv4s = await withTimeout(dnsResolve4(hostname));
         ips.push(...ipv4s);
-    } catch {
+    } catch (err) {
+        if (err.message === 'DNS resolution timed out') throw err;
         // No A records — not necessarily an error
     }
 
     try {
-        const ipv6s = await dnsResolve6(hostname);
+        const ipv6s = await withTimeout(dnsResolve6(hostname));
         ips.push(...ipv6s);
-    } catch {
+    } catch (err) {
+        if (err.message === 'DNS resolution timed out') throw err;
         // No AAAA records
     }
 
@@ -162,7 +179,7 @@ async function validateTargetUrl(urlString) {
         }
     }
 
-    return hostname;
+    return { hostname, resolvedIPs: ips };
 }
 
 module.exports = { validateTargetUrl, isBlockedIP, isBlockedIPv4, isBlockedIPv6 };

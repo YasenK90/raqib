@@ -5,6 +5,9 @@ const { logger } = require('../config/logger');
 
 const log = logger.child({ component: 'rateLimiter' });
 
+// In-memory fallback when Redis is unavailable (fail-closed, not fail-open)
+const inMemoryFallback = new Map();
+
 // ── Lua script for atomic token-bucket consumption ──────────────────────────
 // Atomically checks and decrements the bucket. Returns [allowed (0/1), remaining, retryAfterMs].
 const TOKEN_BUCKET_SCRIPT = `
@@ -86,8 +89,34 @@ function rateLimiter(preset = 'standard') {
 
             next();
         } catch (err) {
-            // If Redis is down, fail open with a warning (don't block requests)
-            log.warn({ err, ip: identifier }, 'Redis error, failing open');
+            // Redis down — fail closed with in-memory fallback
+            log.warn({ err, ip: identifier }, 'Redis error, using in-memory fallback');
+
+            const now = Date.now();
+            const windowMs = 60000;
+            const entry = inMemoryFallback.get(key);
+
+            if (entry && now - entry.start < windowMs) {
+                entry.count++;
+                if (entry.count > maxTokens) {
+                    const retryAfter = Math.ceil((windowMs - (now - entry.start)) / 1000);
+                    res.set('Retry-After', String(retryAfter));
+                    return res.status(429).json({
+                        error: 'Too Many Requests',
+                        message: `Rate limit exceeded. Retry after ${retryAfter}s.`
+                    });
+                }
+            } else {
+                inMemoryFallback.set(key, { count: 1, start: now });
+            }
+
+            // Evict stale entries periodically (prevent memory leak)
+            if (inMemoryFallback.size > 10000) {
+                for (const [k, v] of inMemoryFallback) {
+                    if (now - v.start > windowMs) inMemoryFallback.delete(k);
+                }
+            }
+
             next();
         }
     };

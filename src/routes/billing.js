@@ -1,9 +1,10 @@
 'use strict';
 
 const express = require('express');
+const crypto = require('crypto');
 const axios = require('axios');
 const { supabaseAdmin } = require('../config/supabase');
-const { requireAuth } = require('../middleware/auth');
+const { requireAuth, requireWorkspace, requireRole } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
 const { PLANS, getPlan, isUpgrade, isDowngrade } = require('../config/plans');
 const { logger } = require('../config/logger');
@@ -22,22 +23,11 @@ router.get('/plans', (_req, res) => {
 });
 
 // ============================================================================
-// GET /api/billing/current — Agency's billing state
+// GET /api/billing/current — Workspace billing state
 // ============================================================================
-router.get('/current', requireAuth, async (req, res) => {
+router.get('/current', requireAuth, requireWorkspace, async (req, res) => {
     try {
-        const { data: membership, error } = await supabaseAdmin
-            .from('memberships')
-            .select('workspace:workspaces(id, subscription_status, plan_tier, max_domains, trial_ends_at, current_period_start, current_period_end, cancel_at_period_end, pending_plan_tier, tap_customer_id)')
-            .eq('user_id', req.user.id)
-            .limit(1)
-            .single();
-
-        if (error || !membership?.workspace) {
-            return res.status(404).json({ error: 'Workspace not found.' });
-        }
-
-        const ws = membership.workspace;
+        const ws = req.workspace;
         const plan = getPlan(ws.plan_tier);
 
         return res.status(200).json({
@@ -63,8 +53,9 @@ router.get('/current', requireAuth, async (req, res) => {
 
 // ============================================================================
 // POST /api/billing/checkout — Create Tap charge for upgrade
+// Requires owner role — only owners can change billing.
 // ============================================================================
-router.post('/checkout', requireAuth, async (req, res) => {
+router.post('/checkout', requireAuth, requireWorkspace, requireRole('owner'), async (req, res) => {
     try {
         const { target_tier } = req.body;
 
@@ -72,19 +63,7 @@ router.post('/checkout', requireAuth, async (req, res) => {
             return res.status(400).json({ error: 'Invalid target_tier.' });
         }
 
-        // Fetch workspace via membership
-        const { data: membership, error: memberErr } = await supabaseAdmin
-            .from('memberships')
-            .select('workspace:workspaces(id, email, name, plan_tier, subscription_status, tap_customer_id, cancel_at_period_end, current_period_end)')
-            .eq('user_id', req.user.id)
-            .limit(1)
-            .single();
-
-        if (memberErr || !membership?.workspace) {
-            return res.status(404).json({ error: 'Workspace not found.' });
-        }
-
-        const ws = membership.workspace;
+        const ws = req.workspace;
 
         if (target_tier === ws.plan_tier) {
             return res.status(400).json({ error: 'Already on this plan.' });
@@ -162,10 +141,29 @@ router.post('/checkout', requireAuth, async (req, res) => {
 // ============================================================================
 router.post('/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
     try {
+        // ── Signature verification ──────────────────────────────────────
+        const webhookSecret = process.env.TAP_WEBHOOK_SECRET;
+        if (webhookSecret) {
+            const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body);
+            const signature = req.headers['x-tap-signature'] || req.headers['hashstring'] || '';
+
+            const expected = crypto
+                .createHmac('sha256', webhookSecret)
+                .update(rawBody)
+                .digest('hex');
+
+            if (!signature || !crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) {
+                log.warn({ signature: signature.slice(0, 8) + '...' }, 'Webhook: invalid signature');
+                return res.status(401).json({ error: 'Invalid webhook signature' });
+            }
+        } else {
+            log.warn('TAP_WEBHOOK_SECRET not set — webhook signature verification disabled');
+        }
+
         let event;
         try {
-            event = typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
-            if (Buffer.isBuffer(event)) event = JSON.parse(event.toString());
+            const raw = Buffer.isBuffer(req.body) ? req.body.toString() : req.body;
+            event = typeof raw === 'string' ? JSON.parse(raw) : raw;
         } catch {
             return res.status(400).json({ error: 'Invalid payload' });
         }
@@ -173,6 +171,19 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
         const chargeId = event.id;
         if (!chargeId) {
             return res.status(400).json({ error: 'Missing charge ID' });
+        }
+
+        // ── Idempotency: skip if this charge was already processed ──────
+        const { data: existingInvoice } = await supabaseAdmin
+            .from('invoices')
+            .select('id')
+            .eq('tap_charge_id', chargeId)
+            .limit(1)
+            .maybeSingle();
+
+        if (existingInvoice) {
+            log.info({ chargeId }, 'Webhook: charge already processed (idempotent skip)');
+            return res.status(200).json({ received: true, processed: false, reason: 'duplicate' });
         }
 
         // Verify charge with Tap API
@@ -189,19 +200,40 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
             return res.status(200).json({ received: true, processed: false });
         }
 
-        // Parse reference: "workspaceId::targetTier"
+        // Parse reference: "workspaceId::targetTier" — strict split, max 2 parts
         const ref = verified.reference?.order || '';
-        const [workspaceId, targetTier] = ref.includes('::') ? ref.split('::') : [ref, 'professional'];
+        const parts = ref.split('::');
+        const workspaceId = parts[0];
+        const targetTier = parts[1];
 
-        if (!workspaceId) {
-            log.error({ chargeId }, 'Webhook: no workspace_id in charge reference');
-            return res.status(400).json({ error: 'Missing workspace reference' });
+        if (!workspaceId || !targetTier) {
+            log.error({ chargeId, ref }, 'Webhook: malformed reference');
+            return res.status(400).json({ error: 'Malformed workspace reference' });
+        }
+
+        // Validate workspace ID is a proper UUID
+        const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+        if (!uuidRegex.test(workspaceId)) {
+            log.error({ chargeId, workspaceId }, 'Webhook: invalid workspace ID format');
+            return res.status(400).json({ error: 'Invalid workspace ID format' });
         }
 
         const plan = getPlan(targetTier);
         if (!plan) {
             log.error({ chargeId, targetTier }, 'Webhook: invalid tier in reference');
             return res.status(400).json({ error: 'Invalid plan tier in reference' });
+        }
+
+        // Verify workspace exists before updating
+        const { data: ws, error: wsErr } = await supabaseAdmin
+            .from('workspaces')
+            .select('id')
+            .eq('id', workspaceId)
+            .maybeSingle();
+
+        if (wsErr || !ws) {
+            log.error({ chargeId, workspaceId }, 'Webhook: workspace not found');
+            return res.status(400).json({ error: 'Workspace not found' });
         }
 
         const now = new Date();
@@ -260,21 +292,11 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
 
 // ============================================================================
 // POST /api/billing/cancel — Set cancel_at_period_end = true
+// Owner only.
 // ============================================================================
-router.post('/cancel', requireAuth, async (req, res) => {
+router.post('/cancel', requireAuth, requireWorkspace, requireRole('owner'), async (req, res) => {
     try {
-        const { data: membership, error: fetchErr } = await supabaseAdmin
-            .from('memberships')
-            .select('workspace:workspaces(id, subscription_status, cancel_at_period_end, current_period_end)')
-            .eq('user_id', req.user.id)
-            .limit(1)
-            .single();
-
-        if (fetchErr || !membership?.workspace) {
-            return res.status(404).json({ error: 'Workspace not found.' });
-        }
-
-        const ws = membership.workspace;
+        const ws = req.workspace;
 
         if (ws.subscription_status !== 'active') {
             return res.status(400).json({ error: 'Only active subscriptions can be canceled.' });
@@ -306,21 +328,11 @@ router.post('/cancel', requireAuth, async (req, res) => {
 
 // ============================================================================
 // POST /api/billing/reactivate — Undo pending cancellation
+// Owner only.
 // ============================================================================
-router.post('/reactivate', requireAuth, async (req, res) => {
+router.post('/reactivate', requireAuth, requireWorkspace, requireRole('owner'), async (req, res) => {
     try {
-        const { data: membership, error: fetchErr } = await supabaseAdmin
-            .from('memberships')
-            .select('workspace:workspaces(id, subscription_status, cancel_at_period_end)')
-            .eq('user_id', req.user.id)
-            .limit(1)
-            .single();
-
-        if (fetchErr || !membership?.workspace) {
-            return res.status(404).json({ error: 'Workspace not found.' });
-        }
-
-        const ws = membership.workspace;
+        const ws = req.workspace;
 
         if (!ws.cancel_at_period_end) {
             return res.status(400).json({ error: 'No pending cancellation to undo.' });
@@ -348,27 +360,16 @@ router.post('/reactivate', requireAuth, async (req, res) => {
 // ============================================================================
 // GET /api/billing/invoices — Paginated payment history
 // ============================================================================
-router.get('/invoices', requireAuth, async (req, res) => {
+router.get('/invoices', requireAuth, requireWorkspace, async (req, res) => {
     try {
         const page = Math.max(1, parseInt(req.query.page) || 1);
         const limit = Math.min(50, Math.max(1, parseInt(req.query.limit) || 20));
         const offset = (page - 1) * limit;
 
-        const { data: membership } = await supabaseAdmin
-            .from('memberships')
-            .select('workspace_id')
-            .eq('user_id', req.user.id)
-            .limit(1)
-            .single();
-
-        if (!membership) {
-            return res.status(404).json({ error: 'Workspace not found.' });
-        }
-
         const { data: invoices, error, count } = await supabaseAdmin
             .from('invoices')
             .select('*', { count: 'exact' })
-            .eq('workspace_id', membership.workspace_id)
+            .eq('workspace_id', req.workspace.id)
             .order('created_at', { ascending: false })
             .range(offset, offset + limit - 1);
 

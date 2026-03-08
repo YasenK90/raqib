@@ -2,26 +2,32 @@
 
 const express = require('express');
 const { supabaseAdmin } = require('../config/supabase');
-const { requireAuth } = require('../middleware/auth');
+const { requireAuth, requireWorkspace } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
 const { getPlan } = require('../config/plans');
 const { validateTargetUrl } = require('../worker/ssrf');
 const { domainCheckQueue } = require('../worker/queue');
 const { logger } = require('../config/logger');
+const redis = require('../config/redis');
 
 const log = logger.child({ component: 'domains' });
 const router = express.Router();
 
-// All domain routes require authentication + standard rate-limiting
+// All domain routes require authentication + workspace + standard rate-limiting
 router.use(requireAuth);
+router.use(requireWorkspace);
 router.use(rateLimiter('standard'));
 
 // ============================================================================
-// GET /api/domains — List all domains for the authenticated agency
+// GET /api/domains — List domains for the workspace (paginated)
 // ============================================================================
 router.get('/', async (req, res) => {
     try {
-        const { data, error } = await req.userClient
+        const page = Math.max(1, Math.min(10000, parseInt(req.query.page, 10) || 1));
+        const limit = Math.max(1, Math.min(100, parseInt(req.query.limit, 10) || 50));
+        const offset = (page - 1) * limit;
+
+        const { data, error, count } = await req.userClient
             .from('domains')
             .select(`
                 id,
@@ -36,12 +42,22 @@ router.get('/', async (req, res) => {
                 consecutive_failures,
                 created_at,
                 client:clients ( id, name )
-            `)
-            .order('created_at', { ascending: false });
+            `, { count: 'exact' })
+            .order('created_at', { ascending: false })
+            .range(offset, offset + limit - 1);
 
         if (error) throw error;
 
-        return res.status(200).json({ success: true, domains: data });
+        return res.status(200).json({
+            success: true,
+            domains: data || [],
+            pagination: {
+                page,
+                limit,
+                total: count || 0,
+                totalPages: Math.ceil((count || 0) / limit)
+            }
+        });
     } catch (err) {
         log.error({ err }, 'List error');
         return res.status(500).json({ error: 'Failed to fetch domains.' });
@@ -103,19 +119,7 @@ router.post('/', async (req, res) => {
             return res.status(400).json({ error: 'Invalid URL format.' });
         }
 
-        // Lookup the workspace via membership
-        const { data: membership, error: memberErr } = await supabaseAdmin
-            .from('memberships')
-            .select('workspace_id, workspace:workspaces(id, max_domains, subscription_status, plan_tier)')
-            .eq('user_id', req.user.id)
-            .limit(1)
-            .single();
-
-        if (memberErr || !membership?.workspace) {
-            return res.status(403).json({ error: 'Workspace not found.' });
-        }
-
-        const workspace = membership.workspace;
+        const workspace = req.workspace;
 
         // Gate: reject if subscription is past_due or canceled
         if (['past_due', 'canceled'].includes(workspace.subscription_status)) {
@@ -134,6 +138,13 @@ router.post('/', async (req, res) => {
             return res.status(403).json({
                 error: `Domain limit reached (${workspace.max_domains}). Upgrade your plan.`
             });
+        }
+
+        // SSRF validation before insert
+        try {
+            await validateTargetUrl(url);
+        } catch (ssrfErr) {
+            return res.status(400).json({ error: `URL blocked by security policy: ${ssrfErr.message}` });
         }
 
         // Insert domain (RLS ensures workspace_id matches)
@@ -181,8 +192,27 @@ router.patch('/:id', async (req, res) => {
             return res.status(400).json({ error: 'No valid fields to update.' });
         }
 
-        // Enforce min_check_interval from plan config
+        // SSRF validation when URL is being changed
+        if (updates.url !== undefined) {
+            try {
+                const parsed = new URL(updates.url);
+                if (!['http:', 'https:'].includes(parsed.protocol)) {
+                    return res.status(400).json({ error: 'Only HTTP/HTTPS URLs are allowed.' });
+                }
+                updates.url = updates.url.replace(/\/+$/, '');
+                await validateTargetUrl(updates.url);
+            } catch (err) {
+                return res.status(400).json({ error: `Invalid URL: ${err.message}` });
+            }
+        }
+
+        // Type-check and sanitize check_interval
         if (updates.check_interval !== undefined) {
+            const interval = Number(updates.check_interval);
+            if (!Number.isFinite(interval) || !Number.isInteger(interval) || interval < 30 || interval > 86400) {
+                return res.status(400).json({ error: 'check_interval must be an integer between 30 and 86400 seconds.' });
+            }
+            updates.check_interval = interval;
             const { data: membership } = await supabaseAdmin
                 .from('memberships')
                 .select('workspace:workspaces(plan_tier)')
@@ -242,7 +272,12 @@ router.delete('/:id', async (req, res) => {
 // ============================================================================
 // POST /api/domains/:id/check — Trigger an immediate on-demand check
 // ============================================================================
-router.post('/:id/check', async (req, res) => {
+const MANUAL_CHECK_COOLDOWN_S = 60;           // 1 minute between manual checks per domain
+const WORKSPACE_MANUAL_CHECK_LIMIT = 10;      // Max 10 manual checks per workspace per 5 min
+const WORKSPACE_MANUAL_CHECK_WINDOW_S = 300;  // 5-minute sliding window
+const MAX_QUEUE_SIZE = 500;                   // Hard cap on pending jobs in the queue
+
+router.post('/:id/check', rateLimiter('strict'), async (req, res) => {
     try {
         const { id } = req.params;
 
@@ -259,6 +294,57 @@ router.post('/:id/check', async (req, res) => {
 
         if (!domain.is_active) {
             return res.status(400).json({ error: 'Domain is paused. Activate it before running a check.' });
+        }
+
+        // ── Queue size cap — prevent BullMQ flooding ────────────────────
+        try {
+            const queueSize = await domainCheckQueue.getJobCountByTypes('waiting', 'delayed', 'active');
+            if (queueSize >= MAX_QUEUE_SIZE) {
+                log.warn({ queueSize }, 'Queue full, rejecting manual check');
+                return res.status(503).json({
+                    error: 'System is busy processing checks. Please try again later.',
+                    retry_after: 60
+                });
+            }
+        } catch (queueErr) {
+            // If we can't check queue size, fail closed
+            log.error({ err: queueErr }, 'Queue size check failed, rejecting request');
+            return res.status(503).json({ error: 'Service temporarily unavailable.' });
+        }
+
+        // ── Per-domain cooldown — fail closed when Redis is down ────────
+        const cooldownKey = `manual-check:${domain.id}`;
+        try {
+            const exists = await redis.set(cooldownKey, '1', 'EX', MANUAL_CHECK_COOLDOWN_S, 'NX');
+            if (!exists) {
+                const ttl = await redis.ttl(cooldownKey);
+                return res.status(429).json({
+                    error: `Please wait ${ttl}s before triggering another check for this domain.`,
+                    retry_after: ttl
+                });
+            }
+        } catch (redisErr) {
+            log.warn({ err: redisErr }, 'Redis unavailable for cooldown check, failing closed');
+            return res.status(503).json({ error: 'Service temporarily unavailable. Please try again later.' });
+        }
+
+        // ── Per-workspace throttle — max N manual checks per window ─────
+        const wsThrottleKey = `manual-check-ws:${domain.workspace_id}`;
+        try {
+            const count = await redis.incr(wsThrottleKey);
+            if (count === 1) {
+                await redis.expire(wsThrottleKey, WORKSPACE_MANUAL_CHECK_WINDOW_S);
+            }
+            if (count > WORKSPACE_MANUAL_CHECK_LIMIT) {
+                const ttl = await redis.ttl(wsThrottleKey);
+                return res.status(429).json({
+                    error: `Workspace manual check limit reached (${WORKSPACE_MANUAL_CHECK_LIMIT} per ${WORKSPACE_MANUAL_CHECK_WINDOW_S / 60} min). Retry after ${ttl}s.`,
+                    retry_after: ttl
+                });
+            }
+        } catch (redisErr) {
+            log.warn({ err: redisErr }, 'Redis unavailable for workspace throttle, failing closed');
+            return res.status(503).json({ error: 'Service temporarily unavailable. Please try again later.' });
         }
 
         // SSRF validation before enqueuing

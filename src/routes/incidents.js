@@ -8,6 +8,9 @@ const { logger } = require('../config/logger');
 const log = logger.child({ component: 'incidents' });
 const router = express.Router();
 
+// UUID v4 format validator
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 router.use(requireAuth);
 router.use(rateLimiter('standard'));
 
@@ -17,14 +20,18 @@ router.use(rateLimiter('standard'));
 router.get('/', async (req, res) => {
     try {
         const {
-            page = 1,
-            limit = 25,
             type,          // downtime, defacement, ssl_expiry, ssl_warning
             severity,      // low, medium, high, critical
             domain_id
         } = req.query;
 
-        const offset = (parseInt(page, 10) - 1) * parseInt(limit, 10);
+        const page = Math.max(1, Math.min(10000, parseInt(req.query.page, 10) || 1));
+        const limit = Math.max(1, Math.min(100, parseInt(req.query.limit, 10) || 25));
+        const offset = (page - 1) * limit;
+
+        // Whitelist filter values to prevent injection via query params
+        const VALID_TYPES = ['downtime', 'defacement', 'ssl_expiry', 'ssl_warning'];
+        const VALID_SEVERITIES = ['low', 'medium', 'high', 'critical'];
 
         let query = req.userClient
             .from('incident_logs')
@@ -39,14 +46,14 @@ router.get('/', async (req, res) => {
                 domain:domains ( id, url )
             `, { count: 'exact' });
 
-        // Apply filters
-        if (type) query = query.eq('type', type);
-        if (severity) query = query.eq('severity', severity);
-        if (domain_id) query = query.eq('domain_id', domain_id);
+        // Apply filters (only whitelisted values)
+        if (type && VALID_TYPES.includes(type)) query = query.eq('type', type);
+        if (severity && VALID_SEVERITIES.includes(severity)) query = query.eq('severity', severity);
+        if (domain_id && UUID_RE.test(domain_id)) query = query.eq('domain_id', domain_id);
 
         query = query
             .order('created_at', { ascending: false })
-            .range(offset, offset + parseInt(limit, 10) - 1);
+            .range(offset, offset + limit - 1);
 
         const { data, error, count } = await query;
 
@@ -56,10 +63,10 @@ router.get('/', async (req, res) => {
             success: true,
             incidents: data || [],
             pagination: {
-                page: parseInt(page, 10),
-                limit: parseInt(limit, 10),
+                page,
+                limit,
                 total: count || 0,
-                totalPages: Math.ceil((count || 0) / parseInt(limit, 10))
+                totalPages: Math.ceil((count || 0) / limit)
             }
         });
     } catch (err) {

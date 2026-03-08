@@ -12,6 +12,7 @@ const router = express.Router();
 
 const INVITE_EXPIRY_DAYS = 7;
 const FRONTEND_URL = (process.env.FRONTEND_URL || '').replace(/\/$/, '');
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // ============================================================================
 // POST /api/workspaces/:workspaceId/invites — Create an invitation link
@@ -177,6 +178,10 @@ router.delete(
     requireRole('owner', 'admin'),
     async (req, res) => {
         try {
+            if (!UUID_RE.test(req.params.inviteId)) {
+                return res.status(400).json({ error: 'Invalid invite ID format.' });
+            }
+
             const { error } = await supabaseAdmin
                 .from('invitations')
                 .delete()
@@ -236,8 +241,7 @@ router.post(
             const userEmail = (req.user.email || '').toLowerCase();
             if (userEmail !== invitation.email) {
                 return res.status(403).json({
-                    error: 'This invitation was sent to a different email address.',
-                    expected_email: invitation.email
+                    error: 'This invitation was sent to a different email address.'
                 });
             }
 

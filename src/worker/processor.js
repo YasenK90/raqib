@@ -81,9 +81,9 @@ function sslCheck(hostname) {
 // VISUAL DEFACEMENT CHECK
 // ============================================================================
 
-async function visualCheck(url, baselineHash, log) {
+async function visualCheck(url, baselineHash, log, pinnedIP) {
     log.debug('Capturing screenshot');
-    const screenshot = await captureScreenshot(url);
+    const screenshot = await captureScreenshot(url, { pinnedIP });
 
     const width = 1280;
     const height = 720;
@@ -176,9 +176,11 @@ function sleep(ms) {
 async function checkDomain(jobData, log) {
     const { domainId, url, workspaceId, baselineHash, consecutiveFailures } = jobData;
 
-    // ── SSRF Check ──────────────────────────────────────────────────────
+    // ── SSRF Check (returns pinned IPs to prevent DNS rebinding) ──────
+    let resolvedIPs;
     try {
-        await validateTargetUrl(url);
+        const result = await validateTargetUrl(url);
+        resolvedIPs = result.resolvedIPs;
     } catch (ssrfErr) {
         log.warn({ err: ssrfErr }, 'SSRF blocked');
         await updateDomainStatus(domainId, 'down', { error: ssrfErr.message });
@@ -285,7 +287,7 @@ async function checkDomain(jobData, log) {
 
     // ── Step 3: Escalate to visual check ────────────────────────────────
     try {
-        const result = await visualCheck(url, baselineHash, log);
+        const result = await visualCheck(url, baselineHash, log, resolvedIPs?.[0]);
 
         if (result.isBaseline) {
             // Upload baseline screenshot to storage
