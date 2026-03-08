@@ -1,48 +1,122 @@
-version: '3.8'
+# ══════════════════════════════════════════════════════════════════════════════
+# Sentinel — Production Docker Compose (Single-VPS Deployment)
+#
+# Services: Caddy (TLS + reverse proxy) → Frontend (Nginx SPA) + API (Express)
+#           Redis (BullMQ + rate limiting), Worker (BullMQ processor)
+#
+# Supabase (Postgres + Auth + Storage) is managed externally.
+# Env vars provided via .env file.
+# ══════════════════════════════════════════════════════════════════════════════
 
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: defacement-monitor-db
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgrespassword
-      POSTGRES_DB: defacement_monitor
-    ports:
-      - "5432:5432"
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
+  # ── Redis — BullMQ queues + rate limiting ──
   redis:
     image: redis:7-alpine
-    container_name: defacement-monitor-redis
-    ports:
-      - "6379:6379"
+    container_name: sentinel-redis
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    networks:
+      - sentinel
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
 
-  # We omit auto-starting `app` or `worker` in the local compose because
-  # local development typically runs `npm run dev` outside docker while relying on
-  # these backend DBs. However, if full dockerization is intended, add here:
-  #
-  # app:
-  #   build: .
-  #   ports:
-  #     - "3000:3000"
-  #   env_file: .env
-  #   depends_on:
-  #     postgres:
-  #       condition: service_healthy
-  #     redis:
-  #       condition: service_healthy
+  # ── Express API + Billing/Report Crons ──
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sentinel-api
+    restart: unless-stopped
+    expose:
+      - "3000"
+    env_file: .env
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - REDIS_URL=redis://redis:6379
+    networks:
+      - sentinel
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 15s
+      retries: 3
+
+  # ── BullMQ Domain-Check Worker ──
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sentinel-worker
+    restart: unless-stopped
+    command: ["node", "src/worker/processor.js"]
+    env_file: .env
+    environment:
+      - NODE_ENV=production
+      - REDIS_URL=redis://redis:6379
+    networks:
+      - sentinel
+    depends_on:
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+
+  # ── Vite Frontend (Nginx SPA) ──
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: sentinel-frontend
+    restart: unless-stopped
+    expose:
+      - "80"
+    networks:
+      - sentinel
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:80/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # ── Caddy — Reverse Proxy + Automatic HTTPS ──
+  caddy:
+    image: caddy:2-alpine
+    container_name: sentinel-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"   # HTTP/3 (QUIC)
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - sentinel
+    depends_on:
+      frontend:
+        condition: service_healthy
+      api:
+        condition: service_healthy
 
 volumes:
-  pgdata:
+  redis_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  sentinel:
+    driver: bridge

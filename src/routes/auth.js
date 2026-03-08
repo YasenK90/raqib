@@ -291,6 +291,40 @@ router.get('/me', requireAuth, async (req, res) => {
 });
 
 // ============================================================================
+// GET /api/auth/workspaces — List all workspaces the user belongs to
+// ============================================================================
+router.get('/workspaces', requireAuth, async (req, res) => {
+    try {
+        const { data: memberships, error } = await supabaseAdmin
+            .from('memberships')
+            .select('role, workspace:workspaces(id, name, plan_tier, subscription_status, logo_url)')
+            .eq('user_id', req.user.id)
+            .order('created_at', { ascending: true });
+
+        if (error) {
+            log.error({ err: error }, 'Failed to fetch workspaces');
+            return res.status(500).json({ error: 'Failed to fetch workspaces.' });
+        }
+
+        const workspaces = (memberships || [])
+            .filter(m => m.workspace)
+            .map(m => ({
+                id: m.workspace.id,
+                name: m.workspace.name,
+                plan_tier: m.workspace.plan_tier,
+                subscription_status: m.workspace.subscription_status,
+                logo_url: m.workspace.logo_url,
+                role: m.role,
+            }));
+
+        return res.status(200).json({ success: true, workspaces });
+    } catch (err) {
+        log.error({ err }, 'Workspaces list error');
+        return res.status(500).json({ error: 'Failed to fetch workspaces.' });
+    }
+});
+
+// ============================================================================
 // PATCH /api/auth/workspace — Update current user's workspace (name, whatsapp_number)
 // ============================================================================
 router.patch('/workspace', requireAuth, async (req, res) => {

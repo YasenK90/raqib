@@ -1,0 +1,37 @@
+# ══════════════════════════════════════════════════════════════════════════════
+# Sentinel — Caddy Reverse Proxy Configuration
+#
+# Replace YOUR_DOMAIN_HERE with your actual domain (e.g. app.sentinel.ae).
+# Caddy automatically provisions and renews Let's Encrypt TLS certificates.
+# ══════════════════════════════════════════════════════════════════════════════
+
+YOUR_DOMAIN_HERE {
+	# ── API routes → Express backend ──
+	handle /api/* {
+		reverse_proxy api:3000
+	}
+
+	# ── Health check → Express backend ──
+	handle /health {
+		reverse_proxy api:3000
+	}
+
+	# ── Everything else → Nginx SPA frontend ──
+	handle {
+		reverse_proxy frontend:80
+	}
+
+	# ── Security headers ──
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	# ── Logging ──
+	log {
+		output stdout
+		format console
+	}
+}

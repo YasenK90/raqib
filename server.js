@@ -21,6 +21,7 @@ const healthRoutes = require('./src/routes/health');
 const incidentRoutes = require('./src/routes/incidents');
 const adminRoutes = require('./src/routes/admin');
 const inviteRoutes = require('./src/routes/invites');
+const notificationRoutes = require('./src/routes/notifications');
 const { startBillingCrons } = require('./src/worker/billingCron');
 const { startReportCron } = require('./src/alerts/pdfReport');
 
@@ -75,6 +76,9 @@ app.use('/api/incidents', incidentRoutes);
 
 // Admin routes (auth + admin role check handled internally)
 app.use('/api/admin', adminRoutes);
+
+// Notification feed routes (auth + workspace header)
+app.use('/api/notifications', notificationRoutes);
 
 // Invite routes (mixed: workspace-scoped create/list/revoke + standalone accept)
 app.use('/api', inviteRoutes);

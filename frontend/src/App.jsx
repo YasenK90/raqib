@@ -16,7 +16,10 @@ import { DomainDetail } from './pages/DomainDetail';
 import { Clients } from './pages/Clients';
 import { Incidents } from './pages/Incidents';
 import { Billing } from './pages/Billing';
+import { Invoices } from './pages/Invoices';
 import { Settings } from './pages/Settings';
+import { Team } from './pages/Team';
+import { AcceptInvite } from './pages/AcceptInvite';
 
 // Admin Pages
 import { AdminDashboard } from './pages/admin/AdminDashboard';
@@ -33,6 +36,7 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/signup" element={<Signup />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/invite" element={<AcceptInvite />} />
 
           {/* Protected Area */}
           <Route element={<ProtectedRoute />}>
@@ -44,7 +48,9 @@ export default function App() {
               <Route path="/clients" element={<Clients />} />
               <Route path="/incidents" element={<Incidents />} />
               <Route path="/billing" element={<Billing />} />
+              <Route path="/billing/invoices" element={<Invoices />} />
               <Route path="/settings" element={<Settings />} />
+              <Route path="/team" element={<Team />} />
 
               {/* Admin Routes */}
               <Route path="/admin" element={<AdminDashboard />} />

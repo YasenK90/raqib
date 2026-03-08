@@ -4,12 +4,24 @@ import { supabase } from './supabase';
 
 const API_BASE = '/api'; // Proxied by Vite to our backend
 
+// Active workspace ID — set by AuthContext on workspace switch
+let activeWorkspaceId = null;
+
+export function setActiveWorkspaceId(id) {
+    activeWorkspaceId = id;
+}
+
+export function getActiveWorkspaceId() {
+    return activeWorkspaceId;
+}
+
 async function fetchApi(endpoint, options = {}) {
     const { data: { session } } = await supabase.auth.getSession();
 
     const headers = {
         'Content-Type': 'application/json',
         ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        ...(activeWorkspaceId ? { 'X-Workspace-Id': activeWorkspaceId } : {}),
         ...options.headers,
     };
 
@@ -36,6 +48,7 @@ export const api = {
         me: () => fetchApi('/auth/me'),
         forgotPassword: (email) => fetchApi('/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) }),
         updateAgency: (data) => fetchApi('/auth/agency', { method: 'PATCH', body: JSON.stringify(data) }),
+        workspaces: () => fetchApi('/auth/workspaces'),
     },
 
     // Stats
@@ -50,6 +63,22 @@ export const api = {
         create: (data) => fetchApi('/domains', { method: 'POST', body: JSON.stringify(data) }),
         update: (id, data) => fetchApi(`/domains/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
         delete: (id) => fetchApi(`/domains/${id}`, { method: 'DELETE' }),
+        check: (id) => fetchApi(`/domains/${id}/check`, { method: 'POST' }),
+        uptime: (id) => fetchApi(`/domains/${id}/uptime`),
+    },
+
+    // Baselines
+    baselines: {
+        get: (domainId) => fetchApi(`/baselines/${domainId}`),
+        reset: (domainId) => fetchApi(`/baselines/${domainId}/reset`, { method: 'POST' }),
+    },
+
+    // Invites
+    invites: {
+        list: (workspaceId) => fetchApi(`/workspaces/${workspaceId}/invites`),
+        create: (workspaceId, data) => fetchApi(`/workspaces/${workspaceId}/invites`, { method: 'POST', body: JSON.stringify(data) }),
+        revoke: (workspaceId, inviteId) => fetchApi(`/workspaces/${workspaceId}/invites/${inviteId}`, { method: 'DELETE' }),
+        accept: (token) => fetchApi('/invites/accept', { method: 'POST', body: JSON.stringify({ token }) }),
     },
 
     // Clients
@@ -71,7 +100,21 @@ export const api = {
 
     // Billing
     billing: {
+        plans: () => fetchApi('/billing/plans'),
+        current: () => fetchApi('/billing/current'),
         checkout: (data) => fetchApi('/billing/checkout', { method: 'POST', body: JSON.stringify(data) }),
+        cancel: () => fetchApi('/billing/cancel', { method: 'POST' }),
+        reactivate: () => fetchApi('/billing/reactivate', { method: 'POST' }),
+        invoices: (params = {}) => {
+            const query = new URLSearchParams(params).toString();
+            return fetchApi(`/billing/invoices?${query}`);
+        },
+    },
+
+    // Notifications
+    notifications: {
+        list: () => fetchApi('/notifications'),
+        markRead: () => fetchApi('/notifications/read', { method: 'PUT' }),
     },
 
     // Admin

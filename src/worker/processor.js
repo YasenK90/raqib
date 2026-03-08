@@ -12,6 +12,7 @@ const { validateTargetUrl } = require('./ssrf');
 const { captureScreenshot } = require('./puppeteer');
 const { computeHash, compareHashes } = require('../native/index');
 const { sendDefacementAlert } = require('../alerts/whatsapp');
+const { sendIncidentEmail, getWorkspaceEmail } = require('../alerts/incidentEmail');
 const { createJobLogger, logger } = require('../config/logger');
 const { createRedisConnection, QUEUE_NAME } = require('./queue');
 
@@ -259,6 +260,22 @@ async function checkDomain(jobData, log) {
             error: httpResult.error || 'Non-2xx/3xx response'
         });
 
+        // Email alert for downtime
+        try {
+            const ws = await getWorkspaceEmail(workspaceId);
+            if (ws) {
+                await sendIncidentEmail(ws, { domainId, url }, {
+                    type: 'downtime',
+                    severity: 'high',
+                    details: { status_code: httpResult.statusCode, error: httpResult.error },
+                    screenshot_url: null,
+                });
+                log.info('Incident email sent (downtime)');
+            }
+        } catch (emailErr) {
+            log.error({ err: emailErr }, 'Incident email failed (downtime)');
+        }
+
         await updateDomainStatus(domainId, 'down', {
             consecutive_failures: consecutiveFailures + 1
         });
@@ -324,6 +341,22 @@ async function checkDomain(jobData, log) {
                 log.info('WhatsApp alert sent');
             } catch (alertErr) {
                 log.error({ err: alertErr }, 'WhatsApp alert failed');
+            }
+
+            // Email alert for defacement
+            try {
+                const ws = await getWorkspaceEmail(workspaceId);
+                if (ws) {
+                    await sendIncidentEmail(ws, { domainId, url }, {
+                        type: 'defacement',
+                        severity: 'critical',
+                        details: { variance: result.variance, threshold: DEFACEMENT_THRESHOLD },
+                        screenshot_url: null, // screenshot was uploaded by logIncident above
+                    });
+                    log.info('Incident email sent (defacement)');
+                }
+            } catch (emailErr) {
+                log.error({ err: emailErr }, 'Incident email failed (defacement)');
             }
 
             await updateDomainStatus(domainId, 'defaced');

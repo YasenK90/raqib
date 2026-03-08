@@ -5,6 +5,8 @@ const { supabaseAdmin } = require('../config/supabase');
 const { requireAuth } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
 const { getPlan } = require('../config/plans');
+const { validateTargetUrl } = require('../worker/ssrf');
+const { domainCheckQueue } = require('../worker/queue');
 const { logger } = require('../config/logger');
 
 const log = logger.child({ component: 'domains' });
@@ -234,6 +236,143 @@ router.delete('/:id', async (req, res) => {
     } catch (err) {
         log.error({ err }, 'Delete error');
         return res.status(500).json({ error: 'Failed to delete domain.' });
+    }
+});
+
+// ============================================================================
+// POST /api/domains/:id/check — Trigger an immediate on-demand check
+// ============================================================================
+router.post('/:id/check', async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        // Fetch domain via RLS-scoped client (proves workspace ownership)
+        const { data: domain, error: fetchErr } = await req.userClient
+            .from('domains')
+            .select('id, url, workspace_id, baseline_hash, consecutive_failures, is_active')
+            .eq('id', id)
+            .single();
+
+        if (fetchErr || !domain) {
+            return res.status(404).json({ error: 'Domain not found.' });
+        }
+
+        if (!domain.is_active) {
+            return res.status(400).json({ error: 'Domain is paused. Activate it before running a check.' });
+        }
+
+        // SSRF validation before enqueuing
+        try {
+            await validateTargetUrl(domain.url);
+        } catch (ssrfErr) {
+            return res.status(400).json({ error: `URL blocked by security policy: ${ssrfErr.message}` });
+        }
+
+        // Push high-priority job to BullMQ
+        const now = Date.now();
+        const job = await domainCheckQueue.add(
+            'check',
+            {
+                domainId: domain.id,
+                url: domain.url,
+                workspaceId: domain.workspace_id,
+                baselineHash: domain.baseline_hash,
+                consecutiveFailures: domain.consecutive_failures || 0,
+                manual: true
+            },
+            {
+                jobId: `manual-${domain.id}-${now}`,
+                priority: 1
+            }
+        );
+
+        log.info({ domainId: domain.id, jobId: job.id, url: domain.url }, 'Manual check enqueued');
+
+        return res.status(202).json({
+            success: true,
+            job_id: job.id,
+            message: 'Check enqueued. Results will appear in the incidents list shortly.'
+        });
+    } catch (err) {
+        log.error({ err, domainId: req.params.id }, 'Manual check error');
+        return res.status(500).json({ error: 'Failed to enqueue domain check.' });
+    }
+});
+
+// ============================================================================
+// GET /api/domains/:id/uptime — 30-day daily uptime history
+// ============================================================================
+router.get('/:id/uptime', async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        // Verify domain exists and belongs to user's workspace (RLS)
+        const { data: domain, error: domainErr } = await req.userClient
+            .from('domains')
+            .select('id')
+            .eq('id', id)
+            .single();
+
+        if (domainErr || !domain) {
+            return res.status(404).json({ error: 'Domain not found.' });
+        }
+
+        // Fetch downtime incidents for the last 30 days
+        const since = new Date();
+        since.setDate(since.getDate() - 30);
+
+        const { data: incidents, error: incErr } = await req.userClient
+            .from('incident_logs')
+            .select('type, created_at, resolved_at')
+            .eq('domain_id', id)
+            .eq('type', 'downtime')
+            .gte('created_at', since.toISOString())
+            .order('created_at', { ascending: true });
+
+        if (incErr) throw incErr;
+
+        // Build a map of day → total downtime minutes
+        const MINUTES_PER_DAY = 1440;
+        const now = new Date();
+        const downtimeByDay = {};
+
+        for (const inc of incidents || []) {
+            const start = new Date(inc.created_at);
+            const end = inc.resolved_at ? new Date(inc.resolved_at) : now;
+
+            // Walk through each day the incident spans
+            let cursor = new Date(start);
+            while (cursor < end) {
+                const dayKey = cursor.toISOString().slice(0, 10);
+                const dayStart = new Date(dayKey + 'T00:00:00Z');
+                const dayEnd = new Date(dayStart);
+                dayEnd.setUTCDate(dayEnd.getUTCDate() + 1);
+
+                const overlapStart = Math.max(start.getTime(), dayStart.getTime());
+                const overlapEnd = Math.min(end.getTime(), dayEnd.getTime());
+                const minutes = Math.max(0, (overlapEnd - overlapStart) / 60000);
+
+                downtimeByDay[dayKey] = (downtimeByDay[dayKey] || 0) + minutes;
+
+                cursor = dayEnd;
+            }
+        }
+
+        // Generate 30 data points
+        const days = [];
+        for (let i = 29; i >= 0; i--) {
+            const d = new Date();
+            d.setDate(d.getDate() - i);
+            const key = d.toISOString().slice(0, 10);
+            const downMinutes = Math.min(downtimeByDay[key] || 0, MINUTES_PER_DAY);
+            const uptime = Number((((MINUTES_PER_DAY - downMinutes) / MINUTES_PER_DAY) * 100).toFixed(2));
+            days.push({ date: key, uptime, downtime_minutes: Math.round(downMinutes) });
+        }
+
+        return res.status(200).json({ success: true, days });
+    } catch (err) {
+        log.error({ err, domainId: req.params.id }, 'Uptime history error');
+        return res.status(500).json({ error: 'Failed to fetch uptime history.' });
     }
 });
 
