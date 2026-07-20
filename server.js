@@ -6,7 +6,6 @@ require('dotenv').config();
 const express = require('express');
 const sessionConfig = require('./src/config/session');
 const { helmetMiddleware, corsMiddleware } = require('./src/middleware/security');
-const { rateLimiter } = require('./src/middleware/rateLimiter');
 const { logger } = require('./src/config/logger');
 
 const log = logger.child({ component: 'server' });

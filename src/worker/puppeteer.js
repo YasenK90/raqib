@@ -164,7 +164,12 @@ async function captureScreenshot(url, options = {}) {
         await page.evaluate(() => new Promise(r => setTimeout(r, 1000)));
 
         // Clip screenshot to max height to prevent memory bombs from tall pages
-        const bodyHeight = await page.evaluate(() => document.body.scrollHeight);
+        // (DOM access must run inside page.evaluate — the linter's no-undef
+        // on `document` is a false positive for browser-context code)
+        const bodyHeight = await page.evaluate(
+            /* eslint-disable-next-line no-undef */
+            () => document.body.scrollHeight
+        );
         const clipHeight = Math.min(bodyHeight, MAX_SCREENSHOT_HEIGHT);
 
         const screenshot = await page.screenshot({
@@ -270,7 +275,7 @@ async function captureHtml(url, options = {}) {
         return html;
     } finally {
         if (page) {
-            try { await page.close(); } catch (_) { /* cleanup */ }
+            try { await page.close(); } catch { /* cleanup */ }
         }
     }
 }
@@ -283,7 +288,7 @@ async function closeBrowser() {
     if (browserInstance) {
         try {
             await browserInstance.close();
-        } catch (_) { /* cleanup */ }
+        } catch { /* cleanup */ }
         browserInstance = null;
     }
 }
@@ -293,7 +298,7 @@ process.on('SIGINT', closeBrowser);
 process.on('SIGTERM', closeBrowser);
 process.on('exit', () => {
     if (browserInstance) {
-        try { browserInstance.close(); } catch (_) { /* cleanup */ }
+        try { browserInstance.close(); } catch { /* cleanup */ }
     }
 });
 

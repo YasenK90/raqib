@@ -1,7 +1,7 @@
 const js = require('@eslint/js');
 
 module.exports = [
-  { ignores: ['node_modules/**', 'frontend/**', 'dist/**', 'coverage/**', 'src/native/**'] },
+  { ignores: ['node_modules/**', 'frontend/**', 'dist/**', 'coverage/**', 'src/native/**', '.agent/**', 'inspo/**', 'logo-concepts/**'] },
   js.configs.recommended,
   {
     languageOptions: {

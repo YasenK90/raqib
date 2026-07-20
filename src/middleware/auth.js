@@ -68,7 +68,7 @@ async function requireAuth(req, res, next) {
  * Call after successful login to stamp the session with a fingerprint.
  * [DEPRECATED] With pure Supabase Auth, we no longer use cookie sessions for the API.
  */
-function stampSession(req, accessToken, refreshToken) {
+function stampSession(_req, _accessToken, _refreshToken) {
     // No-op for now as we transition to Bearer tokens entirely
 }
 

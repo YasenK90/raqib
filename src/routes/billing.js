@@ -6,7 +6,7 @@ const axios = require('axios');
 const { supabaseAdmin } = require('../config/supabase');
 const { requireAuth, requireWorkspace, requireRole } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
-const { PLANS, getPlan, isUpgrade, isDowngrade } = require('../config/plans');
+const { PLANS, getPlan, isDowngrade } = require('../config/plans');
 const { logger } = require('../config/logger');
 
 const log = logger.child({ component: 'billing' });

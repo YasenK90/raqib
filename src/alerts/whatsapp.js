@@ -1,7 +1,6 @@
 'use strict';
 
 const axios = require('axios');
-const FormData = require('form-data') || null;  // May not be needed — axios handles buffers
 const { logger } = require('../config/logger');
 
 const log = logger.child({ component: 'whatsapp' });

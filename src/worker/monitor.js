@@ -194,7 +194,7 @@ async function visualCheck(url, baselineHash) {
  * 4. If hash variance > threshold → record defacement incident → alert
  */
 async function checkDomain(domain) {
-    const { id, url, agency_id, baseline_hash } = domain;
+    const { id, url, baseline_hash } = domain;
 
     console.log(`[Worker] Checking ${url}...`);
 
@@ -294,7 +294,7 @@ async function checkDomain(domain) {
             // ── DEFACEMENT DETECTED ───────────────────────────────────
             console.error(`[Worker] ⚠ DEFACEMENT DETECTED on ${url}! Variance: ${result.variance.toFixed(1)}%`);
 
-            const incidentId = await logIncident(domain, 'defacement', 'critical', {
+            await logIncident(domain, 'defacement', 'critical', {
                 variance: result.variance,
                 threshold: DEFACEMENT_THRESHOLD,
                 previous_hash: baseline_hash,

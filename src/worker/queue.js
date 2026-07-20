@@ -1,6 +1,6 @@
 'use strict';
 
-const { Queue, Worker, QueueScheduler } = require('bullmq');
+const { Queue } = require('bullmq');
 const Redis = require('ioredis');
 const { logger } = require('../config/logger');
 
