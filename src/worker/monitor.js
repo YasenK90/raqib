@@ -19,33 +19,81 @@ const DOUBLE_TAP_DELAY = parseInt(process.env.DOUBLE_TAP_DELAY_MS, 10) || 30000;
 const SSL_WARNING_DAYS = parseInt(process.env.SSL_WARNING_DAYS, 10) || 14;
 const MAX_CONCURRENT = parseInt(process.env.MAX_CONCURRENT_CHECKS, 10) || 5;
 const MONITOR_CRON = process.env.MONITOR_CRON || '*/5 * * * *';
+const HTTP_TIMEOUT_MS = 15000;
+
+// Keep-alive agents so we reuse TCP connections instead of reconnecting for every check
+const httpAgent = new http.Agent({
+    keepAlive: true,
+    maxSockets: MAX_CONCURRENT * 2
+});
+
+const httpsAgent = new https.Agent({
+    keepAlive: true,
+    maxSockets: MAX_CONCURRENT * 2
+});
 
 // ============================================================================
 // HTTP STATUS CHECK
 // ============================================================================
 
 /**
- * Lightweight HTTP(S) HEAD/GET check. Returns status code or throws.
+ * Lightweight HTTP(S) status check.
+ * Prefers HEAD (less data), falls back to GET on 405/501.
+ * Uses keep-alive agents to minimise TCP churn.
  * @param {string} url
  * @returns {Promise<{statusCode: number, headers: object}>}
  */
 function httpCheck(url) {
     return new Promise((resolve, reject) => {
         const parsed = new URL(url);
-        const client = parsed.protocol === 'https:' ? https : http;
+        const isHttps = parsed.protocol === 'https:';
+        const client = isHttps ? https : http;
+        const agent = isHttps ? httpsAgent : httpAgent;
 
-        const req = client.get(url, { timeout: 15000 }, (res) => {
-            // Consume response body to free socket
-            res.resume();
-            resolve({ statusCode: res.statusCode, headers: res.headers });
-        });
+        const optionsBase = {
+            protocol: parsed.protocol,
+            hostname: parsed.hostname,
+            port: parsed.port || (isHttps ? 443 : 80),
+            path: `${parsed.pathname || ''}${parsed.search || ''}`,
+            agent
+        };
 
-        req.on('timeout', () => {
-            req.destroy();
-            reject(new Error('HTTP check timed out'));
-        });
+        let settled = false;
 
-        req.on('error', reject);
+        const performRequest = (method, allowFallback) => {
+            const req = client.request({ ...optionsBase, method }, (res) => {
+                // For HEAD, some servers respond 405/501; retry with GET once in that case.
+                if (allowFallback && method === 'HEAD' && (res.statusCode === 405 || res.statusCode === 501)) {
+                    res.resume(); // drain before retrying
+                    performRequest('GET', false);
+                    return;
+                }
+
+                if (settled) {
+                    res.resume();
+                    return;
+                }
+
+                settled = true;
+                res.resume(); // consume body to free socket
+                resolve({ statusCode: res.statusCode, headers: res.headers });
+            });
+
+            req.setTimeout(HTTP_TIMEOUT_MS, () => {
+                req.destroy(new Error('HTTP check timed out'));
+            });
+
+            req.on('error', (err) => {
+                if (settled) return;
+                settled = true;
+                reject(err);
+            });
+
+            req.end();
+        };
+
+        // Start with a HEAD request; allow a single fallback to GET when needed.
+        performRequest('HEAD', true);
     });
 }
 

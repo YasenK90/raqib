@@ -37,16 +37,23 @@ function helmetMiddleware() {
 }
 
 /**
- * Strict CORS — only the single production frontend URL is allowed.
+ * Strict CORS — only explicitly listed frontend URLs are allowed.
+ * FRONTEND_URL is the primary origin; FRONTEND_DEV_URL is an optional
+ * secondary origin for local Vite dev server (e.g. http://localhost:5173).
  * Wildcard (*) origins are strictly forbidden.
  */
 function corsMiddleware() {
-    const allowedOrigin = process.env.FRONTEND_URL;
+    const primary = process.env.FRONTEND_URL;
 
-    if (!allowedOrigin || allowedOrigin === '*') {
+    if (!primary || primary === '*') {
         throw new Error(
             '[Security] FRONTEND_URL must be set to a specific origin. Wildcard (*) is forbidden.'
         );
+    }
+
+    const allowedOrigins = [primary];
+    if (process.env.FRONTEND_DEV_URL) {
+        allowedOrigins.push(process.env.FRONTEND_DEV_URL);
     }
 
     return cors({
@@ -54,7 +61,7 @@ function corsMiddleware() {
             // Allow requests with no origin (server-to-server, curl, mobile apps)
             if (!origin) return callback(null, true);
 
-            if (origin === allowedOrigin) {
+            if (allowedOrigins.includes(origin)) {
                 return callback(null, true);
             }
 
