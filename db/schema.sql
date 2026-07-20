@@ -241,79 +241,79 @@ ALTER TABLE workspaces ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "workspaces_select_member" ON workspaces
     FOR SELECT
-    USING (id IN (SELECT workspace_id FROM memberships WHERE user_id = auth.uid()));
+    USING (id IN (SELECT workspace_id FROM memberships WHERE user_id = (select auth.uid())));
 
 CREATE POLICY "workspaces_update_admin" ON workspaces
     FOR UPDATE
-    USING (id IN (SELECT workspace_id FROM memberships WHERE user_id = auth.uid() AND role IN ('owner', 'admin')))
-    WITH CHECK (id IN (SELECT workspace_id FROM memberships WHERE user_id = auth.uid() AND role IN ('owner', 'admin')));
+    USING (id IN (SELECT workspace_id FROM memberships WHERE user_id = (select auth.uid()) AND role IN ('owner', 'admin')))
+    WITH CHECK (id IN (SELECT workspace_id FROM memberships WHERE user_id = (select auth.uid()) AND role IN ('owner', 'admin')));
 
 -- ---------- MEMBERSHIPS ----------
 ALTER TABLE memberships ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "memberships_select_member" ON memberships
     FOR SELECT
-    USING (workspace_id IN (SELECT m.workspace_id FROM memberships m WHERE m.user_id = auth.uid()));
+    USING (workspace_id IN (SELECT m.workspace_id FROM memberships m WHERE m.user_id = (select auth.uid())));
 
 CREATE POLICY "memberships_insert_admin" ON memberships
     FOR INSERT
-    WITH CHECK (workspace_id IN (SELECT m.workspace_id FROM memberships m WHERE m.user_id = auth.uid() AND m.role IN ('owner', 'admin')));
+    WITH CHECK (workspace_id IN (SELECT m.workspace_id FROM memberships m WHERE m.user_id = (select auth.uid()) AND m.role IN ('owner', 'admin')));
 
 CREATE POLICY "memberships_update_admin" ON memberships
     FOR UPDATE
-    USING (workspace_id IN (SELECT m.workspace_id FROM memberships m WHERE m.user_id = auth.uid() AND m.role IN ('owner', 'admin')))
-    WITH CHECK (workspace_id IN (SELECT m.workspace_id FROM memberships m WHERE m.user_id = auth.uid() AND m.role IN ('owner', 'admin')));
+    USING (workspace_id IN (SELECT m.workspace_id FROM memberships m WHERE m.user_id = (select auth.uid()) AND m.role IN ('owner', 'admin')))
+    WITH CHECK (workspace_id IN (SELECT m.workspace_id FROM memberships m WHERE m.user_id = (select auth.uid()) AND m.role IN ('owner', 'admin')));
 
 CREATE POLICY "memberships_delete_owner" ON memberships
     FOR DELETE
-    USING (workspace_id IN (SELECT m.workspace_id FROM memberships m WHERE m.user_id = auth.uid() AND m.role = 'owner'));
+    USING (workspace_id IN (SELECT m.workspace_id FROM memberships m WHERE m.user_id = (select auth.uid()) AND m.role = 'owner'));
 
 -- ---------- CLIENTS ----------
 ALTER TABLE clients ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "clients_select_member" ON clients
     FOR SELECT
-    USING (workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = auth.uid()));
+    USING (workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = (select auth.uid())));
 
 CREATE POLICY "clients_insert_admin" ON clients
     FOR INSERT
-    WITH CHECK (workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = auth.uid() AND role IN ('owner', 'admin')));
+    WITH CHECK (workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = (select auth.uid()) AND role IN ('owner', 'admin')));
 
 CREATE POLICY "clients_update_admin" ON clients
     FOR UPDATE
-    USING (workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = auth.uid() AND role IN ('owner', 'admin')))
-    WITH CHECK (workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = auth.uid() AND role IN ('owner', 'admin')));
+    USING (workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = (select auth.uid()) AND role IN ('owner', 'admin')))
+    WITH CHECK (workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = (select auth.uid()) AND role IN ('owner', 'admin')));
 
 CREATE POLICY "clients_delete_admin" ON clients
     FOR DELETE
-    USING (workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = auth.uid() AND role IN ('owner', 'admin')));
+    USING (workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = (select auth.uid()) AND role IN ('owner', 'admin')));
 
 -- ---------- DOMAINS ----------
 ALTER TABLE domains ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "domains_select_member" ON domains
     FOR SELECT
-    USING (workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = auth.uid()));
+    USING (workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = (select auth.uid())));
 
 CREATE POLICY "domains_insert_admin" ON domains
     FOR INSERT
-    WITH CHECK (workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = auth.uid() AND role IN ('owner', 'admin')));
+    WITH CHECK (workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = (select auth.uid()) AND role IN ('owner', 'admin')));
 
 CREATE POLICY "domains_update_admin" ON domains
     FOR UPDATE
-    USING (workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = auth.uid() AND role IN ('owner', 'admin')))
-    WITH CHECK (workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = auth.uid() AND role IN ('owner', 'admin')));
+    USING (workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = (select auth.uid()) AND role IN ('owner', 'admin')))
+    WITH CHECK (workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = (select auth.uid()) AND role IN ('owner', 'admin')));
 
 CREATE POLICY "domains_delete_admin" ON domains
     FOR DELETE
-    USING (workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = auth.uid() AND role IN ('owner', 'admin')));
+    USING (workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = (select auth.uid()) AND role IN ('owner', 'admin')));
 
 -- ---------- INCIDENT_LOGS ----------
 ALTER TABLE incident_logs ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "incidents_select_member" ON incident_logs
     FOR SELECT
-    USING (workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = auth.uid()));
+    USING (workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = (select auth.uid())));
 
 -- Incidents are insert-only from the worker (service role), no tenant INSERT/UPDATE/DELETE
 
@@ -322,7 +322,7 @@ ALTER TABLE invoices ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY "invoices_select_member" ON invoices
     FOR SELECT
-    USING (workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = auth.uid()));
+    USING (workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = (select auth.uid())));
 
 -- No INSERT/UPDATE/DELETE policies for authenticated users — service role only
 
@@ -332,8 +332,8 @@ ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "audit_logs_read_member" ON audit_logs
     FOR SELECT
     USING (
-        changed_by = auth.uid()
-        OR workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = auth.uid())
+        changed_by = (select auth.uid())
+        OR workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = (select auth.uid()))
     );
 
 -- No INSERT/UPDATE/DELETE policies for regular users → immutable
@@ -345,21 +345,21 @@ CREATE POLICY "invitations_select_admin" ON invitations
     FOR SELECT
     USING (workspace_id IN (
         SELECT workspace_id FROM memberships
-        WHERE user_id = auth.uid() AND role IN ('owner', 'admin')
+        WHERE user_id = (select auth.uid()) AND role IN ('owner', 'admin')
     ));
 
 CREATE POLICY "invitations_insert_admin" ON invitations
     FOR INSERT
     WITH CHECK (workspace_id IN (
         SELECT workspace_id FROM memberships
-        WHERE user_id = auth.uid() AND role IN ('owner', 'admin')
+        WHERE user_id = (select auth.uid()) AND role IN ('owner', 'admin')
     ));
 
 CREATE POLICY "invitations_delete_admin" ON invitations
     FOR DELETE
     USING (workspace_id IN (
         SELECT workspace_id FROM memberships
-        WHERE user_id = auth.uid() AND role IN ('owner', 'admin')
+        WHERE user_id = (select auth.uid()) AND role IN ('owner', 'admin')
     ));
 
 -- ============================================================================
