@@ -4,6 +4,8 @@ import { api } from '../lib/api';
 import { Card, CardHeader, CardBody } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
+import { PageHeader } from '../components/ui/PageHeader';
+import { Skeleton } from '../components/ui/SkeletonLoader';
 
 /* ── Icons ── */
 const UsersIcon = () => (
@@ -164,10 +166,7 @@ function InviteModal({ open, onClose, workspaceId, userRole, onInvited }) {
                   value={email}
                   onChange={e => setEmail(e.target.value)}
                   placeholder="colleague@example.com"
-                  className="w-full px-3 py-2 bg-surface-1 border border-border-default rounded-[var(--radius-sm)]
-                             text-[0.8125rem] text-text-primary placeholder:text-text-tertiary
-                             focus:outline-none focus:border-brand-500/50 focus:ring-1 focus:ring-brand-500/20
-                             transition-colors"
+                  className="form-input"
                 />
               </div>
 
@@ -178,10 +177,7 @@ function InviteModal({ open, onClose, workspaceId, userRole, onInvited }) {
                 <select
                   value={role}
                   onChange={e => setRole(e.target.value)}
-                  className="w-full px-3 py-2 bg-surface-1 border border-border-default rounded-[var(--radius-sm)]
-                             text-[0.8125rem] text-text-primary
-                             focus:outline-none focus:border-brand-500/50 focus:ring-1 focus:ring-brand-500/20
-                             transition-colors cursor-pointer"
+                  className="form-select"
                 >
                   <option value="member">Member — can view domains and incidents</option>
                   {userRole === 'owner' && (
@@ -191,7 +187,7 @@ function InviteModal({ open, onClose, workspaceId, userRole, onInvited }) {
               </div>
 
               {error && (
-                <div className="px-3 py-2 rounded-[var(--radius-sm)] bg-danger-muted border border-danger/20 text-danger text-[0.8125rem]">
+                <div role="alert" className="px-3 py-2 rounded-[var(--radius-sm)] bg-danger-muted border border-danger/20 text-danger text-[0.8125rem]">
                   {error}
                 </div>
               )}
@@ -267,39 +263,36 @@ export function Team() {
   if (loading) {
     return (
       <div className="max-w-4xl mx-auto space-y-6 animate-fade-in">
-        <div className="h-6 w-48 rounded-[var(--radius-sm)] bg-gradient-to-r from-surface-1 via-surface-2 to-surface-1 bg-[length:200%_100%] animate-[shimmer_1.5s_ease-in-out_infinite]" />
-        <div className="h-3.5 w-72 mt-2 rounded-[var(--radius-sm)] bg-gradient-to-r from-surface-1 via-surface-2 to-surface-1 bg-[length:200%_100%] animate-[shimmer_1.5s_ease-in-out_infinite]" />
-        <div className="rounded-[var(--radius-lg)] h-[300px] bg-gradient-to-r from-surface-1 via-surface-2 to-surface-1 bg-[length:200%_100%] animate-[shimmer_1.5s_ease-in-out_infinite]" />
+        <Skeleton className="h-6 w-48" />
+        <Skeleton className="h-3.5 w-72 mt-2" />
+        <Skeleton className="h-[300px] rounded-[var(--radius-lg)]" />
       </div>
     );
   }
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6 animate-fade-in">
+    <div className="max-w-4xl mx-auto space-y-6">
       {/* Page header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight">Team</h1>
-          <p className="text-text-secondary text-sm mt-1">
-            Manage your workspace members and invitations.
-          </p>
-        </div>
+      <PageHeader
+        title="Team"
+        subtitle="Manage your workspace members and invitations."
+      >
         {canManage && (
           <Button variant="primary" size="md" onClick={() => setModalOpen(true)}>
             <PlusIcon />
             Invite Member
           </Button>
         )}
-      </div>
+      </PageHeader>
 
       {error && (
-        <div className="px-4 py-2.5 rounded-[var(--radius-sm)] bg-danger-muted border border-danger/20 text-danger text-[0.8125rem]">
+        <div role="alert" className="px-4 py-2.5 rounded-[var(--radius-sm)] bg-danger-muted border border-danger/20 text-danger text-[0.8125rem]">
           {error}
         </div>
       )}
 
       {/* Current user info */}
-      <Card>
+      <Card className="animate-slide-up stagger-2">
         <CardHeader>
           <div className="flex items-center gap-2">
             <UsersIcon />
@@ -327,7 +320,7 @@ export function Team() {
 
       {/* Pending Invitations */}
       {canManage && (
-        <Card>
+        <Card className="animate-slide-up stagger-3">
           <CardHeader>
             <div className="flex items-center gap-2">
               <MailIcon />

@@ -25,7 +25,7 @@ export const AuthProvider = ({ children }) => {
         // Set active workspace ID for API headers
         if (ws?.id) {
             setActiveWorkspaceId(ws.id);
-            try { localStorage.setItem(WS_STORAGE_KEY, ws.id); } catch {}
+            try { localStorage.setItem(WS_STORAGE_KEY, ws.id); } catch { /* storage unavailable */ }
         }
     };
 
@@ -36,7 +36,7 @@ export const AuthProvider = ({ children }) => {
         setWorkspaces([]);
         setIsAdmin(false);
         setActiveWorkspaceId(null);
-        try { localStorage.removeItem(WS_STORAGE_KEY); } catch {}
+        try { localStorage.removeItem(WS_STORAGE_KEY); } catch { /* storage unavailable */ }
     };
 
     // Fetch all workspaces the user belongs to
@@ -73,7 +73,7 @@ export const AuthProvider = ({ children }) => {
         });
         setMembership({ role: ws.role, workspace_id: ws.id });
         setActiveWorkspaceId(ws.id);
-        try { localStorage.setItem(WS_STORAGE_KEY, ws.id); } catch {}
+        try { localStorage.setItem(WS_STORAGE_KEY, ws.id); } catch { /* storage unavailable */ }
     }, [workspaces, fetchWorkspaces]);
 
     // Initialize auth state
@@ -124,7 +124,7 @@ export const AuthProvider = ({ children }) => {
         initializeAuth();
 
         // Listen for auth changes
-        const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
+        const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event) => {
             if (!mounted) return;
 
             if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
@@ -165,14 +165,14 @@ export const AuthProvider = ({ children }) => {
         const { error } = await supabase.auth.signInWithOAuth({
             provider: 'google',
             options: {
-                redirectTo: window.location.origin + '/dashboard',
+                redirectTo: window.location.origin + '/auth/callback',
             }
         });
         if (error) throw error;
     };
 
-    const signup = async (email, password, agency_name) => {
-        const data = await api.auth.signup({ email, password, agency_name });
+    const signup = async (email, password, workspace_name) => {
+        const data = await api.auth.signup({ email, password, workspace_name });
         applyProfile(data);
         if (data.access_token && data.refresh_token) {
             await supabase.auth.setSession({

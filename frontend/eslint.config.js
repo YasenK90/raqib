@@ -24,6 +24,15 @@ export default defineConfig([
     },
     rules: {
       'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]' }],
+      // Context files co-locate provider + hook by design (standard React pattern)
+      'react-refresh/only-export-components': ['warn', { allowExportNames: ['useAuth'] }],
+    },
+  },
+  {
+    // AuthContext and similar non-component exports
+    files: ['src/contexts/**/*.jsx'],
+    rules: {
+      'react-refresh/only-export-components': 'off',
     },
   },
 ])

@@ -3,10 +3,6 @@ import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import { Button } from '../components/ui/Button';
 
-/* ── Shared input class ── */
-const inputClass =
-  "bg-surface-0 border border-border-default rounded-[var(--radius-sm)] px-3 py-2.5 text-sm text-text-primary outline-none transition-all duration-[var(--duration-fast)] focus:border-border-focus focus:bg-surface-1 focus:shadow-[0_0_0_3px_rgba(99,102,241,0.15)] w-full placeholder:text-text-tertiary";
-
 /* ── Shield icon ── */
 const ShieldIcon = ({ size = 20 }) => (
   <svg style={{ width: size, height: size }} fill="none" viewBox="0 0 24 24" stroke="white">
@@ -38,17 +34,22 @@ export const ForgotPassword = () => {
     <div className="flex min-h-screen">
       {/* ── Hero Panel ── */}
       <div className="hidden lg:flex flex-1 bg-[linear-gradient(135deg,#080a18_0%,#0f1029_50%,#0a0c1a_100%)] relative overflow-hidden p-12 flex-col justify-center">
-        <div className="absolute -top-[20%] -right-[30%] w-[600px] h-[600px] rounded-full bg-[radial-gradient(circle,rgba(99,102,241,0.15),transparent_70%)] animate-pulse" />
-        <div className="absolute -bottom-[10%] -left-[20%] w-[400px] h-[400px] rounded-full bg-[radial-gradient(circle,rgba(56,189,248,0.08),transparent_70%)]" />
+        <div className="absolute inset-0 opacity-[0.04]"
+             style={{
+               backgroundImage: 'linear-gradient(rgba(99,102,241,0.3) 1px, transparent 1px), linear-gradient(90deg, rgba(99,102,241,0.3) 1px, transparent 1px)',
+               backgroundSize: '60px 60px',
+             }} />
+        <div className="absolute -top-[20%] -right-[30%] w-[600px] h-[600px] rounded-full bg-[radial-gradient(circle,rgba(99,102,241,0.08),transparent_70%)]" />
+        <div className="absolute -bottom-[10%] -left-[20%] w-[400px] h-[400px] rounded-full bg-[radial-gradient(circle,rgba(56,189,248,0.05),transparent_70%)]" />
 
         <div className="relative z-10 max-w-[460px]">
-          <div className="w-11 h-11 rounded-[var(--radius-md)] bg-gradient-to-br from-brand-500 to-brand-700 flex items-center justify-center mb-8 shadow-glow">
+          <div className="w-11 h-11 rounded-[var(--radius-md)] bg-brand-600 flex items-center justify-center mb-8">
             <ShieldIcon size={22} />
           </div>
-          <h1 className="font-display text-4xl font-extrabold tracking-tight leading-[1.15] mb-4">
+          <h1 className="font-display text-4xl font-extrabold tracking-tight leading-[1.15] mb-4 animate-slide-up">
             Reset your password
           </h1>
-          <p className="text-text-secondary text-base leading-relaxed">
+          <p className="text-text-secondary text-base leading-relaxed animate-slide-up stagger-1">
             Enter your account email and we'll send you a link to set a new password.
           </p>
         </div>
@@ -57,7 +58,7 @@ export const ForgotPassword = () => {
       {/* ── Form Panel ── */}
       <div className="flex-1 flex items-center justify-center p-6 min-h-screen">
         <div className="w-full max-w-[400px] animate-slide-up">
-          <div className="w-10 h-10 rounded-[var(--radius-md)] bg-gradient-to-br from-brand-500 to-brand-700 flex items-center justify-center mx-auto mb-6 shadow-glow">
+          <div className="w-10 h-10 rounded-[var(--radius-md)] bg-brand-600 flex items-center justify-center mx-auto mb-6">
             <ShieldIcon />
           </div>
 
@@ -66,7 +67,7 @@ export const ForgotPassword = () => {
 
           {sent ? (
             <div className="space-y-4">
-              <div className="flex items-start gap-2 px-3.5 py-2.5 rounded-[var(--radius-sm)] bg-success-muted border border-success/20 text-success text-[0.8125rem]">
+              <div role="alert" className="flex items-start gap-2 px-3.5 py-2.5 rounded-[var(--radius-sm)] bg-success-muted border border-success/20 text-success text-[0.8125rem] animate-slide-down">
                 If an account exists for <strong className="mx-1">{email}</strong>, you will receive a password reset link. Check your inbox and spam folder.
               </div>
               <Link to="/login" className="no-underline block">
@@ -76,15 +77,16 @@ export const ForgotPassword = () => {
           ) : (
             <form onSubmit={handleSubmit}>
               {error && (
-                <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-[var(--radius-sm)] bg-danger-muted border border-danger/20 text-danger text-[0.8125rem] mb-4">
+                <div role="alert" className="flex items-center gap-2 px-3.5 py-2.5 rounded-[var(--radius-sm)] bg-danger-muted border border-danger/20 text-danger text-[0.8125rem] mb-4 animate-slide-down">
                   {error}
                 </div>
               )}
-              <div className="flex flex-col gap-1.5 mb-6">
-                <label className="text-[0.8125rem] font-medium text-text-secondary">Email address</label>
+              <div className="flex flex-col gap-1.5 mb-6 animate-slide-up stagger-1">
+                <label htmlFor="forgot-email" className="text-[0.8125rem] font-medium text-text-secondary">Email address</label>
                 <input
+                  id="forgot-email"
                   type="email"
-                  className={inputClass}
+                  className="form-input"
                   placeholder="you@agency.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}

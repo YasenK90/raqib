@@ -4,17 +4,10 @@ import { api } from '../../lib/api';
 import { Card, CardBody } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
+import { PageHeader } from '../../components/ui/PageHeader';
+import { StatusDot } from '../../components/ui/StatusDot';
 
-/* ── Shared select classes ── */
-const selectClass =
-  "bg-surface-0 border border-border-default rounded-[var(--radius-sm)] px-3 py-1.5 text-sm text-text-primary outline-none transition-all duration-[var(--duration-fast)] focus:border-border-focus focus:bg-surface-1 focus:shadow-[0_0_0_3px_rgba(99,102,241,0.15)] appearance-none pr-8";
-
-const selectBg = {
-  backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3E%3Cpath stroke='%2394a3b8' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='m6 8 4 4 4-4'/%3E%3C/svg%3E\")",
-  backgroundPosition: 'right 0.5rem center',
-  backgroundRepeat: 'no-repeat',
-  backgroundSize: '1.25rem',
-};
+/* ── (select classes removed – using global form-select utility) ── */
 
 function statusVariant(status) {
   const map = { healthy: 'success', down: 'danger', defaced: 'danger', ssl_warning: 'warning', pending: 'neutral' };
@@ -61,43 +54,40 @@ export const AdminDomains = () => {
   }
 
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className="space-y-6">
       {/* ── Page header ── */}
-      <div>
-        <div className="flex items-center gap-3">
-          <h1 className="font-display text-[1.75rem] font-bold tracking-tight">All Domains</h1>
-          <Badge variant="brand">ADMIN</Badge>
-        </div>
-        <p className="text-text-secondary text-sm mt-1">Every domain monitored on the platform across all agencies.</p>
-      </div>
+      <PageHeader
+        title="All Domains"
+        subtitle="Every domain monitored on the platform across all agencies."
+      >
+        <Badge variant="brand">ADMIN</Badge>
+      </PageHeader>
 
       {/* ── Filters ── */}
-      <Card>
-        <CardBody className="flex flex-wrap gap-4 items-end">
-          <div className="flex flex-col gap-1.5">
-            <label className="text-[0.8125rem] font-medium text-text-secondary">Status Filter</label>
-            <select
-              className={selectClass}
-              style={selectBg}
-              value={filters.status}
-              onChange={e => setFilters({ ...filters, status: e.target.value, page: 1 })}
-            >
-              <option value="">All Statuses</option>
-              <option value="healthy">Online</option>
-              <option value="down">Offline</option>
-              <option value="defaced">Defaced</option>
-              <option value="ssl_warning">SSL Warning</option>
-              <option value="pending">Pending</option>
-            </select>
-          </div>
-          <div className="ml-auto text-[0.8125rem] text-text-secondary">
-            Showing {domains.length} of {pagination?.total || 0} domains
-          </div>
-        </CardBody>
-      </Card>
+      <div className="flex flex-wrap gap-4 items-end animate-slide-down">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="admin-status-filter" className="text-[0.8125rem] font-medium text-text-secondary">Status Filter</label>
+          <select
+            id="admin-status-filter"
+            className="form-select"
+            value={filters.status}
+            onChange={e => setFilters({ ...filters, status: e.target.value, page: 1 })}
+          >
+            <option value="">All Statuses</option>
+            <option value="healthy">Online</option>
+            <option value="down">Offline</option>
+            <option value="defaced">Defaced</option>
+            <option value="ssl_warning">SSL Warning</option>
+            <option value="pending">Pending</option>
+          </select>
+        </div>
+        <div className="ml-auto text-[0.8125rem] text-text-secondary">
+          Showing {domains.length} of {pagination?.total || 0} domains
+        </div>
+      </div>
 
       {/* ── Table ── */}
-      <Card className="overflow-hidden">
+      <Card className="overflow-hidden animate-slide-up stagger-2">
         {loading ? (
           <CardBody className="py-12 text-center">
             <p className="text-text-secondary">Loading domains...</p>
@@ -120,9 +110,14 @@ export const AdminDomains = () => {
                 </tr>
               </thead>
               <tbody>
-                {domains.map(domain => (
-                  <tr key={domain.id} className="transition-colors duration-[var(--duration-fast)] hover:bg-surface-2/50">
-                    <td className="px-5 py-3.5 border-b border-white/[0.03] text-[0.8125rem] font-medium">{domain.url}</td>
+                {domains.map((domain, i) => (
+                  <tr key={domain.id} className="table-row-enter transition-colors duration-[var(--duration-fast)] hover:bg-surface-2/50" style={{ animationDelay: `${i * 40}ms` }}>
+                    <td className="px-5 py-3.5 border-b border-white/[0.03] text-[0.8125rem] font-medium">
+                      <div className="flex items-center gap-2">
+                        <StatusDot status={domain.last_status} />
+                        {domain.url}
+                      </div>
+                    </td>
                     <td className="px-5 py-3.5 border-b border-white/[0.03] text-[0.8125rem] text-text-secondary">{domain.agency_name}</td>
                     <td className="px-5 py-3.5 border-b border-white/[0.03] text-[0.8125rem]">
                       <Badge variant={statusVariant(domain.last_status)} dot>

@@ -5,6 +5,8 @@ import { api } from '../lib/api';
 import { Button } from '../components/ui/Button';
 import { Card, CardHeader, CardBody } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
+import { PageHeader } from '../components/ui/PageHeader';
+import { Skeleton } from '../components/ui/SkeletonLoader';
 
 /* ── Icons ── */
 const CheckIcon = () => (
@@ -134,7 +136,7 @@ function ConfirmModal({ open, title, children, confirmLabel, confirmVariant = 'p
    PLAN CARD
    ═══════════════════════════════════════════════════════ */
 
-function PlanCard({ plan, currentTier, subscriptionStatus, cancelAtPeriodEnd, onAction }) {
+function PlanCard({ plan, currentTier, subscriptionStatus, onAction }) {
   const tier = plan.tier;
   const meta = PLAN_META[tier];
   const features = PLAN_FEATURES[tier];
@@ -168,13 +170,13 @@ function PlanCard({ plan, currentTier, subscriptionStatus, cancelAtPeriodEnd, on
 
   return (
     <div className={`
-      relative flex flex-col bg-surface-1 border rounded-[var(--radius-lg)] overflow-hidden
+      relative flex flex-col bg-surface-1 border rounded-[var(--radius-md)] overflow-hidden
       transition-all duration-[var(--duration-normal)]
-      ${isFeatured ? meta.ring : 'border-border-default hover:border-border-hover'}
+      ${isFeatured ? 'border-brand-500/40' : 'border-border-default hover:border-border-hover'}
     `}>
       {/* Featured ribbon */}
       {isFeatured && (
-        <div className="bg-gradient-to-r from-brand-600 to-brand-500 text-white text-center
+        <div className="bg-brand-600 text-white text-center
                         text-[0.6875rem] font-semibold uppercase tracking-wider py-1.5">
           Most Popular
         </div>
@@ -217,7 +219,7 @@ function PlanCard({ plan, currentTier, subscriptionStatus, cancelAtPeriodEnd, on
         {/* Features */}
         <div className="space-y-3 mb-8 flex-1">
           {features.map((f, i) => (
-            <div key={i} className="flex items-center gap-2.5 text-[0.8125rem]">
+            <div key={i} className="flex items-center gap-2.5 text-[0.8125rem] animate-slide-up" style={{ animationDelay: `${i * 50}ms` }}>
               {f.included ? <CheckIcon /> : <XIcon />}
               <span className={f.included ? 'text-text-primary' : 'text-text-tertiary'}>
                 {f.text}
@@ -316,7 +318,7 @@ export const Billing = () => {
       setPlans(plansRes.plans);
       setBilling(currentRes.billing);
       setInvoices(invoicesRes.invoices || []);
-    } catch (err) {
+    } catch {
       setError('Failed to load billing information.');
     } finally {
       setLoading(false);
@@ -388,12 +390,13 @@ export const Billing = () => {
     return (
       <div className="max-w-6xl mx-auto space-y-6 animate-fade-in">
         <div>
-          <div className="h-6 w-48 rounded-[var(--radius-sm)] bg-gradient-to-r from-surface-1 via-surface-2 to-surface-1 bg-[length:200%_100%] animate-[shimmer_1.5s_ease-in-out_infinite]" />
-          <div className="h-3.5 w-72 mt-2 rounded-[var(--radius-sm)] bg-gradient-to-r from-surface-1 via-surface-2 to-surface-1 bg-[length:200%_100%] animate-[shimmer_1.5s_ease-in-out_infinite]" />
+          <Skeleton className="h-6 w-48" />
+          <Skeleton className="h-3.5 w-72 mt-2" />
         </div>
+        <Skeleton className="h-16 rounded-[var(--radius-lg)]" />
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {[1, 2, 3].map(i => (
-            <div key={i} className="rounded-[var(--radius-lg)] h-[480px] bg-gradient-to-r from-surface-1 via-surface-2 to-surface-1 bg-[length:200%_100%] animate-[shimmer_1.5s_ease-in-out_infinite]" />
+            <Skeleton key={i} className="h-[480px] rounded-[var(--radius-lg)]" />
           ))}
         </div>
       </div>
@@ -416,17 +419,17 @@ export const Billing = () => {
   const modalPlan = modal.tier && plans ? plans[modal.tier] : null;
 
   return (
-    <div className="max-w-6xl mx-auto space-y-8 animate-fade-in">
+    <div className="max-w-6xl mx-auto space-y-8">
       {/* Page header */}
-      <div>
-        <h1 className="font-display text-2xl font-bold tracking-tight">Billing & Plans</h1>
-        <p className="text-text-secondary text-sm mt-1">Manage your subscription, compare plans, and view payment history.</p>
-      </div>
+      <PageHeader
+        title="Billing & Plans"
+        subtitle="Manage your subscription, compare plans, and view payment history."
+      />
 
-      {error && <div className="px-4 py-3 rounded-[var(--radius-sm)] text-[0.8125rem] bg-danger-muted border border-danger/20 text-danger animate-slide-down">{error}</div>}
+      {error && <div role="alert" className="px-4 py-3 rounded-[var(--radius-sm)] text-[0.8125rem] bg-danger-muted border border-danger/20 text-danger animate-slide-down">{error}</div>}
 
       {/* Current subscription status bar */}
-      <Card>
+      <Card className="animate-slide-up stagger-2">
         <CardBody className="!py-4">
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
             <div className="flex items-center gap-2.5">
@@ -478,15 +481,16 @@ export const Billing = () => {
 
       {/* Plan comparison grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {planEntries.map(plan => (
-          <PlanCard
-            key={plan.tier}
-            plan={plan}
-            currentTier={currentTier}
-            subscriptionStatus={status}
-            cancelAtPeriodEnd={cancelAtPeriodEnd}
-            onAction={handlePlanAction}
-          />
+        {planEntries.map((plan, i) => (
+          <div key={plan.tier} className="animate-slide-up" style={{ animationDelay: `${150 + i * 80}ms` }}>
+            <PlanCard
+              plan={plan}
+              currentTier={currentTier}
+              subscriptionStatus={status}
+              cancelAtPeriodEnd={cancelAtPeriodEnd}
+              onAction={handlePlanAction}
+            />
+          </div>
         ))}
       </div>
 

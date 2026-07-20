@@ -3,10 +3,6 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { Button } from '../components/ui/Button';
 
-/* ── Shared input class ── */
-const inputClass =
-  "bg-surface-0 border border-border-default rounded-[var(--radius-sm)] px-3 py-2.5 text-sm text-text-primary outline-none transition-all duration-[var(--duration-fast)] focus:border-border-focus focus:bg-surface-1 focus:shadow-[0_0_0_3px_rgba(99,102,241,0.15)] w-full placeholder:text-text-tertiary";
-
 /* ── Icons ── */
 const BuildingIcon = ({ size = 20 }) => (
   <svg style={{ width: size, height: size }} fill="none" viewBox="0 0 24 24" stroke="white">
@@ -68,18 +64,23 @@ export const Signup = () => {
     <div className="flex min-h-screen">
       {/* ── Hero Panel ── */}
       <div className="hidden lg:flex flex-1 bg-[linear-gradient(135deg,#080a18_0%,#0f1029_50%,#0a0c1a_100%)] relative overflow-hidden p-12 flex-col justify-center">
-        <div className="absolute -top-[20%] -right-[30%] w-[600px] h-[600px] rounded-full bg-[radial-gradient(circle,rgba(99,102,241,0.15),transparent_70%)] animate-pulse" />
-        <div className="absolute -bottom-[10%] -left-[20%] w-[400px] h-[400px] rounded-full bg-[radial-gradient(circle,rgba(56,189,248,0.08),transparent_70%)]" />
+        <div className="absolute inset-0 opacity-[0.04]"
+             style={{
+               backgroundImage: 'linear-gradient(rgba(99,102,241,0.3) 1px, transparent 1px), linear-gradient(90deg, rgba(99,102,241,0.3) 1px, transparent 1px)',
+               backgroundSize: '60px 60px',
+             }} />
+        <div className="absolute -top-[20%] -right-[30%] w-[600px] h-[600px] rounded-full bg-[radial-gradient(circle,rgba(99,102,241,0.08),transparent_70%)]" />
+        <div className="absolute -bottom-[10%] -left-[20%] w-[400px] h-[400px] rounded-full bg-[radial-gradient(circle,rgba(56,189,248,0.05),transparent_70%)]" />
 
         <div className="relative z-10 max-w-[460px]">
-          <div className="w-11 h-11 rounded-[var(--radius-md)] bg-gradient-to-br from-brand-500 to-brand-700 flex items-center justify-center mb-8 shadow-glow">
+          <div className="w-11 h-11 rounded-[var(--radius-md)] bg-brand-600 flex items-center justify-center mb-8">
             <BuildingIcon size={22} />
           </div>
-          <h1 className="font-display text-4xl font-extrabold tracking-tight leading-[1.15] mb-4">
+          <h1 className="font-display text-4xl font-extrabold tracking-tight leading-[1.15] mb-4 animate-slide-up">
             Launch your agency's<br />
             <span className="bg-gradient-to-r from-brand-300 to-info bg-clip-text text-transparent">monitoring operation</span>
           </h1>
-          <p className="text-text-secondary text-base leading-relaxed mb-10">
+          <p className="text-text-secondary text-base leading-relaxed mb-10 animate-slide-up stagger-1">
             Most agencies discover defacements days after they happen. Be the one who catches them in minutes, not days.
           </p>
           <ul className="flex flex-col gap-4">
@@ -87,8 +88,8 @@ export const Signup = () => {
               { icon: 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z', text: 'Set up in under 2 minutes, no code required' },
               { icon: 'M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z', text: 'SSL certificate expiry tracking included' },
               { icon: 'M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z', text: 'Transparent pricing, no hidden fees' },
-            ].map(({ icon, text }) => (
-              <li key={text} className="flex items-center gap-3 text-text-secondary text-[0.9rem]">
+            ].map(({ icon, text }, i) => (
+              <li key={text} className={`flex items-center gap-3 text-text-secondary text-[0.9rem] animate-slide-in-left stagger-${i + 3}`}>
                 <div className="w-8 h-8 rounded-[var(--radius-sm)] bg-brand-500/15 flex items-center justify-center text-brand-400 shrink-0">
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={icon} />
@@ -104,7 +105,7 @@ export const Signup = () => {
       {/* ── Form Panel ── */}
       <div className="flex-1 flex items-center justify-center p-6 min-h-screen">
         <div className="w-full max-w-[400px] animate-slide-up">
-          <div className="w-10 h-10 rounded-[var(--radius-md)] bg-gradient-to-br from-info to-[#0891b2] flex items-center justify-center mx-auto mb-6 shadow-glow">
+          <div className="w-10 h-10 rounded-[var(--radius-md)] bg-brand-600 flex items-center justify-center mx-auto mb-6">
             <BuildingIcon />
           </div>
 
@@ -112,7 +113,7 @@ export const Signup = () => {
           <p className="text-text-secondary text-sm text-center mb-8">Start monitoring domains for your clients</p>
 
           {error && (
-            <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-[var(--radius-sm)] bg-danger-muted border border-danger/20 text-danger text-[0.8125rem] mb-4">
+            <div role="alert" className="flex items-center gap-2 px-3.5 py-2.5 rounded-[var(--radius-sm)] bg-danger-muted border border-danger/20 text-danger text-[0.8125rem] mb-4 animate-slide-down">
               <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
@@ -121,12 +122,12 @@ export const Signup = () => {
           )}
 
           <form onSubmit={handleSubmit}>
-            <div className="flex flex-col gap-1.5 mb-4">
-              <label className="text-[0.8125rem] font-medium text-text-secondary">Workspace name</label>
+            <div className="flex flex-col gap-1.5 mb-4 animate-slide-up stagger-1">
+              <label htmlFor="signup-agency" className="text-[0.8125rem] font-medium text-text-secondary">Workspace name</label>
               <input
                 id="signup-agency"
                 type="text"
-                className={inputClass}
+                className="form-input"
                 placeholder="Acme Web Solutions"
                 value={agencyName}
                 onChange={(e) => setAgencyName(e.target.value)}
@@ -134,12 +135,12 @@ export const Signup = () => {
               />
             </div>
 
-            <div className="flex flex-col gap-1.5 mb-4">
-              <label className="text-[0.8125rem] font-medium text-text-secondary">Work email</label>
+            <div className="flex flex-col gap-1.5 mb-4 animate-slide-up stagger-2">
+              <label htmlFor="signup-email" className="text-[0.8125rem] font-medium text-text-secondary">Work email</label>
               <input
                 id="signup-email"
                 type="email"
-                className={inputClass}
+                className="form-input"
                 placeholder="hello@acme.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -148,12 +149,12 @@ export const Signup = () => {
               />
             </div>
 
-            <div className="flex flex-col gap-1.5 mb-6">
-              <label className="text-[0.8125rem] font-medium text-text-secondary">Password</label>
+            <div className="flex flex-col gap-1.5 mb-6 animate-slide-up stagger-3">
+              <label htmlFor="signup-password" className="text-[0.8125rem] font-medium text-text-secondary">Password</label>
               <input
                 id="signup-password"
                 type="password"
-                className={inputClass}
+                className="form-input"
                 placeholder="••••••••"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -164,9 +165,11 @@ export const Signup = () => {
               <p className="text-xs text-text-tertiary">Must be at least 8 characters</p>
             </div>
 
-            <Button id="signup-submit" type="submit" size="lg" className="w-full" loading={isLoading}>
-              {isLoading ? 'Creating account...' : 'Create Account'}
-            </Button>
+            <div className="animate-slide-up stagger-4">
+              <Button id="signup-submit" type="submit" size="lg" className="w-full" loading={isLoading}>
+                {isLoading ? 'Creating account...' : 'Create Account'}
+              </Button>
+            </div>
           </form>
 
           <div className="flex items-center gap-4 my-6">

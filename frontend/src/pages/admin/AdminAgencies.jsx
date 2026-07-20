@@ -4,13 +4,9 @@ import { api } from '../../lib/api';
 import { Card, CardBody } from '../../components/ui/Card';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
+import { PageHeader } from '../../components/ui/PageHeader';
 
-/* ── Shared input classes ── */
-const selectClass =
-  "bg-surface-0 border border-border-default rounded-[var(--radius-sm)] px-2 py-1 text-xs text-text-primary outline-none transition-all duration-[var(--duration-fast)] focus:border-border-focus focus:bg-surface-1 focus:shadow-[0_0_0_3px_rgba(99,102,241,0.15)]";
-
-const inputClass =
-  "bg-surface-0 border border-border-default rounded-[var(--radius-sm)] px-2 py-1 text-xs text-text-primary outline-none w-[70px] transition-all duration-[var(--duration-fast)] focus:border-border-focus focus:bg-surface-1 focus:shadow-[0_0_0_3px_rgba(99,102,241,0.15)]";
+/* ── (input classes removed – using global form-select / form-input utilities) ── */
 
 function statusVariant(status) {
   const map = { active: 'success', trialing: 'warning', past_due: 'danger', canceled: 'neutral' };
@@ -72,33 +68,32 @@ export const AdminAgencies = () => {
   }
 
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className="space-y-6">
       {/* ── Page header ── */}
-      <div>
-        <div className="flex items-center gap-3">
-          <h1 className="font-display text-[1.75rem] font-bold tracking-tight">All Agencies</h1>
-          <Badge variant="brand">ADMIN</Badge>
-        </div>
-        <p className="text-text-secondary text-sm mt-1">Manage all registered agencies on the platform.</p>
-      </div>
+      <PageHeader
+        title="All Workspaces"
+        subtitle="Manage all registered workspaces on the platform."
+      >
+        <Badge variant="brand">ADMIN</Badge>
+      </PageHeader>
 
       {/* ── Table ── */}
-      <Card className="overflow-hidden">
+      <Card className="overflow-hidden animate-slide-up stagger-2">
         {loading ? (
           <CardBody className="py-12 text-center">
             <p className="text-text-secondary">Loading agencies...</p>
           </CardBody>
         ) : agencies.length === 0 ? (
           <CardBody className="py-12 flex flex-col items-center text-center">
-            <h3 className="font-display text-base font-semibold mb-1">No agencies registered</h3>
-            <p className="text-text-tertiary text-[0.8125rem]">No agencies have signed up yet.</p>
+            <h3 className="font-display text-base font-semibold mb-1">No workspaces registered</h3>
+            <p className="text-text-tertiary text-[0.8125rem]">No workspaces have been created yet.</p>
           </CardBody>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full border-collapse">
               <thead>
                 <tr>
-                  {['Agency', 'Email', 'Plan', 'Domains', 'Status', 'Registered', ''].map(h => (
+                  {['Workspace', 'Email', 'Plan', 'Domains', 'Status', 'Registered', ''].map(h => (
                     <th key={h} className={`text-left px-5 py-3 text-text-tertiary font-medium text-xs uppercase tracking-wider border-b border-border-default bg-surface-0 ${h === '' ? 'text-right' : ''}`}>
                       {h || <span className="sr-only">Actions</span>}
                     </th>
@@ -106,14 +101,14 @@ export const AdminAgencies = () => {
                 </tr>
               </thead>
               <tbody>
-                {agencies.map(agency => (
-                  <tr key={agency.id} className="transition-colors duration-[var(--duration-fast)] hover:bg-surface-2/50">
+                {agencies.map((agency, i) => (
+                  <tr key={agency.id} className="table-row-enter transition-colors duration-[var(--duration-fast)] hover:bg-surface-2/50" style={{ animationDelay: `${i * 40}ms` }}>
                     <td className="px-5 py-3.5 border-b border-white/[0.03] text-[0.8125rem] font-medium">{agency.name}</td>
                     <td className="px-5 py-3.5 border-b border-white/[0.03] text-[0.8125rem] text-text-secondary">{agency.email}</td>
                     <td className="px-5 py-3.5 border-b border-white/[0.03] text-[0.8125rem]">
                       {editingId === agency.id ? (
                         <select
-                          className={selectClass}
+                          className="form-select text-xs px-2 py-1"
                           value={editData.plan_tier}
                           onChange={e => setEditData({ ...editData, plan_tier: e.target.value })}
                         >
@@ -129,7 +124,7 @@ export const AdminAgencies = () => {
                       {editingId === agency.id ? (
                         <input
                           type="number"
-                          className={inputClass}
+                          className="form-input text-xs px-2 py-1 w-[70px]"
                           value={editData.max_domains}
                           onChange={e => setEditData({ ...editData, max_domains: parseInt(e.target.value) })}
                           min={1}
@@ -141,7 +136,7 @@ export const AdminAgencies = () => {
                     <td className="px-5 py-3.5 border-b border-white/[0.03] text-[0.8125rem]">
                       {editingId === agency.id ? (
                         <select
-                          className={selectClass}
+                          className="form-select text-xs px-2 py-1"
                           value={editData.subscription_status}
                           onChange={e => setEditData({ ...editData, subscription_status: e.target.value })}
                         >

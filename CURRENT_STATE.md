@@ -1,9 +1,9 @@
 # Current State — Defacement Monitor
 
-> Snapshot updated 2026-03-08 (verified via full codebase scan + file-level grep audit).
+> Snapshot updated 2026-03-14 (UI/UX cleanup pass + accessibility hardening).
 >
-> Backend: feature-complete (44 endpoints across 10 route files, 0 stubs/TODOs). 7 test files (3 unit, 3 integration, 1 setup).
-> Frontend: 17 pages total — 13 on Tailwind v4 design system + shared UI component library, 4 admin pages on legacy CSS (`glass-panel`, `stat-card`, `badge badge-*`, `btn btn-*`, `form-input`, `page-header`). Legacy CSS (~740 lines in `index.css`) kept for admin backward compat.
+> Backend: feature-complete (44 endpoints across 10 route files, 0 stubs/TODOs). 10 test files (3 unit, 3 integration, 3 security, 1 setup).
+> Frontend: 17/17 pages on Tailwind v4 design system + shared UI component library (7 components + barrel export). Zero legacy CSS remains. `index.css` is 509 lines (design tokens + animations + form utilities). Full accessibility pass: skip-link, aria-expanded, aria-busy, role="alert", htmlFor/id on all forms.
 > Infra: Docker multi-stage builds (api + worker + nginx), Docker Compose (3 services), GitHub Actions CI (lint, test, build, docker). ESLint 9 flat config for both.
 > Blocker: production deployment is the sole P0.
 
@@ -81,22 +81,22 @@
 
 | Area | Status | Notes |
 |------|--------|-------|
-| Design system | Done | Tailwind CSS v4 via `@tailwindcss/vite`. DM Sans (display) + Inter (body). Indigo/violet brand palette, deep slate surfaces, semantic colors. Custom `@theme` tokens for radii, shadows, transitions. |
-| UI component library | Done | `src/components/ui/` — Button (primary/secondary/ghost/danger/outline, sm/md/lg, loading state), Card (Header/Body/Footer), Badge (6 variants + dot). Barrel export. |
-| AppLayout | Done | Responsive sidebar (fixed desktop, slide-out mobile with backdrop + body scroll lock). Top header with WorkspaceSwitcher (real data, multi-workspace support, localStorage persistence, triggers dashboard re-fetch on switch) + NotificationBell (unread dot, dropdown with recent alerts, click-to-navigate, 60s polling, optimistic mark-as-read) + TrialBanner (fetches billing state from API, auto-calculates days, urgent styling ≤3 days, CTA links to `/billing`). Brand: "Sentinel." User footer with avatar + sign out. |
-| Login / Signup / Forgot Password | Migrated | Tailwind design system. Split-panel layout (hero + form), responsive (hero hides on mobile). Button component, inline Tailwind inputs, gradient text, brand glow orbs. `?redirect=` param preserved. |
-| Dashboard | Migrated | Card components for stat cards (accent bar, icon bg), CardHeader/CardBody for activity chart and recent alerts. Badge with dot for incident types. Button for CTAs. Standard Tailwind responsive grid. |
-| Domains page | Migrated | Card for table wrapper, Badge (success/danger/warning/neutral + dot) for status, Button/IconButton for actions. Tailwind table styling. Modal with inline Tailwind inputs. |
-| Domain detail | Migrated | Card/Badge/Button. Incident timeline with severity badges, status overview, SSL certificate card, baseline management card, "Check Now" button, 30-day uptime history bar chart. |
-| Clients page | Migrated | Card with hover for client grid, Badge for domain count, IconButton for delete (hover reveal via group). Tailwind modal with inline inputs. |
-| Incidents page | Migrated | Card for filters and table, Badge with variant mapping for type (dot) and severity. Button for pagination. Tailwind table with hover rows. |
-| Settings page | Migrated | Card/CardHeader/CardBody/CardFooter for form layout. Button with loading state. Inline Tailwind inputs. Success/danger feedback alerts. |
-| Billing page | Done | Full plan comparison grid, upgrade/downgrade modals, cancel/reactivate, subscription status bar. Tap Payments checkout redirect. |
-| Invoice history page | Done | Paginated table with status badges and receipt downloads. |
-| Team page | Done | Membership display, invite modal, pending/expired lists, role-gated. |
-| Accept invite page | Done | Token-based accept with login/signup redirect. |
+| Design system | Done | Tailwind CSS v4 via `@tailwindcss/vite`. DM Sans (display) + Inter (body). Indigo/violet brand palette, deep slate surfaces, semantic colors. Custom `@theme` tokens for radii, shadows, transitions. `index.css` includes reusable `.form-input`, `.form-select`, `.form-textarea`, `.form-label` utility classes (eliminates input class duplication) and `.skip-link` for accessibility. |
+| UI component library | Done | `src/components/ui/` — 7 components: Button (primary/secondary/ghost/danger/outline, sm/md/lg, loading state, IconButton variant), Card (Header/Body/Footer, glass variant, glow accents), Badge (6 variants + dot + pulse), PageHeader (title/subtitle/actions slot), EmptyState (icon/title/description/CTA), SkeletonLoader (Skeleton/SkeletonCard/SkeletonTable/SkeletonStats with `aria-busy`/`role="status"`), StatusDot (5 statuses + pulse). Barrel export via `index.js`. |
+| AppLayout | Done | Responsive sidebar (fixed desktop, slide-out mobile with backdrop + body scroll lock). Skip-to-content link for keyboard accessibility. Top header with WorkspaceSwitcher (`aria-expanded`/`aria-haspopup`, real data, multi-workspace support, localStorage persistence) + NotificationBell (`aria-expanded`/`aria-haspopup`, unread dot, dropdown, 60s polling, optimistic mark-as-read) + TrialBanner. `aria-label` on all icon-only buttons (hamburger, close, logout). Brand: "Sentinel." |
+| Login / Signup / Forgot Password | Done | Tailwind design system. Split-panel layout (hero + form), responsive. `form-input` CSS class, proper `<label htmlFor>` on all inputs, `role="alert"` on error/success messages. `?redirect=` param preserved. |
+| Dashboard | Done | Card components for stat cards (accent bar, icon bg), CardHeader/CardBody for activity chart and recent alerts. Badge with dot for incident types. Standard Tailwind responsive grid. |
+| Domains page | Done | Card for table wrapper, Badge for status, Button/IconButton for actions. `form-input`/`form-select` CSS classes in modal. `aria-label` on delete/close buttons. `htmlFor`/`id` on form fields. `role="alert"` on errors. |
+| Domain detail | Done | Card/Badge/Button. Incident timeline, status overview, SSL certificate card, baseline management card with dynamic `alt` text on screenshots. `role="alert"` on check/reset feedback. |
+| Clients page | Done | Card grid with hover, `form-input`/`form-textarea` CSS classes in modal. `aria-label` on delete/close buttons. `htmlFor`/`id` on all form fields. `role="alert"` on errors. |
+| Incidents page | Done | `form-select` CSS class for filters with `htmlFor`/`id`. Badge with variant mapping for type and severity. Paginated table. |
+| Settings page | Done | `form-input` CSS class. `htmlFor`/`id` on all fields. `role="alert"` on feedback messages. |
+| Billing page | Done | Full plan comparison grid, upgrade/downgrade modals, cancel/reactivate, subscription status bar. `role="alert"` on errors. |
+| Invoice history page | Done | Paginated table with status badges and receipt downloads. `role="alert"` on errors. |
+| Team page | Done | `form-input`/`form-select` CSS classes in invite modal. `role="alert"` on errors. Membership display, pending/expired lists, role-gated. |
+| Accept invite page | Done | Token-based accept with login/signup redirect. `role="alert"` on error states. |
 | Auth context + protected routes | Done | Bearer token injection, route guards. Workspace switching with `X-Workspace-Id` header injection, `localStorage` persistence, multi-workspace support. `membership` object exposed for role checks. |
-| Admin pages | Legacy CSS | 4 pages in `pages/admin/` (AdminDashboard, AdminAgencies, AdminDomains, AdminIncidents). Use `glass-panel`, `stat-card`, `badge badge-*`, `btn btn-*`, `form-input`, `page-header`. Do NOT import from `components/ui/`. Render correctly only because ~740 lines of legacy CSS remain in `index.css` (lines 228–965). Internal-only. |
+| Admin pages | Done | 4 pages fully on Tailwind v4 design system + shared UI component library. `form-select`/`form-input` CSS classes. `htmlFor`/`id` on filter selects. `role="alert"` on errors. AdminAgencies renamed to "All Workspaces" with updated copy. |
 
 ### Testing
 
@@ -119,9 +119,7 @@
 
 ### P1 — First-Month Retention
 
-| Gap | Impact | Effort |
-|-----|--------|--------|
-| Admin pages Tailwind migration | Internal-only, but looks broken if legacy CSS gets pruned. | Small — 4 pages, same pattern as completed migrations. |
+_No P1 gaps remaining._
 
 ### P2 — Growth & Polish (Post-Launch)
 
@@ -146,6 +144,19 @@ Fresh schema: `db/schema.sql` — Workspace + Memberships RBAC model.
 Tables: workspaces, memberships, clients, domains, incident_logs, invoices, invitations, audit_logs.
 
 Migrations: 002 (billing lifecycle), 003 (workspace pivot), 004 (baseline management), 005 (invitations), 006 (notification read tracking).
+
+### Supabase MCP Sync (2026-03-12, updated)
+
+- All repo migrations synced to Supabase via MCP: `002`, `003`, `004`, `005`, `006`.
+- Migration ledger (9 entries): `optimize_rls_and_function_search_path`, `repo_002_billing_lifecycle`, `repo_003_workspace_pivot`, `repo_004_baseline_management`, `repo_006_notification_read_tracking_v2`, `repo_005_invitations`, `add_auth_trigger_and_missing_index`, `optimize_rls_initplan_subselect`.
+- **Tables verified** (8): `workspaces`, `memberships`, `clients`, `domains`, `incident_logs`, `invoices`, `invitations`, `audit_logs`. All columns, constraints, and check constraints match `db/schema.sql`.
+- **Functions verified** (4): `handle_new_user`, `log_domain_changes`, `update_updated_at`, `rls_auto_enable`. All have `SECURITY DEFINER` + `search_path = public` where applicable.
+- **Triggers verified** (6): `on_auth_user_created` (auth.users), `trg_domain_audit` (domains), `trg_workspaces_updated_at`, `trg_memberships_updated_at`, `trg_clients_updated_at`, `trg_domains_updated_at`.
+- **RLS policies verified** (20): All 8 tables have RLS enabled. All policies use `(select auth.uid())` subselect pattern for optimal per-query (not per-row) evaluation.
+- **Indexes verified** (38): All indexes from schema.sql + migrations present, including `idx_audit_workspace` (was missing, now added).
+- **Storage buckets created** (2): `baselines` (private, 5MB, png/jpeg), `incidents` (private, 5MB, png/jpeg).
+- **Security advisor**: clean (0 issues).
+- **Performance advisor**: clean (0 warnings). Only INFO-level unused-index notices remain (expected — no data yet).
 
 ---
 
@@ -173,7 +184,7 @@ Migrations: 002 (billing lifecycle), 003 (workspace pivot), 004 (baseline manage
 
 The product is launch-ready. Backend is feature-complete (44 endpoints across 10 route files, 0 stubs or TODOs). Every route file, middleware, worker, and alert mechanism has been verified as complete and functional. The core product loop works end-to-end: workspaces sign up → add clients and domains → BullMQ worker monitors on schedule → detects downtime, defacement, and SSL issues → logs incidents → sends WhatsApp alerts + real-time email alerts + weekly PDF reports → in-app notification feed with unread tracking. Multi-tenant isolation via membership-based RLS is solid. Full billing lifecycle with Tap Payments.
 
-**Frontend: 13/17 pages (76%) on Tailwind v4 design system + shared UI component library.** 4 admin pages (`pages/admin/`) are fully functional but use legacy CSS classes and do not import from `components/ui/`. They render correctly because ~740 lines of legacy CSS (lines 228–965 in `index.css`) are preserved. All 13 customer-facing pages use the new design system exclusively.
+**Frontend: 17/17 pages (100%) on Tailwind v4 design system + shared UI component library.** All pages — including the 4 admin pages — use the design system exclusively. Zero legacy CSS remains. `index.css` is 509 lines: design tokens, animations, and reusable form utility classes (`.form-input`, `.form-select`, `.form-textarea`). A full accessibility pass has been applied: skip-to-content link, `aria-expanded`/`aria-haspopup` on dropdowns, `aria-busy`/`role="status"` on skeleton loaders, `role="alert"` on all dynamic error/success messages, `htmlFor`/`id` pairs on all form fields, `aria-label` on all icon-only buttons.
 
 **Backend tests: 7 files** (3 unit: auth middleware, rate limiter, SSRF; 3 integration: auth flows, domain CRUD, health; 1 setup). No frontend tests exist.
 

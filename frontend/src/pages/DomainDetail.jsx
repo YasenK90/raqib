@@ -5,6 +5,8 @@ import { useAuth } from '../contexts/AuthContext';
 import { Card, CardHeader, CardBody } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
+import { StatusDot } from '../components/ui/StatusDot';
+import { Skeleton } from '../components/ui/SkeletonLoader';
 
 /* ── Icons ── */
 const ChevronLeftIcon = () => (
@@ -144,13 +146,15 @@ export const DomainDetail = () => {
   if (loading) {
     return (
       <div className="max-w-6xl mx-auto space-y-6 animate-fade-in">
-        <div className="h-6 w-64 rounded-[var(--radius-sm)] bg-gradient-to-r from-surface-1 via-surface-2 to-surface-1 bg-[length:200%_100%] animate-[shimmer_1.5s_ease-in-out_infinite]" />
-        <div className="h-3.5 w-40 mt-2 rounded-[var(--radius-sm)] bg-gradient-to-r from-surface-1 via-surface-2 to-surface-1 bg-[length:200%_100%] animate-[shimmer_1.5s_ease-in-out_infinite]" />
+        <Skeleton className="h-6 w-64" />
+        <Skeleton className="h-3.5 w-40 mt-2" />
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 rounded-[var(--radius-lg)] h-[400px] bg-gradient-to-r from-surface-1 via-surface-2 to-surface-1 bg-[length:200%_100%] animate-[shimmer_1.5s_ease-in-out_infinite]" />
+          <div className="lg:col-span-2">
+            <Skeleton className="h-[400px] rounded-[var(--radius-lg)]" />
+          </div>
           <div className="space-y-6">
-            <div className="rounded-[var(--radius-lg)] h-[200px] bg-gradient-to-r from-surface-1 via-surface-2 to-surface-1 bg-[length:200%_100%] animate-[shimmer_1.5s_ease-in-out_infinite]" />
-            <div className="rounded-[var(--radius-lg)] h-[160px] bg-gradient-to-r from-surface-1 via-surface-2 to-surface-1 bg-[length:200%_100%] animate-[shimmer_1.5s_ease-in-out_infinite]" />
+            <Skeleton className="h-[200px] rounded-[var(--radius-lg)]" />
+            <Skeleton className="h-[160px] rounded-[var(--radius-lg)]" />
           </div>
         </div>
       </div>
@@ -177,15 +181,16 @@ export const DomainDetail = () => {
     : null;
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6 animate-fade-in">
+    <div className="max-w-6xl mx-auto space-y-6">
       {/* ── Page header ── */}
-      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 animate-slide-up">
         <div>
-          <Link to="/domains" className="inline-flex items-center gap-1.5 text-[0.8125rem] text-brand-400 hover:text-brand-300 transition-colors no-underline mb-3">
+          <Link to="/domains" className="hover-arrow inline-flex items-center gap-1.5 text-[0.8125rem] text-brand-400 hover:text-brand-300 transition-colors no-underline mb-3">
             <ChevronLeftIcon />
             Back to Domains
           </Link>
           <div className="flex items-center gap-3 flex-wrap">
+            <StatusDot status={domain.last_status} size="lg" />
             <h1 className="font-display text-2xl font-bold tracking-tight break-all">{domain.url}</h1>
             <Badge variant={domain.is_active ? 'success' : 'neutral'} dot>
               {domain.is_active ? 'Active' : 'Paused'}
@@ -196,7 +201,7 @@ export const DomainDetail = () => {
           )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 animate-slide-up stagger-1">
           <Button variant="primary" size="md" loading={checkLoading} onClick={handleCheck}>
             <RefreshIcon />
             Check Now
@@ -212,7 +217,7 @@ export const DomainDetail = () => {
 
       {/* Check feedback */}
       {checkMessage && (
-        <div className="px-4 py-2.5 rounded-[var(--radius-sm)] bg-brand-500/10 border border-brand-500/20 text-brand-300 text-[0.8125rem]">
+        <div role="alert" className="px-4 py-2.5 rounded-[var(--radius-sm)] bg-brand-500/10 border border-brand-500/20 text-brand-300 text-[0.8125rem] animate-slide-down">
           {checkMessage}
         </div>
       )}
@@ -221,16 +226,16 @@ export const DomainDetail = () => {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Incident Timeline — 2/3 */}
         <div className="lg:col-span-2 space-y-6">
-          <Card>
+          <Card className="animate-slide-up stagger-2">
             <CardHeader>
               <h2 className="font-display text-base font-semibold">Incident History</h2>
             </CardHeader>
             <CardBody>
               {domain.incidents?.length > 0 ? (
-                <div className="relative ml-3 border-l border-border-default">
+                <div className="relative ml-3 border-l border-border-default timeline-line">
                   <div className="space-y-6">
-                    {domain.incidents.map(incident => (
-                      <div key={incident.id} className="relative pl-6">
+                    {domain.incidents.map((incident, i) => (
+                      <div key={incident.id} className="relative pl-6 animate-slide-in-right" style={{ animationDelay: `${300 + i * 80}ms` }}>
                         {/* Timeline dot */}
                         <div className={`absolute -left-[5px] top-1 w-2.5 h-2.5 rounded-full border-2 border-surface-1
                           ${incident.severity === 'critical' || incident.severity === 'high'
@@ -278,7 +283,7 @@ export const DomainDetail = () => {
           </Card>
 
           {/* 30-Day Uptime History */}
-          <Card>
+          <Card className="animate-slide-up stagger-3">
             <CardHeader>
               <div className="flex items-center justify-between w-full">
                 <h2 className="font-display text-base font-semibold">30-Day Uptime History</h2>
@@ -296,14 +301,14 @@ export const DomainDetail = () => {
               {uptimeDays.length > 0 ? (
                 <div>
                   <div className="flex items-end gap-[3px]" style={{ height: '180px' }}>
-                    {uptimeDays.map(({ date, uptime, downtime_minutes }) => {
+                    {uptimeDays.map(({ date, uptime, downtime_minutes }, i) => {
                       const pct = Math.max((uptime / 100) * 100, 4);
                       const isFullUp = uptime >= 100;
                       const isLow = uptime < 99;
                       return (
                         <div key={date} className="flex-1 flex flex-col items-center gap-1 group relative">
                           <div
-                            className="w-full rounded-t-[var(--radius-xs)] min-h-[4px] transition-all duration-[var(--duration-normal)]
+                            className="w-full rounded-t-[var(--radius-xs)] min-h-[4px] bar-animate transition-all duration-[var(--duration-normal)]
                                        group-hover:opacity-100"
                             style={{
                               height: `${pct}%`,
@@ -313,6 +318,7 @@ export const DomainDetail = () => {
                                   ? 'linear-gradient(to top, var(--color-success), #6ee7b7)'
                                   : 'linear-gradient(to top, var(--color-warning), var(--color-success))',
                               opacity: isFullUp ? 0.7 : 0.9,
+                              animationDelay: `${400 + i * 25}ms`,
                             }}
                             title={`${date}: ${uptime}% uptime${downtime_minutes > 0 ? ` (${downtime_minutes}m down)` : ''}`}
                           />
@@ -345,7 +351,7 @@ export const DomainDetail = () => {
         {/* Sidebar — 1/3 */}
         <div className="space-y-6">
           {/* Status Overview */}
-          <Card>
+          <Card className="animate-slide-up stagger-2">
             <CardHeader>
               <div className="flex items-center gap-2">
                 <ShieldIcon />
@@ -356,7 +362,10 @@ export const DomainDetail = () => {
               <div className="space-y-3.5">
                 <div className="flex justify-between text-[0.8125rem]">
                   <span className="text-text-tertiary">Current Status</span>
-                  <span className="font-medium text-text-primary capitalize">{domain.last_status || 'Unknown'}</span>
+                  <div className="flex items-center gap-2">
+                    <StatusDot status={domain.last_status} />
+                    <span className="font-medium text-text-primary capitalize">{domain.last_status || 'Unknown'}</span>
+                  </div>
                 </div>
                 <div className="flex justify-between text-[0.8125rem]">
                   <span className="text-text-tertiary">Check Interval</span>
@@ -379,7 +388,7 @@ export const DomainDetail = () => {
           </Card>
 
           {/* SSL Certificate */}
-          <Card>
+          <Card className="animate-slide-up stagger-3">
             <CardHeader>
               <div className="flex items-center gap-2">
                 <LockIcon />
@@ -409,7 +418,7 @@ export const DomainDetail = () => {
           </Card>
 
           {/* Baseline Management */}
-          <Card>
+          <Card className="animate-slide-up stagger-4">
             <CardHeader>
               <div className="flex items-center gap-2">
                 <CameraIcon />
@@ -428,7 +437,7 @@ export const DomainDetail = () => {
                       className="block rounded-[var(--radius-sm)] overflow-hidden border border-border-default
                                  hover:border-border-hover transition-colors"
                     >
-                      <img src={baseline.screenshot_url} alt="Baseline screenshot" className="w-full h-auto block" />
+                      <img src={baseline.screenshot_url} alt={`Baseline screenshot for ${domain.url}`} className="w-full h-auto block" />
                     </a>
                   )}
 
@@ -461,7 +470,7 @@ export const DomainDetail = () => {
                   )}
 
                   {resetError && (
-                    <p className="text-[0.75rem] text-danger text-center">{resetError}</p>
+                    <p role="alert" className="text-[0.75rem] text-danger text-center">{resetError}</p>
                   )}
                 </div>
               ) : (
@@ -476,7 +485,7 @@ export const DomainDetail = () => {
                     </Button>
                   )}
                   {resetError && (
-                    <p className="text-[0.75rem] text-danger">{resetError}</p>
+                    <p role="alert" className="text-[0.75rem] text-danger">{resetError}</p>
                   )}
                 </div>
               )}

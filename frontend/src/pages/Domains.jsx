@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
-import { Card, CardHeader, CardBody } from '../components/ui/Card';
+import { Card, CardBody } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { Button, IconButton } from '../components/ui/Button';
+import { PageHeader } from '../components/ui/PageHeader';
+import { EmptyState } from '../components/ui/EmptyState';
+import { StatusDot } from '../components/ui/StatusDot';
 
 /* ── Icons ── */
 const PlusIcon = () => (
@@ -13,8 +16,8 @@ const PlusIcon = () => (
 );
 
 const GlobeIcon = () => (
-  <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9" />
+  <svg className="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9" />
   </svg>
 );
 
@@ -40,6 +43,17 @@ function statusBadge(status) {
     pending:     { label: 'Pending',     variant: 'neutral' },
   };
   return map[status] || map.pending;
+}
+
+/* ── Row hover accent color ── */
+function statusAccent(status) {
+  const map = {
+    healthy: 'hover:border-l-success/50',
+    down: 'hover:border-l-danger/50',
+    defaced: 'hover:border-l-danger/50',
+    ssl_warning: 'hover:border-l-warning/50',
+  };
+  return map[status] || '';
 }
 
 export const Domains = () => {
@@ -90,41 +104,45 @@ export const Domains = () => {
     try {
       await api.domains.delete(id);
       setDomains(domains.filter(d => d.id !== id));
-    } catch (err) {
+    } catch {
       alert('Failed to delete domain');
     }
   };
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      {/* ── Page header ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="font-display text-[1.75rem] font-bold tracking-tight">Domains</h1>
-          <p className="text-text-secondary text-sm mt-1">Manage the websites you are monitoring.</p>
+    <div className="space-y-6">
+      <PageHeader
+        title="Domains"
+        subtitle="Manage the websites you are monitoring."
+      >
+        <div className="flex items-center gap-3">
+          {!loading && domains.length > 0 && (
+            <Badge variant="brand">{domains.length} domain{domains.length !== 1 ? 's' : ''}</Badge>
+          )}
+          <Button onClick={() => setIsAddOpen(true)}>
+            <PlusIcon />
+            Add Domain
+          </Button>
         </div>
-        <Button onClick={() => setIsAddOpen(true)}>
-          <PlusIcon />
-          Add Domain
-        </Button>
-      </div>
+      </PageHeader>
 
       {/* ── Domain table ── */}
-      <Card className="overflow-hidden">
+      <Card className="overflow-hidden animate-slide-up stagger-2">
         {loading ? (
           <CardBody className="py-12 text-center">
-            <p className="text-text-secondary">Loading domains...</p>
+            <div className="w-5 h-5 border-2 border-brand-500/30 border-t-brand-500
+                            rounded-full animate-[spin_0.6s_linear_infinite] mx-auto" />
+            <p className="text-text-secondary text-sm mt-3">Loading domains...</p>
           </CardBody>
         ) : domains.length === 0 ? (
-          <CardBody className="py-12 flex flex-col items-center text-center">
-            <div className="w-14 h-14 rounded-[var(--radius-lg)] bg-surface-2 flex items-center justify-center mb-4 text-text-tertiary">
-              <GlobeIcon />
-            </div>
-            <h3 className="font-display text-base font-semibold mb-1">No domains monitored yet</h3>
-            <p className="text-text-tertiary text-[0.8125rem] max-w-xs mb-5">
-              Start monitoring your clients' websites for defacement, downtime, and SSL expiry.
-            </p>
-            <Button onClick={() => setIsAddOpen(true)}>Add your first domain</Button>
+          <CardBody>
+            <EmptyState
+              icon={<GlobeIcon />}
+              title="No domains monitored yet"
+              description="Start monitoring your clients' websites for defacement, downtime, and SSL expiry."
+            >
+              <Button onClick={() => setIsAddOpen(true)}>Add your first domain</Button>
+            </EmptyState>
           </CardBody>
         ) : (
           <div className="overflow-x-auto">
@@ -139,12 +157,15 @@ export const Domains = () => {
                 </tr>
               </thead>
               <tbody>
-                {domains.map(domain => {
+                {domains.map((domain, i) => {
                   const { label, variant } = statusBadge(domain.last_status);
                   return (
-                    <tr key={domain.id} className="transition-colors duration-[var(--duration-fast)] hover:bg-surface-2/50">
+                    <tr key={domain.id}
+                        className={`table-row-enter border-l-2 border-l-transparent transition-all duration-[var(--duration-fast)] hover:bg-surface-2/50 ${statusAccent(domain.last_status)}`}
+                        style={{ animationDelay: `${i * 40}ms` }}>
                       <td className="px-5 py-3.5 border-b border-white/[0.03] text-[0.8125rem]">
-                        <div className="flex items-center gap-2 font-medium text-text-primary">
+                        <div className="flex items-center gap-2.5 font-medium text-text-primary">
+                          <StatusDot status={domain.last_status} />
                           {domain.url}
                           {!domain.is_active && (
                             <Badge variant="neutral">Paused</Badge>
@@ -165,7 +186,7 @@ export const Domains = () => {
                           <Link to={`/domains/${domain.id}`} className="no-underline">
                             <Button variant="secondary" size="sm">View</Button>
                           </Link>
-                          <IconButton variant="ghost" onClick={() => handleDelete(domain.id)} className="hover:!bg-danger-muted hover:!text-danger">
+                          <IconButton variant="ghost" onClick={() => handleDelete(domain.id)} aria-label="Delete domain" className="hover:!bg-danger-muted hover:!text-danger">
                             <TrashIcon />
                           </IconButton>
                         </div>
@@ -184,30 +205,24 @@ export const Domains = () => {
         <div className="fixed inset-0 bg-black/70 backdrop-blur-[8px] flex items-center justify-center z-[100] p-4 animate-fade-in" onClick={() => setIsAddOpen(false)}>
           <div className="bg-surface-0 border border-border-default rounded-[var(--radius-lg)] w-full max-w-[480px] max-h-[90vh] overflow-y-auto shadow-[var(--shadow-elevated),0_0_60px_rgba(0,0,0,0.5)] animate-scale-in" onClick={e => e.stopPropagation()}>
             <div className="px-5 py-4 border-b border-border-default flex justify-between items-center">
-              <h2>Add Domain</h2>
-              <IconButton onClick={() => setIsAddOpen(false)}>
+              <h2 className="font-display text-lg font-semibold">Add Domain</h2>
+              <IconButton onClick={() => setIsAddOpen(false)} aria-label="Close dialog">
                 <CloseIcon />
               </IconButton>
             </div>
             <form onSubmit={handleAddDomain}>
               <div className="px-5 py-4 space-y-4">
                 {addError && (
-                  <div className="px-3.5 py-2.5 rounded-[var(--radius-sm)] bg-danger-muted border border-danger/20 text-danger text-[0.8125rem]">
+                  <div role="alert" className="px-3.5 py-2.5 rounded-[var(--radius-sm)] bg-danger-muted border border-danger/20 text-danger text-[0.8125rem] animate-slide-down">
                     {addError}
                   </div>
                 )}
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[0.8125rem] font-medium text-text-secondary">Client</label>
+                <div className="flex flex-col gap-1.5 animate-slide-up stagger-1">
+                  <label htmlFor="add-domain-client" className="text-[0.8125rem] font-medium text-text-secondary">Client</label>
                   {clients.length > 0 ? (
                     <select
-                      className="bg-surface-0 border border-border-default rounded-[var(--radius-sm)] px-3 py-2 text-sm text-text-primary outline-none transition-all duration-[var(--duration-fast)] focus:border-border-focus focus:bg-surface-1 focus:shadow-[0_0_0_3px_rgba(99,102,241,0.15)] w-full appearance-none"
-                      style={{
-                        backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3E%3Cpath stroke='%2394a3b8' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='m6 8 4 4 4-4'/%3E%3C/svg%3E\")",
-                        backgroundPosition: 'right 0.5rem center',
-                        backgroundRepeat: 'no-repeat',
-                        backgroundSize: '1.25rem',
-                        paddingRight: '2rem',
-                      }}
+                      id="add-domain-client"
+                      className="form-select"
                       value={newClientId}
                       onChange={e => setNewClientId(e.target.value)}
                       required
@@ -220,11 +235,12 @@ export const Domains = () => {
                     </div>
                   )}
                 </div>
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[0.8125rem] font-medium text-text-secondary">Website URL</label>
+                <div className="flex flex-col gap-1.5 animate-slide-up stagger-2">
+                  <label htmlFor="add-domain-url" className="text-[0.8125rem] font-medium text-text-secondary">Website URL</label>
                   <input
                     type="url"
-                    className="bg-surface-0 border border-border-default rounded-[var(--radius-sm)] px-3 py-2 text-sm text-text-primary outline-none transition-all duration-[var(--duration-fast)] focus:border-border-focus focus:bg-surface-1 focus:shadow-[0_0_0_3px_rgba(99,102,241,0.15)] w-full placeholder:text-text-tertiary"
+                    id="add-domain-url"
+                    className="form-input"
                     placeholder="https://example.com"
                     value={newUrl}
                     onChange={e => setNewUrl(e.target.value)}

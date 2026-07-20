@@ -4,6 +4,8 @@ import { api } from '../lib/api';
 import { Card, CardBody } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
+import { PageHeader } from '../components/ui/PageHeader';
+import { EmptyState } from '../components/ui/EmptyState';
 
 /* ── Icons ── */
 const CheckCircleIcon = () => (
@@ -24,17 +26,6 @@ function typeVariant(type) {
   return map[type] || 'neutral';
 }
 
-/* ── Shared input classes ── */
-const selectClass =
-  "bg-surface-0 border border-border-default rounded-[var(--radius-sm)] px-3 py-1.5 text-sm text-text-primary outline-none transition-all duration-[var(--duration-fast)] focus:border-border-focus focus:bg-surface-1 focus:shadow-[0_0_0_3px_rgba(99,102,241,0.15)] appearance-none pr-8";
-
-const selectBg = {
-  backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3E%3Cpath stroke='%2394a3b8' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='m6 8 4 4 4-4'/%3E%3C/svg%3E\")",
-  backgroundPosition: 'right 0.5rem center',
-  backgroundRepeat: 'no-repeat',
-  backgroundSize: '1.25rem',
-};
-
 export const Incidents = () => {
   const [incidents, setIncidents] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -52,8 +43,8 @@ export const Incidents = () => {
       });
       setIncidents(data.incidents || []);
       setPagination(data.pagination);
-    } catch (err) {
-      console.error(err);
+    } catch {
+      console.error('Failed to load incidents');
     } finally {
       setLoading(false);
     }
@@ -62,65 +53,65 @@ export const Incidents = () => {
   useEffect(() => { fetchIncidents(); }, [filters]);
 
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className="space-y-6">
       {/* ── Page header ── */}
-      <div>
-        <h1 className="font-display text-[1.75rem] font-bold tracking-tight">Incident Log</h1>
-        <p className="text-text-secondary text-sm mt-1">Comprehensive history of all automated alerts across monitored domains.</p>
-      </div>
+      <PageHeader
+        title="Incident Log"
+        subtitle="Comprehensive history of all automated alerts across monitored domains."
+      />
 
       {/* ── Filters ── */}
-      <Card>
-        <CardBody className="flex flex-wrap gap-4 items-end">
-          <div className="flex flex-col gap-1.5">
-            <label className="text-[0.8125rem] font-medium text-text-secondary">Type</label>
-            <select
-              className={selectClass}
-              style={selectBg}
-              value={filters.type}
-              onChange={e => setFilters({ ...filters, type: e.target.value, page: 1 })}
-            >
-              <option value="">All Types</option>
-              <option value="defacement">Defacement</option>
-              <option value="downtime">Downtime</option>
-              <option value="ssl_expiry">SSL Expiry</option>
-              <option value="ssl_warning">SSL Warning</option>
-            </select>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label className="text-[0.8125rem] font-medium text-text-secondary">Severity</label>
-            <select
-              className={selectClass}
-              style={selectBg}
-              value={filters.severity}
-              onChange={e => setFilters({ ...filters, severity: e.target.value, page: 1 })}
-            >
-              <option value="">All Severities</option>
-              <option value="critical">Critical</option>
-              <option value="high">High</option>
-              <option value="medium">Medium</option>
-              <option value="low">Low</option>
-            </select>
-          </div>
-          <div className="ml-auto text-[0.8125rem] text-text-secondary">
-            Showing {incidents.length} of {pagination?.total || 0} incidents
-          </div>
-        </CardBody>
-      </Card>
+      <div className="flex flex-wrap gap-4 items-end animate-slide-down">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="filter-type" className="text-[0.8125rem] font-medium text-text-secondary">Type</label>
+          <select
+            id="filter-type"
+            className="form-select"
+            value={filters.type}
+            onChange={e => setFilters({ ...filters, type: e.target.value, page: 1 })}
+          >
+            <option value="">All Types</option>
+            <option value="defacement">Defacement</option>
+            <option value="downtime">Downtime</option>
+            <option value="ssl_expiry">SSL Expiry</option>
+            <option value="ssl_warning">SSL Warning</option>
+          </select>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="filter-severity" className="text-[0.8125rem] font-medium text-text-secondary">Severity</label>
+          <select
+            id="filter-severity"
+            className="form-select"
+            value={filters.severity}
+            onChange={e => setFilters({ ...filters, severity: e.target.value, page: 1 })}
+          >
+            <option value="">All Severities</option>
+            <option value="critical">Critical</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+        </div>
+        <div className="ml-auto text-[0.8125rem] text-text-secondary">
+          Showing {incidents.length} of {pagination?.total || 0} incidents
+        </div>
+      </div>
 
       {/* ── Table ── */}
-      <Card className="overflow-hidden">
+      <Card className="overflow-hidden animate-slide-up stagger-2">
         {loading ? (
           <CardBody className="py-12 text-center">
-            <p className="text-text-secondary">Loading incidents...</p>
+            <div className="w-5 h-5 border-2 border-brand-500/30 border-t-brand-500
+                            rounded-full animate-[spin_0.6s_linear_infinite] mx-auto" />
+            <p className="text-text-secondary text-sm mt-3">Loading incidents...</p>
           </CardBody>
         ) : incidents.length === 0 ? (
-          <CardBody className="py-12 flex flex-col items-center text-center">
-            <div className="w-14 h-14 rounded-[var(--radius-lg)] bg-surface-2 flex items-center justify-center mb-4 text-text-tertiary">
-              <CheckCircleIcon />
-            </div>
-            <h3 className="font-display text-base font-semibold mb-1">No incidents found</h3>
-            <p className="text-text-tertiary text-[0.8125rem] max-w-xs">No incidents match the selected filters.</p>
+          <CardBody>
+            <EmptyState
+              icon={<CheckCircleIcon />}
+              title="No incidents found"
+              description="No incidents match the selected filters."
+            />
           </CardBody>
         ) : (
           <div className="overflow-x-auto">
@@ -135,8 +126,8 @@ export const Incidents = () => {
                 </tr>
               </thead>
               <tbody>
-                {incidents.map(inc => (
-                  <tr key={inc.id} className="transition-colors duration-[var(--duration-fast)] hover:bg-surface-2/50">
+                {incidents.map((inc, i) => (
+                  <tr key={inc.id} className="table-row-enter transition-colors duration-[var(--duration-fast)] hover:bg-surface-2/50" style={{ animationDelay: `${i * 40}ms` }}>
                     <td className="px-5 py-3.5 border-b border-white/[0.03] text-[0.8125rem] text-text-secondary whitespace-nowrap">
                       {new Date(inc.created_at).toLocaleString()}
                     </td>

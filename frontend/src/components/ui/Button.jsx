@@ -1,22 +1,53 @@
 import React from 'react';
 
-const variants = {
-  primary:
-    'bg-gradient-to-br from-brand-500 to-brand-700 text-white shadow-[0_1px_3px_rgba(99,102,241,0.3)] hover:from-brand-400 hover:to-brand-600 hover:shadow-[0_4px_15px_rgba(99,102,241,0.4)] hover:-translate-y-px active:translate-y-0',
-  secondary:
-    'bg-surface-1 text-text-secondary border border-border-default hover:bg-surface-2 hover:border-border-hover hover:text-text-primary',
-  ghost:
-    'bg-transparent text-text-secondary hover:bg-surface-2 hover:text-text-primary',
-  danger:
-    'bg-danger-muted text-danger border border-danger/20 hover:bg-danger/20 hover:border-danger/30',
-  outline:
-    'bg-transparent text-brand-400 border border-brand-500/30 hover:bg-brand-500/10 hover:border-brand-500/50',
+const VARIANTS = {
+  primary: {
+    base: {
+      background: 'var(--color-brand-600)',
+      color: '#fff',
+      border: '1px solid var(--color-brand-700)',
+      boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.08)',
+    },
+    hover: 'var(--color-brand-500)',
+  },
+  secondary: {
+    base: {
+      background: 'var(--color-surface-2)',
+      color: 'var(--color-text-secondary)',
+      border: '1px solid var(--color-border-default)',
+    },
+    hover: 'var(--color-surface-3)',
+  },
+  ghost: {
+    base: {
+      background: 'transparent',
+      color: 'var(--color-text-secondary)',
+      border: '1px solid transparent',
+    },
+    hover: 'var(--color-surface-2)',
+  },
+  danger: {
+    base: {
+      background: 'rgba(240, 92, 92, 0.08)',
+      color: 'var(--color-danger)',
+      border: '1px solid rgba(240, 92, 92, 0.20)',
+    },
+    hover: 'rgba(240, 92, 92, 0.14)',
+  },
+  outline: {
+    base: {
+      background: 'transparent',
+      color: 'var(--color-brand-400)',
+      border: '1px solid rgba(92, 106, 240, 0.35)',
+    },
+    hover: 'rgba(92, 106, 240, 0.08)',
+  },
 };
 
-const sizes = {
-  sm: 'px-2.5 py-1 text-xs gap-1.5 rounded-[var(--radius-xs)]',
-  md: 'px-4 py-2 text-[0.8125rem] gap-2 rounded-[var(--radius-sm)]',
-  lg: 'px-5 py-2.5 text-sm gap-2.5 rounded-[var(--radius-sm)]',
+const SIZES = {
+  sm: { padding: '0.25rem 0.625rem', fontSize: '0.75rem',   borderRadius: 'var(--radius-xs)', gap: '0.375rem' },
+  md: { padding: '0.4375rem 0.875rem', fontSize: '0.8125rem', borderRadius: 'var(--radius-sm)', gap: '0.5rem'  },
+  lg: { padding: '0.5625rem 1.125rem', fontSize: '0.875rem',  borderRadius: 'var(--radius-sm)', gap: '0.5rem'  },
 };
 
 export function Button({
@@ -26,26 +57,51 @@ export function Button({
   loading = false,
   children,
   className = '',
+  style: styleProp = {},
+  onMouseEnter,
+  onMouseLeave,
   ...props
 }) {
+  const [hovered, setHovered] = React.useState(false);
+  const v = VARIANTS[variant] || VARIANTS.primary;
+  const s = SIZES[size] || SIZES.md;
+
+  const baseStyle = {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    fontWeight: 500,
+    whiteSpace: 'nowrap',
+    cursor: disabled || loading ? 'not-allowed' : 'pointer',
+    opacity: disabled || loading ? 0.45 : 1,
+    transition: 'background-color var(--duration-fast) ease, opacity var(--duration-fast) ease, border-color var(--duration-fast) ease',
+    outline: 'none',
+    fontFamily: 'var(--font-body)',
+    letterSpacing: '0.01em',
+    userSelect: 'none',
+    ...v.base,
+    ...s,
+    ...(hovered && !disabled && !loading ? { backgroundColor: v.hover } : {}),
+    ...styleProp,
+  };
+
   return (
     <button
       disabled={disabled || loading}
-      className={`
-        inline-flex items-center justify-center font-medium whitespace-nowrap
-        transition-all duration-[var(--duration-fast)] ease-out
-        cursor-pointer relative overflow-hidden
-        disabled:opacity-50 disabled:cursor-not-allowed disabled:!translate-y-0
-        ${variants[variant] || variants.primary}
-        ${sizes[size] || sizes.md}
-        ${className}
-      `.trim()}
+      style={baseStyle}
+      className={className}
+      onMouseEnter={e => { setHovered(true); onMouseEnter?.(e); }}
+      onMouseLeave={e => { setHovered(false); onMouseLeave?.(e); }}
       {...props}
     >
       {loading && (
-        <svg className="animate-spin h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none">
-          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+        <svg
+          style={{ width: '0.875rem', height: '0.875rem', flexShrink: 0, animation: 'spin 0.6s linear infinite' }}
+          viewBox="0 0 24 24"
+          fill="none"
+        >
+          <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" strokeOpacity="0.25" />
+          <path d="M12 2a10 10 0 0 1 10 10" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
         </svg>
       )}
       {children}
@@ -53,23 +109,36 @@ export function Button({
   );
 }
 
-export function IconButton({ variant = 'ghost', size = 'md', className = '', children, ...props }) {
+export function IconButton({ variant = 'ghost', size = 'md', className = '', children, style: styleProp = {}, onMouseEnter, onMouseLeave, ...props }) {
+  const [hovered, setHovered] = React.useState(false);
+  const v = VARIANTS[variant] || VARIANTS.ghost;
+
   const iconSizes = {
-    sm: 'p-1 rounded-[var(--radius-xs)]',
-    md: 'p-1.5 rounded-[var(--radius-sm)]',
-    lg: 'p-2 rounded-[var(--radius-sm)]',
+    sm: { padding: '0.25rem',   borderRadius: 'var(--radius-xs)' },
+    md: { padding: '0.375rem',  borderRadius: 'var(--radius-sm)' },
+    lg: { padding: '0.5rem',    borderRadius: 'var(--radius-sm)' },
   };
+  const s = iconSizes[size] || iconSizes.md;
 
   return (
     <button
-      className={`
-        inline-flex items-center justify-center
-        transition-all duration-[var(--duration-fast)] ease-out cursor-pointer
-        border-none
-        ${variant === 'ghost' ? 'bg-transparent text-text-tertiary hover:bg-surface-2 hover:text-text-primary' : variants[variant]}
-        ${iconSizes[size] || iconSizes.md}
-        ${className}
-      `.trim()}
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        cursor: 'pointer',
+        transition: 'background-color var(--duration-fast) ease, color var(--duration-fast) ease',
+        outline: 'none',
+        border: 'none',
+        fontFamily: 'var(--font-body)',
+        ...v.base,
+        ...s,
+        ...(hovered ? { backgroundColor: v.hover } : {}),
+        ...styleProp,
+      }}
+      className={className}
+      onMouseEnter={e => { setHovered(true); onMouseEnter?.(e); }}
+      onMouseLeave={e => { setHovered(false); onMouseLeave?.(e); }}
       {...props}
     >
       {children}

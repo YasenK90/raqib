@@ -3,10 +3,6 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { Button } from '../components/ui/Button';
 
-/* ── Shared input class ── */
-const inputClass =
-  "bg-surface-0 border border-border-default rounded-[var(--radius-sm)] px-3 py-2.5 text-sm text-text-primary outline-none transition-all duration-[var(--duration-fast)] focus:border-border-focus focus:bg-surface-1 focus:shadow-[0_0_0_3px_rgba(99,102,241,0.15)] w-full placeholder:text-text-tertiary";
-
 /* ── Shield icon ── */
 const ShieldIcon = ({ size = 20 }) => (
   <svg style={{ width: size, height: size }} fill="none" viewBox="0 0 24 24" stroke="white">
@@ -73,19 +69,25 @@ export const Login = () => {
     <div className="flex min-h-screen">
       {/* ── Hero Panel ── */}
       <div className="hidden lg:flex flex-1 bg-[linear-gradient(135deg,#080a18_0%,#0f1029_50%,#0a0c1a_100%)] relative overflow-hidden p-12 flex-col justify-center">
+        {/* Animated grid background */}
+        <div className="absolute inset-0 opacity-[0.04]"
+             style={{
+               backgroundImage: 'linear-gradient(rgba(99,102,241,0.3) 1px, transparent 1px), linear-gradient(90deg, rgba(99,102,241,0.3) 1px, transparent 1px)',
+               backgroundSize: '60px 60px',
+             }} />
         {/* Glow orbs */}
-        <div className="absolute -top-[20%] -right-[30%] w-[600px] h-[600px] rounded-full bg-[radial-gradient(circle,rgba(99,102,241,0.15),transparent_70%)] animate-pulse" />
-        <div className="absolute -bottom-[10%] -left-[20%] w-[400px] h-[400px] rounded-full bg-[radial-gradient(circle,rgba(56,189,248,0.08),transparent_70%)]" />
+        <div className="absolute -top-[20%] -right-[30%] w-[600px] h-[600px] rounded-full bg-[radial-gradient(circle,rgba(99,102,241,0.08),transparent_70%)]" />
+        <div className="absolute -bottom-[10%] -left-[20%] w-[400px] h-[400px] rounded-full bg-[radial-gradient(circle,rgba(56,189,248,0.05),transparent_70%)]" />
 
         <div className="relative z-10 max-w-[460px]">
-          <div className="w-11 h-11 rounded-[var(--radius-md)] bg-gradient-to-br from-brand-500 to-brand-700 flex items-center justify-center mb-8 shadow-glow">
+          <div className="w-11 h-11 rounded-[var(--radius-md)] bg-brand-600 flex items-center justify-center mb-8">
             <ShieldIcon size={22} />
           </div>
-          <h1 className="font-display text-4xl font-extrabold tracking-tight leading-[1.15] mb-4">
+          <h1 className="font-display text-4xl font-extrabold tracking-tight leading-[1.15] mb-4 animate-slide-up">
             Protect your clients'<br />
             <span className="bg-gradient-to-r from-brand-300 to-info bg-clip-text text-transparent">digital presence</span>
           </h1>
-          <p className="text-text-secondary text-base leading-relaxed mb-10">
+          <p className="text-text-secondary text-base leading-relaxed mb-10 animate-slide-up stagger-1">
             Real-time defacement detection, uptime monitoring, and SSL tracking — built for agencies managing dozens of client websites.
           </p>
           <ul className="flex flex-col gap-4">
@@ -93,8 +95,8 @@ export const Login = () => {
               { icon: 'M13 10V3L4 14h7v7l9-11h-7z', text: 'Sub-minute anomaly detection with visual hashing' },
               { icon: 'M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z', text: 'Instant WhatsApp & email incident alerts' },
               { icon: 'M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z', text: 'White-labeled PDF reports for your clients' },
-            ].map(({ icon, text }) => (
-              <li key={text} className="flex items-center gap-3 text-text-secondary text-[0.9rem]">
+            ].map(({ icon, text }, i) => (
+              <li key={text} className={`flex items-center gap-3 text-text-secondary text-[0.9rem] animate-slide-in-left stagger-${i + 3}`}>
                 <div className="w-8 h-8 rounded-[var(--radius-sm)] bg-brand-500/15 flex items-center justify-center text-brand-400 shrink-0">
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={icon} />
@@ -111,7 +113,7 @@ export const Login = () => {
       <div className="flex-1 flex items-center justify-center p-6 min-h-screen">
         <div className="w-full max-w-[400px] animate-slide-up">
           {/* Logo mark */}
-          <div className="w-10 h-10 rounded-[var(--radius-md)] bg-gradient-to-br from-brand-500 to-brand-700 flex items-center justify-center mx-auto mb-6 shadow-glow">
+          <div className="w-10 h-10 rounded-[var(--radius-md)] bg-brand-600 flex items-center justify-center mx-auto mb-6">
             <ShieldIcon />
           </div>
 
@@ -120,7 +122,7 @@ export const Login = () => {
 
           {/* Alerts */}
           {success && (
-            <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-[var(--radius-sm)] bg-success-muted border border-success/20 text-success text-[0.8125rem] mb-4">
+            <div role="alert" className="flex items-center gap-2 px-3.5 py-2.5 rounded-[var(--radius-sm)] bg-success-muted border border-success/20 text-success text-[0.8125rem] mb-4 animate-slide-down">
               <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
@@ -128,7 +130,7 @@ export const Login = () => {
             </div>
           )}
           {error && (
-            <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-[var(--radius-sm)] bg-danger-muted border border-danger/20 text-danger text-[0.8125rem] mb-4">
+            <div role="alert" className="flex items-center gap-2 px-3.5 py-2.5 rounded-[var(--radius-sm)] bg-danger-muted border border-danger/20 text-danger text-[0.8125rem] mb-4 animate-slide-down">
               <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
@@ -138,12 +140,12 @@ export const Login = () => {
 
           {/* Form */}
           <form onSubmit={handleSubmit}>
-            <div className="flex flex-col gap-1.5 mb-4">
-              <label className="text-[0.8125rem] font-medium text-text-secondary">Email address</label>
+            <div className="flex flex-col gap-1.5 mb-4 animate-slide-up stagger-1">
+              <label htmlFor="login-email" className="text-[0.8125rem] font-medium text-text-secondary">Email address</label>
               <input
                 id="login-email"
                 type="email"
-                className={inputClass}
+                className="form-input"
                 placeholder="you@agency.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -152,15 +154,15 @@ export const Login = () => {
               />
             </div>
 
-            <div className="flex flex-col gap-1.5 mb-6">
+            <div className="flex flex-col gap-1.5 mb-6 animate-slide-up stagger-2">
               <div className="flex justify-between items-center">
-                <label className="text-[0.8125rem] font-medium text-text-secondary">Password</label>
+                <label htmlFor="login-password" className="text-[0.8125rem] font-medium text-text-secondary">Password</label>
                 <Link to="/forgot-password" className="text-xs text-brand-400 hover:text-brand-300 no-underline transition-colors">Forgot password?</Link>
               </div>
               <input
                 id="login-password"
                 type="password"
-                className={inputClass}
+                className="form-input"
                 placeholder="••••••••"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -169,9 +171,11 @@ export const Login = () => {
               />
             </div>
 
-            <Button id="login-submit" type="submit" size="lg" className="w-full" loading={isLoading}>
-              {isLoading ? 'Signing in...' : 'Sign In'}
-            </Button>
+            <div className="animate-slide-up stagger-3">
+              <Button id="login-submit" type="submit" size="lg" className="w-full" loading={isLoading}>
+                {isLoading ? 'Signing in...' : 'Sign In'}
+              </Button>
+            </div>
           </form>
 
           {/* Divider */}

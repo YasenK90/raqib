@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams, Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../lib/api';
@@ -38,30 +38,29 @@ export function AcceptInvite() {
 
   const [status, setStatus] = useState('idle'); // idle | accepting | success | error
   const [message, setMessage] = useState('');
-  const [workspaceId, setWorkspaceId] = useState(null);
 
-  // If user is logged in and we have a token, accept automatically
-  useEffect(() => {
-    if (user && token && status === 'idle') {
-      acceptInvite();
-    }
-  }, [user, token]);
-
-  const acceptInvite = async () => {
+  const acceptInvite = useCallback(async () => {
     setStatus('accepting');
     setMessage('');
     try {
       const res = await api.invites.accept(token);
       setStatus('success');
       setMessage(res.message || 'You have joined the workspace.');
-      setWorkspaceId(res.workspace_id);
       // Refresh profile to pick up new membership
       await refreshProfile();
     } catch (err) {
       setStatus('error');
       setMessage(err.message || 'Failed to accept invitation.');
     }
-  };
+  }, [token, refreshProfile]);
+
+  // If user is logged in and we have a token, accept automatically
+  useEffect(() => {
+    if (user && token && status === 'idle') {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- auto-accepting an invite on mount is the intended UX
+      acceptInvite();
+    }
+  }, [user, token, status, acceptInvite]);
 
   // No token provided
   if (!token) {
@@ -72,7 +71,7 @@ export function AcceptInvite() {
             <div className="text-center py-6 space-y-4">
               <XCircleIcon />
               <h1 className="font-display text-xl font-bold text-text-primary">Invalid Invite Link</h1>
-              <p className="text-[0.8125rem] text-text-secondary">
+              <p role="alert" className="text-[0.8125rem] text-text-secondary">
                 This invitation link is missing a token. Please ask the workspace owner for a new link.
               </p>
               <Link to="/login">
@@ -92,8 +91,8 @@ export function AcceptInvite() {
         <div className="w-full max-w-md space-y-6 animate-fade-in">
           {/* Brand */}
           <div className="flex justify-center">
-            <div className="w-14 h-14 rounded-[var(--radius-md)] bg-gradient-to-br from-brand-500 to-brand-700
-                            flex items-center justify-center shadow-glow">
+            <div className="w-14 h-14 rounded-[var(--radius-md)] bg-brand-600
+                            flex items-center justify-center">
               <ShieldIcon />
             </div>
           </div>
@@ -159,14 +158,16 @@ export function AcceptInvite() {
         <Card className="w-full max-w-md animate-scale-in">
           <CardBody>
             <div className="text-center py-6 space-y-4">
-              <div className="flex justify-center">
+              <div className="flex justify-center animate-slide-up">
                 <CheckCircleIcon />
               </div>
-              <h1 className="font-display text-xl font-bold text-text-primary">Welcome to the team!</h1>
-              <p className="text-[0.8125rem] text-text-secondary">{message}</p>
-              <Button variant="primary" size="lg" onClick={() => navigate('/dashboard')}>
-                Go to Dashboard
-              </Button>
+              <h1 className="font-display text-xl font-bold text-text-primary animate-slide-up stagger-1">Welcome to the team!</h1>
+              <p className="text-[0.8125rem] text-text-secondary animate-slide-up stagger-2">{message}</p>
+              <div className="animate-slide-up stagger-3">
+                <Button variant="primary" size="lg" onClick={() => navigate('/dashboard')}>
+                  Go to Dashboard
+                </Button>
+              </div>
             </div>
           </CardBody>
         </Card>
@@ -184,7 +185,7 @@ export function AcceptInvite() {
               <XCircleIcon />
             </div>
             <h1 className="font-display text-xl font-bold text-text-primary">Invitation Failed</h1>
-            <p className="text-[0.8125rem] text-text-secondary">{message}</p>
+            <p role="alert" className="text-[0.8125rem] text-text-secondary">{message}</p>
             <div className="flex justify-center gap-3 pt-2">
               <Button variant="secondary" size="md" onClick={() => { setStatus('idle'); }}>
                 Try Again

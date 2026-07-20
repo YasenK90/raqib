@@ -4,6 +4,8 @@ import { api } from '../lib/api';
 import { Card, CardHeader, CardBody } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
+import { PageHeader } from '../components/ui/PageHeader';
+import { Skeleton } from '../components/ui/SkeletonLoader';
 
 /* ── Icons ── */
 const ReceiptIcon = () => (
@@ -101,24 +103,21 @@ export function Invoices() {
     return (
       <div className="max-w-5xl mx-auto space-y-6 animate-fade-in">
         <div>
-          <div className="h-6 w-48 rounded-[var(--radius-sm)] bg-gradient-to-r from-surface-1 via-surface-2 to-surface-1 bg-[length:200%_100%] animate-[shimmer_1.5s_ease-in-out_infinite]" />
-          <div className="h-3.5 w-72 mt-2 rounded-[var(--radius-sm)] bg-gradient-to-r from-surface-1 via-surface-2 to-surface-1 bg-[length:200%_100%] animate-[shimmer_1.5s_ease-in-out_infinite]" />
+          <Skeleton className="h-6 w-48" />
+          <Skeleton className="h-3.5 w-72 mt-2" />
         </div>
-        <div className="rounded-[var(--radius-lg)] h-[400px] bg-gradient-to-r from-surface-1 via-surface-2 to-surface-1 bg-[length:200%_100%] animate-[shimmer_1.5s_ease-in-out_infinite]" />
+        <Skeleton className="h-[400px] rounded-[var(--radius-lg)]" />
       </div>
     );
   }
 
   return (
-    <div className="max-w-5xl mx-auto space-y-6 animate-fade-in">
+    <div className="max-w-5xl mx-auto space-y-6">
       {/* Page header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl font-bold tracking-tight">Invoice History</h1>
-          <p className="text-text-secondary text-sm mt-1">
-            View and download your past invoices.
-          </p>
-        </div>
+      <PageHeader
+        title="Invoice History"
+        subtitle="View and download your past invoices."
+      >
         <Link to="/billing">
           <Button variant="secondary" size="sm">
             <span className="flex items-center gap-1.5">
@@ -127,12 +126,12 @@ export function Invoices() {
             </span>
           </Button>
         </Link>
-      </div>
+      </PageHeader>
 
-      {error && <div className="px-4 py-3 rounded-[var(--radius-sm)] text-[0.8125rem] bg-danger-muted border border-danger/20 text-danger animate-slide-down">{error}</div>}
+      {error && <div role="alert" className="px-4 py-3 rounded-[var(--radius-sm)] text-[0.8125rem] bg-danger-muted border border-danger/20 text-danger animate-slide-down">{error}</div>}
 
       {/* Invoice table */}
-      <Card>
+      <Card className="animate-slide-up stagger-2">
         <CardHeader>
           <div className="flex items-center gap-2">
             <ReceiptIcon />
@@ -179,8 +178,8 @@ export function Invoices() {
                   </tr>
                 </thead>
                 <tbody>
-                  {invoices.map(inv => (
-                    <tr key={inv.id} className="border-b border-white/[0.03] hover:bg-surface-1 transition-colors">
+                  {invoices.map((inv, i) => (
+                    <tr key={inv.id} className="table-row-enter border-b border-white/[0.03] hover:bg-surface-1 transition-colors" style={{ animationDelay: `${i * 40}ms` }}>
                       <td className="px-5 py-3.5 text-[0.8125rem] text-text-secondary whitespace-nowrap">
                         {new Date(inv.paid_at || inv.created_at).toLocaleDateString('en-US', {
                           month: 'short', day: 'numeric', year: 'numeric',

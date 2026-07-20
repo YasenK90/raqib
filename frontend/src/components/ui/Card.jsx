@@ -3,11 +3,13 @@ import React from 'react';
 export function Card({ children, className = '', hover = false, ...props }) {
   return (
     <div
-      className={`
-        bg-surface-1 border border-border-default rounded-[var(--radius-lg)]
-        ${hover ? 'transition-all duration-[var(--duration-normal)] ease-[var(--ease-out)] hover:bg-surface-2 hover:border-border-hover hover:-translate-y-0.5 hover:shadow-card' : ''}
-        ${className}
-      `.trim()}
+      style={{
+        backgroundColor: 'var(--color-surface-1)',
+        border: '1px solid var(--color-border-default)',
+        borderRadius: 'var(--radius-md)',
+        ...(hover ? { transition: 'border-color var(--duration-normal) ease, background-color var(--duration-normal) ease' } : {}),
+      }}
+      className={`${hover ? 'hover:cursor-pointer' : ''} ${className}`.trim()}
       {...props}
     >
       {children}
@@ -18,7 +20,15 @@ export function Card({ children, className = '', hover = false, ...props }) {
 export function CardHeader({ children, className = '', ...props }) {
   return (
     <div
-      className={`px-5 py-4 border-b border-border-default flex items-center justify-between ${className}`.trim()}
+      style={{
+        padding: '0.875rem 1.25rem',
+        borderBottom: '1px solid var(--color-border-default)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '0.75rem',
+      }}
+      className={className}
       {...props}
     >
       {children}
@@ -28,7 +38,11 @@ export function CardHeader({ children, className = '', ...props }) {
 
 export function CardBody({ children, className = '', ...props }) {
   return (
-    <div className={`px-5 py-4 ${className}`.trim()} {...props}>
+    <div
+      style={{ padding: '1.25rem' }}
+      className={className}
+      {...props}
+    >
       {children}
     </div>
   );
@@ -37,7 +51,15 @@ export function CardBody({ children, className = '', ...props }) {
 export function CardFooter({ children, className = '', ...props }) {
   return (
     <div
-      className={`px-5 py-3 border-t border-border-default flex items-center justify-end gap-3 ${className}`.trim()}
+      style={{
+        padding: '0.75rem 1.25rem',
+        borderTop: '1px solid var(--color-border-default)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'flex-end',
+        gap: '0.75rem',
+      }}
+      className={className}
       {...props}
     >
       {children}

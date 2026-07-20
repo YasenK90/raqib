@@ -4,6 +4,8 @@ import { api } from '../lib/api';
 import { Card, CardBody } from '../components/ui/Card';
 import { Badge } from '../components/ui/Badge';
 import { Button, IconButton } from '../components/ui/Button';
+import { PageHeader } from '../components/ui/PageHeader';
+import { EmptyState } from '../components/ui/EmptyState';
 
 /* ── Icons ── */
 const PlusIcon = () => (
@@ -41,10 +43,6 @@ const CloseIcon = () => (
     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
   </svg>
 );
-
-/* ── Shared input class ── */
-const inputClass =
-  "bg-surface-0 border border-border-default rounded-[var(--radius-sm)] px-3 py-2 text-sm text-text-primary outline-none transition-all duration-[var(--duration-fast)] focus:border-border-focus focus:bg-surface-1 focus:shadow-[0_0_0_3px_rgba(99,102,241,0.15)] w-full placeholder:text-text-tertiary";
 
 export const Clients = () => {
   const [clients, setClients] = useState([]);
@@ -85,41 +83,43 @@ export const Clients = () => {
     try {
       await api.clients.delete(id);
       setClients(clients.filter(c => c.id !== id));
-    } catch (err) {
+    } catch {
       alert('Failed to delete client');
     }
   };
 
   return (
-    <div className="space-y-6 animate-fade-in">
+    <div className="space-y-6">
       {/* ── Page header ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="font-display text-[1.75rem] font-bold tracking-tight">Clients</h1>
-          <p className="text-text-secondary text-sm mt-1">Manage your clients and their contact information.</p>
-        </div>
+      <PageHeader
+        title="Clients"
+        subtitle="Manage your clients and their contact information."
+      >
         <Button onClick={() => setIsAddOpen(true)}>
           <PlusIcon />
           Add Client
         </Button>
-      </div>
+      </PageHeader>
 
       {/* ── Client grid ── */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {loading ? (
-          <div className="col-span-full py-12 text-center text-text-secondary">Loading clients...</div>
+          <div className="col-span-full py-12 text-center">
+            <div className="w-5 h-5 border-2 border-brand-500/30 border-t-brand-500
+                            rounded-full animate-[spin_0.6s_linear_infinite] mx-auto" />
+            <p className="text-text-secondary text-sm mt-3">Loading clients...</p>
+          </div>
         ) : clients.length === 0 ? (
           <div className="col-span-full">
             <Card>
-              <CardBody className="py-12 flex flex-col items-center text-center">
-                <div className="w-14 h-14 rounded-[var(--radius-lg)] bg-surface-2 flex items-center justify-center mb-4 text-text-tertiary">
-                  <UsersIcon />
-                </div>
-                <h3 className="font-display text-base font-semibold mb-1">No clients added</h3>
-                <p className="text-text-tertiary text-[0.8125rem] max-w-xs mb-5">
-                  Add your first client to start assigning domains and generating reports.
-                </p>
-                <Button onClick={() => setIsAddOpen(true)}>Add Client</Button>
+              <CardBody>
+                <EmptyState
+                  icon={<UsersIcon />}
+                  title="No clients added"
+                  description="Add your first client to start assigning domains and generating reports."
+                >
+                  <Button onClick={() => setIsAddOpen(true)}>Add Client</Button>
+                </EmptyState>
               </CardBody>
             </Card>
           </div>
@@ -135,6 +135,7 @@ export const Clients = () => {
                 <IconButton
                   variant="ghost"
                   onClick={() => handleDelete(client.id)}
+                  aria-label="Delete client"
                   className="absolute top-3 right-3 opacity-0 group-hover:opacity-100 transition-opacity hover:!bg-danger-muted hover:!text-danger"
                 >
                   <TrashIcon />
@@ -176,34 +177,34 @@ export const Clients = () => {
           <div className="bg-surface-0 border border-border-default rounded-[var(--radius-lg)] w-full max-w-[480px] max-h-[90vh] overflow-y-auto shadow-[var(--shadow-elevated),0_0_60px_rgba(0,0,0,0.5)] animate-scale-in" onClick={e => e.stopPropagation()}>
             <div className="px-5 py-4 border-b border-border-default flex justify-between items-center">
               <h2>Add Client</h2>
-              <IconButton onClick={() => setIsAddOpen(false)}>
+              <IconButton onClick={() => setIsAddOpen(false)} aria-label="Close dialog">
                 <CloseIcon />
               </IconButton>
             </div>
             <form onSubmit={handleSubmit}>
               <div className="px-5 py-4 space-y-4">
                 {error && (
-                  <div className="px-3.5 py-2.5 rounded-[var(--radius-sm)] bg-danger-muted border border-danger/20 text-danger text-[0.8125rem]">
+                  <div role="alert" className="px-3.5 py-2.5 rounded-[var(--radius-sm)] bg-danger-muted border border-danger/20 text-danger text-[0.8125rem] animate-slide-down">
                     {error}
                   </div>
                 )}
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-[0.8125rem] font-medium text-text-secondary">Client / Company Name</label>
-                  <input type="text" className={inputClass} value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} required />
+                <div className="flex flex-col gap-1.5 animate-slide-up stagger-1">
+                  <label htmlFor="client-name" className="text-[0.8125rem] font-medium text-text-secondary">Client / Company Name</label>
+                  <input type="text" id="client-name" className="form-input" value={formData.name} onChange={e => setFormData({ ...formData, name: e.target.value })} required />
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-[0.8125rem] font-medium text-text-secondary">Contact Email</label>
-                    <input type="email" className={inputClass} placeholder="Optional" value={formData.contact_email} onChange={e => setFormData({ ...formData, contact_email: e.target.value })} />
+                    <label htmlFor="client-email" className="text-[0.8125rem] font-medium text-text-secondary">Contact Email</label>
+                    <input type="email" id="client-email" className="form-input" placeholder="Optional" value={formData.contact_email} onChange={e => setFormData({ ...formData, contact_email: e.target.value })} />
                   </div>
                   <div className="flex flex-col gap-1.5">
-                    <label className="text-[0.8125rem] font-medium text-text-secondary">Phone</label>
-                    <input type="text" className={inputClass} placeholder="Optional" value={formData.contact_phone} onChange={e => setFormData({ ...formData, contact_phone: e.target.value })} />
+                    <label htmlFor="client-phone" className="text-[0.8125rem] font-medium text-text-secondary">Phone</label>
+                    <input type="text" id="client-phone" className="form-input" placeholder="Optional" value={formData.contact_phone} onChange={e => setFormData({ ...formData, contact_phone: e.target.value })} />
                   </div>
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-[0.8125rem] font-medium text-text-secondary">Notes</label>
-                  <textarea className={`${inputClass} resize-y min-h-[80px]`} value={formData.notes} onChange={e => setFormData({ ...formData, notes: e.target.value })} placeholder="Internal notes about this client..." />
+                  <label htmlFor="client-notes" className="text-[0.8125rem] font-medium text-text-secondary">Notes</label>
+                  <textarea id="client-notes" className="form-textarea" value={formData.notes} onChange={e => setFormData({ ...formData, notes: e.target.value })} placeholder="Internal notes about this client..." />
                 </div>
               </div>
               <div className="px-5 py-4 border-t border-border-default flex justify-end gap-3">
