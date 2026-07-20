@@ -1,0 +1,30 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="irisMono" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ECB365"/>
+      <stop offset="100%" stop-color="#064663"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1024" height="1024" rx="228" fill="#041C32"/>
+
+  <!-- eye outline: pure geometric, no fill -->
+  <path d="M144 512 C 268 320 756 320 880 512 C 756 704 268 704 144 512 Z"
+        fill="none" stroke="#ECB365" stroke-width="26"/>
+
+  <!-- iris -->
+  <circle cx="512" cy="512" r="172" fill="url(#irisMono)"/>
+
+  <!-- tick marks -->
+  <g stroke="#041C32" stroke-width="18" stroke-linecap="round">
+    <line x1="512" y1="368" x2="512" y2="416"/>
+    <line x1="512" y1="608" x2="512" y2="656"/>
+    <line x1="368" y1="512" x2="416" y2="512"/>
+    <line x1="608" y1="512" x2="656" y2="512"/>
+  </g>
+
+  <!-- pupil -->
+  <circle cx="512" cy="512" r="60" fill="#041C32"/>
+  <path d="M512 480 L524 512 L512 544 L500 512 Z" fill="#041C32" fill-opacity="0"/>
+  <circle cx="512" cy="512" r="20" fill="#ECB365"/>
+</svg>

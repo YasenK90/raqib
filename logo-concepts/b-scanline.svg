@@ -1,0 +1,40 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="scanSweep" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#064663"/>
+      <stop offset="100%" stop-color="#04293A"/>
+    </linearGradient>
+    <radialGradient id="irisPulse" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ECB365"/>
+      <stop offset="60%" stop-color="#064663"/>
+      <stop offset="100%" stop-color="#04293A"/>
+    </radialGradient>
+    <clipPath id="irisClip">
+      <circle cx="512" cy="512" r="184"/>
+    </clipPath>
+  </defs>
+
+  <rect width="1024" height="1024" rx="228" fill="#041C32"/>
+
+  <!-- scan lines -->
+  <g stroke="#064663" stroke-width="6" opacity="0.5">
+    <line x1="144" y1="360" x2="880" y2="360"/>
+    <line x1="144" y1="664" x2="880" y2="664"/>
+  </g>
+
+  <!-- eye outline -->
+  <path d="M144 512 C 268 320 756 320 880 512 C 756 704 268 704 144 512 Z"
+        fill="url(#scanSweep)" stroke="#ECB365" stroke-width="24"/>
+
+  <!-- iris -->
+  <circle cx="512" cy="512" r="184" fill="url(#irisPulse)"/>
+
+  <!-- radar sweep wedge, clipped to iris -->
+  <g clip-path="url(#irisClip)">
+    <path d="M512 512 L512 336 A176 176 0 0 1 664 424 L 512 512 Z" fill="#ECB365" opacity="0.85"/>
+  </g>
+
+  <!-- pupil -->
+  <circle cx="512" cy="512" r="68" fill="#041C32"/>
+  <circle cx="512" cy="512" r="26" fill="#ECB365"/>
+</svg>

@@ -1,0 +1,31 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="irisHot" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFC55A"/>
+      <stop offset="45%" stop-color="#FC4100"/>
+      <stop offset="100%" stop-color="#00215E"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1024" height="1024" rx="228" fill="#041C32"/>
+
+  <!-- eye outline -->
+  <path d="M144 512 C 268 320 756 320 880 512 C 756 704 268 704 144 512 Z"
+        fill="#04293A" stroke="#2C4E80" stroke-width="28"/>
+
+  <!-- iris -->
+  <circle cx="512" cy="512" r="192" fill="url(#irisHot)"/>
+
+  <!-- tick marks (monitoring dial, from the inspo eye) -->
+  <g stroke="#041C32" stroke-width="20" stroke-linecap="round">
+    <line x1="512" y1="352" x2="512" y2="404"/>
+    <line x1="512" y1="620" x2="512" y2="672"/>
+    <line x1="352" y1="512" x2="404" y2="512"/>
+    <line x1="620" y1="512" x2="672" y2="512"/>
+  </g>
+
+  <!-- pupil with alert spark -->
+  <circle cx="512" cy="512" r="76" fill="#041C32"/>
+  <path d="M512 472 L528 512 L512 552 L496 512 Z" fill="#FFC55A"/>
+  <circle cx="512" cy="512" r="14" fill="#FFC55A"/>
+</svg>

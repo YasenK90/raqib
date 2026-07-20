@@ -1,0 +1,32 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="irisMix" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#2C4E80"/>
+      <stop offset="100%" stop-color="#00215E"/>
+    </linearGradient>
+    <clipPath id="irisClipC">
+      <circle cx="512" cy="512" r="188"/>
+    </clipPath>
+  </defs>
+
+  <rect width="1024" height="1024" rx="228" fill="#041C32"/>
+
+  <!-- eye outline -->
+  <path d="M144 512 C 268 320 756 320 880 512 C 756 704 268 704 144 512 Z"
+        fill="#04293A" stroke="#064663" stroke-width="28"/>
+
+  <!-- iris: cold watch ring -->
+  <circle cx="512" cy="512" r="188" fill="url(#irisMix)"/>
+
+  <!-- alert wedge: defacement alarm cutting through the iris, clipped -->
+  <g clip-path="url(#irisClipC)">
+    <path d="M512 512 L700 380 A 220 220 0 0 1 700 644 Z" fill="#FC4100"/>
+  </g>
+  <circle cx="512" cy="512" r="188" fill="none" stroke="#ECB365" stroke-width="10" opacity="0.6"/>
+
+  <!-- pupil -->
+  <circle cx="512" cy="512" r="72" fill="#041C32"/>
+  <!-- heartbeat flatline pulse inside pupil: uptime signal -->
+  <path d="M452 512 L492 512 L506 478 L524 546 L538 512 L572 512"
+        stroke="#FFC55A" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>
