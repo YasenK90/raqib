@@ -5,7 +5,7 @@
 # Caddy automatically provisions and renews Let's Encrypt TLS certificates.
 # ══════════════════════════════════════════════════════════════════════════════
 
-YOUR_DOMAIN_HERE {
+:80 {
 	# ── API routes → Express backend ──
 	handle /api/* {
 		reverse_proxy api:3000

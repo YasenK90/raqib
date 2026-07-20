@@ -42,3 +42,13 @@ coverage/
 
 # Supabase local
 .supabase/
+.omx/
+
+# Local LLM proxy config (contains api_key)
+litellm.yaml
+
+# Agent/harness local state
+.agent/
+.memory/
+.omc/
+.mcp.json

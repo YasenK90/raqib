@@ -70,12 +70,21 @@ services:
         condition: service_healthy
       api:
         condition: service_healthy
+    # Worker is a BullMQ consumer, not an HTTP server — override Dockerfile healthcheck
+    healthcheck:
+      test: ["CMD", "pgrep", "-f", "processor.js"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
   # ── Vite Frontend (Nginx SPA) ──
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        VITE_SUPABASE_URL: ${SUPABASE_URL}
+        VITE_SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY}
     container_name: sentinel-frontend
     restart: unless-stopped
     expose:
@@ -86,7 +95,7 @@ services:
       api:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:80/"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:80/"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -98,8 +107,6 @@ services:
     restart: unless-stopped
     ports:
       - "80:80"
-      - "443:443"
-      - "443:443/udp"   # HTTP/3 (QUIC)
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
