@@ -1,1 +1,362 @@
-export const Dashboard = () => null;
+import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { api } from '../lib/api';
+import { PageHeader } from '@/components/ui/page-header';
+import { SectionHeading } from '@/components/ui/section-heading';
+import { DossierGrid, DossierCell } from '@/components/ui/dossier-grid';
+import { StatCard } from '@/components/ui/stat-card';
+import { StatusDot } from '@/components/ui/status-dot';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { ScrollArea } from '@/components/ui/scroll-area';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Reveal } from '@/components/ui/reveal';
+
+// DOSSIER DASHBOARD (CLAUDE.md v2.2 Phase 4 — BT6 register).
+// Logic preserved verbatim from Dashboard.jsx.legacy (useEffect + Promise.all).
+// Chart renders activityByDay incident counts — titled "Incident activity",
+// never "Uptime" (no aggregate uptime-series endpoint exists; see plan ADR).
+
+function incidentSeverity(type, status) {
+  if (status === 'resolved') return 'healthy';
+  const map = {
+    downtime: 'down',
+    defacement: 'down',
+    ssl_expiry: 'warning',
+    ssl_warning: 'warning',
+  };
+  return map[type] || 'info';
+}
+
+function incidentBadgeVariant(type) {
+  const map = {
+    downtime: 'down',
+    defacement: 'down',
+    ssl_expiry: 'warning',
+    ssl_warning: 'warning',
+  };
+  return map[type] || 'info';
+}
+
+function relativeTime(iso) {
+  const diff = Date.now() - new Date(iso).getTime();
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  return `${days}d ago`;
+}
+
+/* Dossier tooltip — portal-less div, Tailwind classes apply */
+function ActivityTooltip({ active, payload, label }) {
+  if (!active || !payload?.length) return null;
+  return (
+    <div className="border border-border bg-popover px-3 py-2">
+      <p className="font-mono text-[0.6875rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+        {label}
+      </p>
+      <p className="font-mono text-sm text-foreground">
+        {payload[0].value} incident{payload[0].value === 1 ? '' : 's'}
+      </p>
+    </div>
+  );
+}
+
+export const Dashboard = () => {
+  const [stats, setStats] = useState(null);
+  const [recentIncidents, setRecentIncidents] = useState([]);
+  const [domains, setDomains] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [period, setPeriod] = useState('7d');
+
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        const [statsRes, incidentsRes, domainsRes] = await Promise.all([
+          api.stats.getOverview(),
+          api.incidents.list({ limit: 20 }),
+          api.domains.list()
+        ]);
+        setStats(statsRes.stats);
+        setRecentIncidents(incidentsRes.incidents || []);
+        setDomains(domainsRes.domains || domainsRes || []);
+      } catch (err) {
+        console.error('Failed to load dashboard', err);
+        setError('Failed to load dashboard telemetry.');
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchData();
+  }, []);
+
+  const activity = React.useMemo(() => {
+    const series = (stats?.activityByDay || []).map(({ date, count }) => ({
+      date: new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+      count,
+    }));
+    const days = period === '30d' ? 30 : 7;
+    return series.slice(-days);
+  }, [stats, period]);
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        kicker="Overview"
+        title="Dashboard"
+        sub={
+          stats
+            ? `${stats.activeDomains} domains monitored · ${stats.statusCounts?.down || 0} down · ${stats.sslWarnings || 0} SSL warnings`
+            : 'Fleet telemetry at a glance.'
+        }
+      />
+
+      {error && (
+        <Alert variant="destructive">
+          <AlertTitle>Fetch failed</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+
+      {/* ── Stat strip — 1px-rule DossierGrid ── */}
+      <Reveal>
+        {loading ? (
+          <DossierGrid>
+            {Array.from({ length: 4 }).map((_, i) => (
+              <DossierCell key={i}>
+                <Skeleton className="h-4 w-24" />
+                <Skeleton className="mt-3 h-8 w-16" />
+              </DossierCell>
+            ))}
+          </DossierGrid>
+        ) : stats ? (
+          <DossierGrid>
+            <DossierCell to="/domains">
+              <StatCard
+                label="Domains monitored"
+                value={stats.activeDomains}
+                trend={stats.totalDomains - stats.activeDomains > 0 ? 'neutral' : 'up'}
+                trendValue={`${stats.totalDomains - stats.activeDomains} inactive`}
+              />
+            </DossierCell>
+            <DossierCell to="/incidents">
+              <StatCard
+                label="Global uptime"
+                value={`${stats.uptimePercent}%`}
+                trend={stats.statusCounts.down > 0 ? 'down' : 'up'}
+                trendValue={`${stats.statusCounts.down || 0} down`}
+              />
+            </DossierCell>
+            <DossierCell to="/incidents">
+              <StatCard
+                label="Defacements"
+                value={stats.statusCounts.defaced || 0}
+                trend={stats.statusCounts.defaced > 0 ? 'down' : 'up'}
+                trendValue={`${stats.incidentBreakdown.defacement || 0} historical`}
+              />
+            </DossierCell>
+            <DossierCell to="/domains">
+              <StatCard
+                label="SSL warnings"
+                value={stats.sslWarnings}
+                trend={stats.sslWarnings > 0 ? 'neutral' : 'up'}
+                trendValue="Expiring soon"
+              />
+            </DossierCell>
+          </DossierGrid>
+        ) : null}
+      </Reveal>
+
+      {/* ── Chart + Signal feed ── */}
+      <Reveal delay={100}>
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+          {/* Incident activity — 2/3 */}
+          <Card className="lg:col-span-2">
+            <CardHeader className="flex flex-row items-start justify-between space-y-0">
+              <SectionHeading
+                kicker="Signal telemetry"
+                title="Incident activity"
+                className="space-y-2 [&_h1]:text-2xl [&_h1]:md:text-3xl"
+              />
+              <ToggleGroup
+                type="single"
+                value={period}
+                onValueChange={(v) => v && setPeriod(v)}
+                aria-label="Chart period"
+              >
+                <ToggleGroupItem value="7d">7d</ToggleGroupItem>
+                <ToggleGroupItem value="30d">30d</ToggleGroupItem>
+              </ToggleGroup>
+            </CardHeader>
+            <CardContent>
+              {loading ? (
+                <Skeleton className="h-[280px] w-full" />
+              ) : activity.length > 0 ? (
+                <div className="h-[280px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={activity} margin={{ top: 8, right: 8, bottom: 0, left: -18 }}>
+                      <defs>
+                        <linearGradient id="goldFill" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="var(--color-chart-1)" stopOpacity={0.25} />
+                          <stop offset="100%" stopColor="var(--color-chart-1)" stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid stroke="var(--color-border)" strokeDasharray="0" vertical={false} />
+                      <XAxis
+                        dataKey="date"
+                        tickLine={false}
+                        axisLine={false}
+                        tick={{ fontSize: 11, fontFamily: 'JetBrains Mono', fill: 'var(--color-muted-foreground)' }}
+                      />
+                      <YAxis
+                        allowDecimals={false}
+                        tickLine={false}
+                        axisLine={false}
+                        tick={{ fontSize: 11, fontFamily: 'JetBrains Mono', fill: 'var(--color-muted-foreground)' }}
+                      />
+                      <Tooltip content={<ActivityTooltip />} cursor={{ stroke: 'var(--color-border)' }} />
+                      <Area
+                        type="monotone"
+                        dataKey="count"
+                        stroke="var(--color-chart-1)"
+                        strokeWidth={2}
+                        fill="url(#goldFill)"
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              ) : (
+                <div className="flex h-[280px] items-center justify-center">
+                  <p className="font-mono text-[0.6875rem] uppercase tracking-[0.2em] text-muted-foreground">
+                    No incident data in range
+                  </p>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Signal feed — 1/3 */}
+          <Card className="relative flex flex-col">
+            <span
+              aria-hidden="true"
+              className="absolute right-4 top-6 hidden font-mono text-[0.6875rem] font-semibold uppercase tracking-[0.2em] text-primary/60 [writing-mode:vertical-lr] rotate-180 xl:block"
+            >
+              Live feed
+            </span>
+            <CardHeader>
+              <SectionHeading
+                kicker="Signal feed"
+                title="Recent alerts"
+                className="space-y-2 [&_h1]:text-2xl [&_h1]:md:text-3xl"
+              />
+            </CardHeader>
+            <CardContent className="flex-1">
+              {loading ? (
+                <div className="space-y-4">
+                  {Array.from({ length: 5 }).map((_, i) => (
+                    <Skeleton key={i} className="h-12 w-full" />
+                  ))}
+                </div>
+              ) : recentIncidents.length > 0 ? (
+                <ScrollArea className="h-[280px] pr-3">
+                  <ul className="space-y-4">
+                    {recentIncidents.map((inc) => (
+                      <li key={inc.id} className="flex items-start gap-3 border-b border-border pb-3 last:border-0">
+                        <StatusDot
+                          status={incidentSeverity(inc.type, inc.status)}
+                          className="mt-1.5"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="mb-1 flex items-center gap-2">
+                            <Badge variant={incidentBadgeVariant(inc.type)}>
+                              {inc.type.replace('_', ' ')}
+                            </Badge>
+                            <span className="font-mono text-[0.6875rem] text-muted-foreground">
+                              {relativeTime(inc.created_at)}
+                            </span>
+                          </div>
+                          <Link
+                            to={`/domains/${inc.domain?.id}`}
+                            className="block truncate text-sm text-status-info no-underline hover:text-foreground"
+                          >
+                            {inc.domain?.url}
+                          </Link>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </ScrollArea>
+              ) : (
+                <p className="flex h-[280px] items-center justify-center font-mono text-[0.6875rem] uppercase tracking-[0.2em] text-muted-foreground">
+                  No recent incidents
+                </p>
+              )}
+              <Link to="/incidents" className="mt-4 block no-underline">
+                <Button variant="outline" className="w-full">
+                  View all incidents
+                </Button>
+              </Link>
+            </CardContent>
+          </Card>
+        </div>
+      </Reveal>
+
+      {/* ── Fleet status — domain map ── */}
+      <Reveal delay={200}>
+        <div className="space-y-4">
+          <SectionHeading kicker="Fleet status" title="Domain status map" className="space-y-2 [&_h1]:text-2xl [&_h1]:md:text-3xl" />
+          {loading ? (
+            <DossierGrid cols="grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+              {Array.from({ length: 10 }).map((_, i) => (
+                <DossierCell key={i}>
+                  <Skeleton className="h-4 w-3/4" />
+                  <Skeleton className="mt-2 h-3 w-1/2" />
+                </DossierCell>
+              ))}
+            </DossierGrid>
+          ) : domains.length > 0 ? (
+            <DossierGrid cols="grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+              {domains.map((d) => (
+                <DossierCell key={d.id} to={`/domains/${d.id}`} className="space-y-2 p-4">
+                  <div className="flex items-center gap-2">
+                    <StatusDot status={d.status || 'unknown'} />
+                    <span className="truncate font-mono text-[0.8rem] text-foreground">
+                      {d.url}
+                    </span>
+                  </div>
+                  <p className="font-mono text-[0.6875rem] text-muted-foreground">
+                    {d.last_checked_at ? `checked ${relativeTime(d.last_checked_at)}` : 'never checked'}
+                  </p>
+                </DossierCell>
+              ))}
+            </DossierGrid>
+          ) : (
+            <div className="border border-border bg-card p-8 text-center">
+              <p className="font-mono text-[0.6875rem] uppercase tracking-[0.2em] text-muted-foreground">
+                No domains enrolled — add your first domain to begin surveillance
+              </p>
+              <Link to="/domains" className="mt-4 inline-block no-underline">
+                <Button>Add domain</Button>
+              </Link>
+            </div>
+          )}
+        </div>
+      </Reveal>
+    </div>
+  );
+};

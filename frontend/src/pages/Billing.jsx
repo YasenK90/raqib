@@ -1,1 +1,528 @@
-export const Billing = () => null;
+import React, { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
+import { Check, Crown, Minus, Shield, Zap } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import { api } from '../lib/api';
+import { cn } from '@/lib/utils';
+import { PageHeader } from '@/components/ui/page-header';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { DossierGrid, DossierCell } from '@/components/ui/dossier-grid';
+import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { DataTable } from '@/components/ui/data-table';
+import { toast } from 'sonner';
+
+// DOSSIER REGISTER (CLAUDE.md v2.2 Phase 6). Logic preserved verbatim from
+// Billing.jsx.legacy (api.billing.plans/current/checkout/cancel/reactivate/invoices).
+
+const PLAN_FEATURES = {
+  starter: [
+    { text: 'Up to 10 monitored domains', included: true },
+    { text: '5-minute check intervals', included: true },
+    { text: 'Uptime & defacement detection', included: true },
+    { text: 'SSL certificate monitoring', included: true },
+    { text: 'WhatsApp alerts', included: false },
+    { text: 'Weekly PDF reports', included: false },
+    { text: 'Priority support', included: false },
+  ],
+  professional: [
+    { text: 'Up to 50 monitored domains', included: true },
+    { text: '1-minute check intervals', included: true },
+    { text: 'Uptime & defacement detection', included: true },
+    { text: 'SSL certificate monitoring', included: true },
+    { text: 'WhatsApp alerts', included: true },
+    { text: 'Weekly PDF reports', included: true },
+    { text: 'Priority support', included: false },
+  ],
+  enterprise: [
+    { text: 'Up to 200 monitored domains', included: true },
+    { text: '30-second check intervals', included: true },
+    { text: 'Uptime & defacement detection', included: true },
+    { text: 'SSL certificate monitoring', included: true },
+    { text: 'WhatsApp alerts', included: true },
+    { text: 'Weekly PDF reports', included: true },
+    { text: 'Priority support', included: true },
+  ],
+};
+
+const PLAN_ICONS = {
+  starter: Shield,
+  professional: Zap,
+  enterprise: Crown,
+};
+
+const STATUS_BADGE = {
+  active:   { variant: 'success', label: 'Active' },
+  trialing: { variant: 'warning', label: 'Trial' },
+  past_due: { variant: 'down',    label: 'Past due' },
+  canceled: { variant: 'pending', label: 'Canceled' },
+};
+
+const TIER_ORDER = ['starter', 'professional', 'enterprise'];
+
+function tierIndex(tier) {
+  return TIER_ORDER.indexOf(tier);
+}
+
+function formatAmount(amount, currency = 'USD') {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency,
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  }).format(amount);
+}
+
+/* ── Plan tier card (lives in DossierGrid) ── */
+function PlanCell({ plan, currentTier, subscriptionStatus, cancelAtPeriodEnd, onAction }) {
+  const tier = plan.tier;
+  const idx = tierIndex(tier);
+  const currentIdx = tierIndex(currentTier);
+  const isCurrent = tier === currentTier;
+  const isFeatured = tier === 'professional';
+  const Icon = PLAN_ICONS[tier] || Shield;
+  const features = PLAN_FEATURES[tier] || [];
+
+  let action = null;
+  if (!isCurrent && subscriptionStatus !== 'canceled') {
+    action = idx > currentIdx
+      ? { label: `Upgrade to ${plan.label}`, type: 'upgrade', variant: isFeatured ? 'default' : 'secondary' }
+      : { label: `Downgrade to ${plan.label}`, type: 'downgrade', variant: 'secondary' };
+  }
+
+  return (
+    <DossierCell
+      className={cn(
+        'relative space-y-5',
+        isFeatured && 'border-t-2 border-t-transparent [border-image:linear-gradient(90deg,var(--color-primary),transparent)_1]'
+      )}
+    >
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <Icon className={cn('h-4 w-4', isFeatured ? 'text-primary' : 'text-muted-foreground')} aria-hidden="true" />
+          <h3 className="font-mono text-[0.6875rem] font-semibold uppercase tracking-[0.2em] text-foreground">
+            {plan.label}
+          </h3>
+        </div>
+        {isCurrent && <Badge variant="default">Current plan</Badge>}
+      </div>
+
+      <div className="flex items-baseline gap-1">
+        <span className="font-mono text-3xl font-medium text-foreground">
+          {plan.price === 0 ? 'Free' : `$${plan.price}`}
+        </span>
+        {plan.price > 0 && (
+          <span className="font-mono text-[0.6875rem] uppercase tracking-[0.12em] text-muted-foreground">
+            /mo
+          </span>
+        )}
+      </div>
+
+      <ul className="space-y-2.5">
+        {features.map((f) => (
+          <li key={f.text} className="flex items-center gap-2 text-sm">
+            {f.included ? (
+              <Check className="h-3.5 w-3.5 shrink-0 text-status-healthy" aria-hidden="true" />
+            ) : (
+              <Minus className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50" aria-hidden="true" />
+            )}
+            <span className={f.included ? 'text-foreground' : 'text-muted-foreground/60'}>
+              {f.text}
+            </span>
+          </li>
+        ))}
+      </ul>
+
+      {action && (
+        <Button
+          variant={action.variant}
+          className="w-full"
+          onClick={() => onAction(tier, action.type)}
+          disabled={cancelAtPeriodEnd && action.type === 'downgrade'}
+        >
+          {action.label}
+        </Button>
+      )}
+    </DossierCell>
+  );
+}
+
+export const Billing = () => {
+  const { agency, refreshProfile } = useAuth();
+
+  const [plans, setPlans] = useState(null);
+  const [billing, setBilling] = useState(null);
+  const [invoices, setInvoices] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const [modal, setModal] = useState({ open: false, type: null, tier: null });
+  const [actionLoading, setActionLoading] = useState(false);
+  const [actionError, setActionError] = useState('');
+
+  const [cancelLoading, setCancelLoading] = useState(false);
+
+  const fetchBillingData = useCallback(async () => {
+    try {
+      setLoading(true);
+      const [plansRes, currentRes, invoicesRes] = await Promise.all([
+        api.billing.plans(),
+        api.billing.current(),
+        api.billing.invoices({ page: 1, limit: 10 }),
+      ]);
+      setPlans(plansRes.plans);
+      setBilling(currentRes.billing);
+      setInvoices(invoicesRes.invoices || []);
+    } catch {
+      setError('Failed to load billing information.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { fetchBillingData(); }, [fetchBillingData]);
+
+  const handlePlanAction = (tier, type) => {
+    setActionError('');
+    setModal({ open: true, type, tier });
+  };
+
+  const confirmAction = async () => {
+    setActionLoading(true);
+    setActionError('');
+    try {
+      const res = await api.billing.checkout({ target_tier: modal.tier });
+
+      if (res.checkout_url) {
+        window.location.href = res.checkout_url;
+        return;
+      }
+
+      if (res.downgrade_scheduled) {
+        setModal({ open: false, type: null, tier: null });
+        toast.success('Downgrade scheduled', {
+          description: `Your plan changes at the end of the current period.`,
+        });
+        await fetchBillingData();
+        await refreshProfile();
+      }
+    } catch (err) {
+      setActionError(err.message || 'Something went wrong. Please try again.');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleCancel = async () => {
+    setCancelLoading(true);
+    try {
+      await api.billing.cancel();
+      toast.success('Subscription canceled', { description: 'Access continues until period end.' });
+      await fetchBillingData();
+      await refreshProfile();
+    } catch (err) {
+      setError(err.message || 'Failed to cancel subscription.');
+    } finally {
+      setCancelLoading(false);
+    }
+  };
+
+  const handleReactivate = async () => {
+    setCancelLoading(true);
+    try {
+      await api.billing.reactivate();
+      toast.success('Subscription reactivated');
+      await fetchBillingData();
+      await refreshProfile();
+    } catch (err) {
+      setError(err.message || 'Failed to reactivate subscription.');
+    } finally {
+      setCancelLoading(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-6xl space-y-6">
+        <Skeleton className="h-6 w-48" />
+        <Skeleton className="h-3.5 w-72" />
+        <Skeleton className="h-16 w-full" />
+        <div className="grid grid-cols-1 gap-px md:grid-cols-3">
+          {[1, 2, 3].map((i) => (
+            <Skeleton key={i} className="h-[480px] w-full" />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  const currentTier = billing?.plan_tier || agency?.plan_tier || 'starter';
+  const status = billing?.subscription_status || agency?.subscription_status || 'trialing';
+  const statusBadge = STATUS_BADGE[status] || STATUS_BADGE.trialing;
+  const periodEnd = billing?.current_period_end
+    ? new Date(billing.current_period_end).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
+    : null;
+  const pendingDowngrade = billing?.pending_plan_tier;
+  const cancelAtPeriodEnd = billing?.cancel_at_period_end;
+
+  const planEntries = plans
+    ? TIER_ORDER.map((t) => plans[t]).filter(Boolean)
+    : [];
+
+  const modalPlan = modal.tier && plans ? plans[modal.tier] : null;
+
+  const invoiceColumns = [
+    {
+      key: 'date',
+      header: 'Date',
+      render: (inv) => (
+        <span className="whitespace-nowrap font-mono text-[0.8rem] text-muted-foreground">
+          {new Date(inv.paid_at || inv.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+        </span>
+      ),
+    },
+    {
+      key: 'description',
+      header: 'Description',
+      render: (inv) => <span className="text-foreground">{inv.description}</span>,
+    },
+    {
+      key: 'amount',
+      header: 'Amount',
+      className: 'text-right',
+      render: (inv) => (
+        <span className="whitespace-nowrap font-mono text-[0.8rem] font-medium text-foreground">
+          {formatAmount(inv.amount, inv.currency)}
+        </span>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (inv) => {
+        const map = { paid: 'success', pending: 'warning', void: 'pending', failed: 'down' };
+        return <Badge variant={map[inv.status] || 'pending'}>{inv.status}</Badge>;
+      },
+    },
+  ];
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-8">
+      <PageHeader
+        kicker="Billing"
+        title="Billing & plans"
+        sub="Manage your subscription, compare plans, and view payment history."
+      />
+
+      {error && (
+        <Alert variant="destructive">
+          <AlertTitle>Error</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+
+      {/* Current subscription — dossier featured card */}
+      <Card variant="dossier">
+        <CardContent className="p-5">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+            <div className="flex items-center gap-2.5">
+              <span className="font-mono text-[0.6875rem] uppercase tracking-[0.15em] text-muted-foreground">Plan</span>
+              <span className="text-sm font-medium capitalize text-foreground">{currentTier}</span>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <span className="font-mono text-[0.6875rem] uppercase tracking-[0.15em] text-muted-foreground">Status</span>
+              <Badge variant={statusBadge.variant}>{statusBadge.label}</Badge>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <span className="font-mono text-[0.6875rem] uppercase tracking-[0.15em] text-muted-foreground">Domains</span>
+              <span className="font-mono text-sm font-medium text-foreground">
+                {billing?.max_domains || agency?.max_domains}
+              </span>
+            </div>
+            {periodEnd && (
+              <div className="flex items-center gap-2.5">
+                <span className="font-mono text-[0.6875rem] uppercase tracking-[0.15em] text-muted-foreground">
+                  {cancelAtPeriodEnd ? 'Cancels on' : 'Renews on'}
+                </span>
+                <span className="font-mono text-sm font-medium text-foreground">{periodEnd}</span>
+              </div>
+            )}
+
+            {pendingDowngrade && (
+              <Badge variant="warning" className="ml-auto">
+                Downgrade to {pendingDowngrade} scheduled
+              </Badge>
+            )}
+
+            {status === 'active' && currentTier !== 'starter' && (
+              <div className="ml-auto">
+                {cancelAtPeriodEnd ? (
+                  <Button variant="outline" size="sm" onClick={handleReactivate} disabled={cancelLoading}>
+                    {cancelLoading ? 'Working…' : 'Reactivate subscription'}
+                  </Button>
+                ) : (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleCancel}
+                    disabled={cancelLoading}
+                    className="hover:text-destructive"
+                  >
+                    {cancelLoading ? 'Working…' : 'Cancel subscription'}
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Plan tiers — 3-cell dossier grid */}
+      <DossierGrid cols="md:grid-cols-3">
+        {planEntries.map((plan) => (
+          <PlanCell
+            key={plan.tier}
+            plan={plan}
+            currentTier={currentTier}
+            subscriptionStatus={status}
+            cancelAtPeriodEnd={cancelAtPeriodEnd}
+            onAction={handlePlanAction}
+          />
+        ))}
+      </DossierGrid>
+
+      {/* Invoice history */}
+      <div className="space-y-4">
+        <h2 className="font-display text-2xl font-medium text-foreground">Invoice history</h2>
+        <DataTable
+          columns={invoiceColumns}
+          rows={invoices}
+          loading={false}
+          rowKey="id"
+          emptyState={{
+            title: 'No invoices yet',
+            message: 'Invoices appear after your first payment',
+          }}
+        />
+        {invoices.length > 0 && (
+          <div className="flex justify-center">
+            <Link to="/billing/invoices" className="no-underline">
+              <Button variant="ghost" size="sm">View all invoices</Button>
+            </Link>
+          </div>
+        )}
+      </div>
+
+      {/* Upgrade dialog */}
+      <Dialog
+        open={modal.open && modal.type === 'upgrade'}
+        onOpenChange={(v) => !v && setModal({ open: false, type: null, tier: null })}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Upgrade to {modalPlan?.label}</DialogTitle>
+            <DialogDescription>
+              You'll be redirected to our secure payment provider to complete the upgrade.
+            </DialogDescription>
+          </DialogHeader>
+          {actionError && (
+            <Alert variant="destructive">
+              <AlertTitle>Error</AlertTitle>
+              <AlertDescription>{actionError}</AlertDescription>
+            </Alert>
+          )}
+          <ul className="space-y-2 text-sm">
+            <li className="flex items-center gap-2">
+              <Check className="h-3.5 w-3.5 text-status-healthy" aria-hidden="true" />
+              <span>Up to {modalPlan?.max_domains} monitored domains</span>
+            </li>
+            {modalPlan?.whatsapp_alerts && (
+              <li className="flex items-center gap-2">
+                <Check className="h-3.5 w-3.5 text-status-healthy" aria-hidden="true" />
+                <span>WhatsApp alerts enabled</span>
+              </li>
+            )}
+            {modalPlan?.pdf_reports && (
+              <li className="flex items-center gap-2">
+                <Check className="h-3.5 w-3.5 text-status-healthy" aria-hidden="true" />
+                <span>Weekly PDF reports enabled</span>
+              </li>
+            )}
+          </ul>
+          <p className="text-sm text-muted-foreground">
+            Your card will be charged immediately. You can cancel anytime.
+          </p>
+          <DialogFooter>
+            <Button
+              variant="secondary"
+              onClick={() => setModal({ open: false, type: null, tier: null })}
+              disabled={actionLoading}
+            >
+              Cancel
+            </Button>
+            <Button onClick={confirmAction} disabled={actionLoading}>
+              {actionLoading ? 'Working…' : modalPlan ? `Pay $${modalPlan.price}/mo` : 'Confirm'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Downgrade dialog */}
+      <Dialog
+        open={modal.open && modal.type === 'downgrade'}
+        onOpenChange={(v) => !v && setModal({ open: false, type: null, tier: null })}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Downgrade to {modalPlan?.label}</DialogTitle>
+            <DialogDescription>
+              Your plan will be downgraded at the end of your current billing period
+              {periodEnd ? ` (${periodEnd})` : ''}.
+            </DialogDescription>
+          </DialogHeader>
+          {actionError && (
+            <Alert variant="destructive">
+              <AlertTitle>Error</AlertTitle>
+              <AlertDescription>{actionError}</AlertDescription>
+            </Alert>
+          )}
+          <Alert variant="warning">
+            <AlertTitle>What changes</AlertTitle>
+            <AlertDescription>
+              <ul className="mt-1 space-y-1">
+                <li>Domain limit reduces to {modalPlan?.max_domains}</li>
+                {!modalPlan?.whatsapp_alerts && <li>WhatsApp alerts will be disabled</li>}
+                {!modalPlan?.pdf_reports && <li>Weekly PDF reports will be disabled</li>}
+              </ul>
+            </AlertDescription>
+          </Alert>
+          <p className="text-sm text-muted-foreground">
+            You'll keep your current plan features until the period ends. No refunds for partial periods.
+          </p>
+          <DialogFooter>
+            <Button
+              variant="secondary"
+              onClick={() => setModal({ open: false, type: null, tier: null })}
+              disabled={actionLoading}
+            >
+              Cancel
+            </Button>
+            <Button variant="destructive" onClick={confirmAction} disabled={actionLoading}>
+              {actionLoading ? 'Working…' : 'Schedule downgrade'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+};

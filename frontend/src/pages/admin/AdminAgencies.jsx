@@ -1,1 +1,220 @@
-export const AdminAgencies = () => null;
+import React, { useEffect, useState } from 'react';
+import { Building2 } from 'lucide-react';
+import { useAuth } from '../../contexts/AuthContext';
+import { api } from '../../lib/api';
+import { PageHeader } from '@/components/ui/page-header';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { DataTable } from '@/components/ui/data-table';
+import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { toast } from 'sonner';
+
+// DOSSIER REGISTER (CLAUDE.md v2.2 Phase 7). Logic preserved verbatim from
+// AdminAgencies.jsx.legacy (api.admin.agencies.list/update).
+
+function statusVariant(status) {
+  const map = { active: 'success', trialing: 'warning', past_due: 'down', canceled: 'pending' };
+  return map[status] || 'pending';
+}
+
+export const AdminAgencies = () => {
+  const { isAdmin } = useAuth();
+  const [agencies, setAgencies] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [editingId, setEditingId] = useState(null);
+  const [editData, setEditData] = useState({});
+  const [saving, setSaving] = useState(false);
+
+  const fetchAgencies = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const data = await api.admin.agencies.list();
+      setAgencies(data.agencies || []);
+    } catch (err) {
+      console.error(err);
+      setError('Failed to load workspaces.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { fetchAgencies(); }, []);
+
+  const startEditing = (agency) => {
+    setEditingId(agency.id);
+    setEditData({
+      plan_tier: agency.plan_tier,
+      max_domains: agency.max_domains,
+      subscription_status: agency.subscription_status,
+    });
+  };
+
+  const handleSave = async (id) => {
+    setSaving(true);
+    try {
+      await api.admin.agencies.update(id, editData);
+      setEditingId(null);
+      toast.success('Workspace updated');
+      fetchAgencies();
+    } catch (err) {
+      toast.error('Failed to update workspace', { description: err.message });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!isAdmin) {
+    return (
+      <Card>
+        <CardContent className="p-8 text-center">
+          <p className="font-mono text-[0.6875rem] uppercase tracking-[0.2em] text-status-down">
+            Access denied
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const columns = [
+    {
+      key: 'name',
+      header: 'Workspace',
+      render: (agency) => <span className="font-medium text-foreground">{agency.name}</span>,
+    },
+    {
+      key: 'email',
+      header: 'Email',
+      render: (agency) => (
+        <span className="font-mono text-[0.8rem] text-muted-foreground">{agency.email}</span>
+      ),
+    },
+    {
+      key: 'plan_tier',
+      header: 'Plan',
+      render: (agency) =>
+        editingId === agency.id ? (
+          <Select
+            value={editData.plan_tier}
+            onValueChange={(v) => setEditData({ ...editData, plan_tier: v })}
+          >
+            <SelectTrigger className="h-8 w-[140px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="starter">Starter</SelectItem>
+              <SelectItem value="professional">Professional</SelectItem>
+              <SelectItem value="enterprise">Enterprise</SelectItem>
+            </SelectContent>
+          </Select>
+        ) : (
+          <Badge variant="secondary">{agency.plan_tier}</Badge>
+        ),
+    },
+    {
+      key: 'domains',
+      header: 'Domains',
+      render: (agency) =>
+        editingId === agency.id ? (
+          <Input
+            type="number"
+            className="h-8 w-[80px]"
+            value={editData.max_domains}
+            onChange={(e) => setEditData({ ...editData, max_domains: parseInt(e.target.value) })}
+            min={1}
+          />
+        ) : (
+          <span className="font-mono text-[0.8rem] text-foreground">
+            {agency.domain_count} / {agency.max_domains}
+          </span>
+        ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (agency) =>
+        editingId === agency.id ? (
+          <Select
+            value={editData.subscription_status}
+            onValueChange={(v) => setEditData({ ...editData, subscription_status: v })}
+          >
+            <SelectTrigger className="h-8 w-[130px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="trialing">Trialing</SelectItem>
+              <SelectItem value="active">Active</SelectItem>
+              <SelectItem value="past_due">Past due</SelectItem>
+              <SelectItem value="canceled">Canceled</SelectItem>
+            </SelectContent>
+          </Select>
+        ) : (
+          <Badge variant={statusVariant(agency.subscription_status)}>
+            {agency.subscription_status}
+          </Badge>
+        ),
+    },
+    {
+      key: 'created_at',
+      header: 'Registered',
+      render: (agency) => (
+        <span className="whitespace-nowrap font-mono text-[0.8rem] text-muted-foreground">
+          {new Date(agency.created_at).toLocaleDateString()}
+        </span>
+      ),
+    },
+    {
+      key: 'actions',
+      header: '',
+      className: 'text-right',
+      render: (agency) =>
+        editingId === agency.id ? (
+          <div className="flex items-center justify-end gap-2">
+            <Button size="sm" onClick={() => handleSave(agency.id)} disabled={saving}>
+              {saving ? 'Saving…' : 'Save'}
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => setEditingId(null)}>
+              Cancel
+            </Button>
+          </div>
+        ) : (
+          <Button variant="secondary" size="sm" onClick={() => startEditing(agency)}>
+            Edit
+          </Button>
+        ),
+    },
+  ];
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        kicker="Command"
+        title="All workspaces"
+        sub="Manage all registered workspaces on the platform."
+        action={<Badge variant="default">Admin</Badge>}
+      />
+
+      <DataTable
+        columns={columns}
+        rows={agencies}
+        loading={loading}
+        error={error}
+        rowKey="id"
+        emptyState={{
+          icon: Building2,
+          title: 'No workspaces registered',
+          message: 'No workspaces have been created yet',
+        }}
+      />
+    </div>
+  );
+};
