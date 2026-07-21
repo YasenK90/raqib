@@ -29,6 +29,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
+import { Toaster } from '@/components/ui/sonner';
 
 // DOSSIER LAYOUT (CLAUDE.md v2.2 — Acceptance Criteria → Layout):
 // bg-card sidebar, 1px border-r, mono uppercase nav (11px floor), gold left rule
@@ -260,6 +261,9 @@ export function Layout() {
           <Outlet />
         </main>
       </div>
+
+      {/* Dossier toast host (sonner — styled in ui/sonner.jsx) */}
+      <Toaster position="bottom-right" />
     </div>
   );
 }
