@@ -1,9 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../lib/api';
-import { Card, CardHeader, CardBody, CardFooter } from '../components/ui/Card';
-import { Button } from '../components/ui/Button';
-import { PageHeader } from '../components/ui/PageHeader';
+import { PageHeader } from '@/components/ui/page-header';
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+
+// DOSSIER CANARY (CLAUDE.md v2.2 Phase 2): validates the full foundation stack —
+// tokens, fonts, shadcn restyles, @/ imports, Layout integration.
+// Logic preserved verbatim: api.auth.updateAgency() + refreshProfile().
 
 export const Settings = () => {
   const { agency, user, refreshProfile } = useAuth();
@@ -38,73 +45,70 @@ export const Settings = () => {
 
   return (
     <div className="max-w-2xl space-y-6">
-      {/* ── Page header ── */}
       <PageHeader
-        title="Workspace Settings"
-        subtitle="Manage your workspace profile and alert configurations."
+        kicker="Workspace"
+        title="Settings"
+        sub="Manage your workspace profile and alert configurations."
       />
 
-      {/* ── Settings form ── */}
-      <Card className="animate-slide-up stagger-2">
+      <Card>
         <form onSubmit={handleSubmit}>
           <CardHeader>
-            <h2 className="font-display text-base font-semibold">Profile Information</h2>
+            <CardTitle>Profile Information</CardTitle>
           </CardHeader>
 
-          <CardBody className="space-y-6">
-            <div className="flex flex-col gap-1.5 animate-slide-up stagger-1">
-              <label htmlFor="settings-name" className="text-[0.8125rem] font-medium text-text-secondary">Workspace Name</label>
-              <input
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="settings-name">Workspace Name</Label>
+              <Input
                 id="settings-name"
                 type="text"
-                className="form-input"
                 value={formData.name}
-                onChange={e => setFormData({ ...formData, name: e.target.value })}
+                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                 placeholder="Your workspace name"
               />
             </div>
 
-            <div className="flex flex-col gap-1.5 animate-slide-up stagger-2">
-              <label htmlFor="settings-email" className="text-[0.8125rem] font-medium text-text-secondary">Admin Email</label>
-              <input
+            <div className="space-y-2">
+              <Label htmlFor="settings-email">Admin Email</Label>
+              <Input
                 id="settings-email"
                 type="email"
-                className="form-input cursor-not-allowed"
+                className="cursor-not-allowed font-sans"
                 value={user?.email || ''}
                 readOnly
                 disabled
               />
-              <p className="text-xs text-text-tertiary">Bound to your login. Change email via your auth provider if needed.</p>
+              <p className="text-sm text-muted-foreground">
+                Bound to your login. Change email via your auth provider if needed.
+              </p>
             </div>
 
-            <div className="flex flex-col gap-1.5 animate-slide-up stagger-3">
-              <label htmlFor="settings-whatsapp" className="text-[0.8125rem] font-medium text-text-secondary">WhatsApp Alert Number</label>
-              <input
+            <div className="space-y-2">
+              <Label htmlFor="settings-whatsapp">WhatsApp Alert Number</Label>
+              <Input
                 id="settings-whatsapp"
                 type="text"
-                className="form-input"
                 value={formData.whatsapp_number}
-                onChange={e => setFormData({ ...formData, whatsapp_number: e.target.value })}
+                onChange={(e) => setFormData({ ...formData, whatsapp_number: e.target.value })}
                 placeholder="e.g. +966501234567"
               />
-              <p className="text-xs text-text-tertiary">Number to receive incident alerts via WhatsApp. Use international format.</p>
+              <p className="text-sm text-muted-foreground">
+                Number to receive incident alerts via WhatsApp. Use international format.
+              </p>
             </div>
 
-            {/* Feedback message */}
             {message.text && (
-              <div role="alert" className={`px-3.5 py-2.5 rounded-[var(--radius-sm)] text-[0.8125rem] border animate-slide-down ${
-                message.type === 'success'
-                  ? 'bg-success-muted border-success/20 text-success'
-                  : 'bg-danger-muted border-danger/20 text-danger'
-              }`}>
-                {message.text}
-              </div>
+              <Alert variant={message.type === 'success' ? 'success' : 'destructive'}>
+                <AlertTitle>{message.type === 'success' ? 'Saved' : 'Error'}</AlertTitle>
+                <AlertDescription>{message.text}</AlertDescription>
+              </Alert>
             )}
-          </CardBody>
+          </CardContent>
 
           <CardFooter>
-            <Button type="submit" loading={saving}>
-              {saving ? 'Saving...' : 'Save changes'}
+            <Button type="submit" disabled={saving}>
+              {saving ? 'Saving…' : 'Save changes'}
             </Button>
           </CardFooter>
         </form>

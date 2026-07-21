@@ -3,6 +3,9 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './contexts/AuthContext';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { Layout } from './components/Layout';
+// Sanctioned additive line (CLAUDE.md v2.2 Principle 2 exception):
+// cosmetic route-transition bar, runs on auth + app routes. No logic changed.
+import { RouteProgress } from './components/RouteProgress';
 
 // Auth Pages
 import { Login } from './pages/Login';
@@ -32,6 +35,7 @@ export default function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
+        <RouteProgress />
         <Routes>
           {/* Public Auth Routes */}
           <Route path="/login" element={<Login />} />

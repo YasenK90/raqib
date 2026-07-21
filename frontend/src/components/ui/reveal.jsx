@@ -39,10 +39,10 @@ function useReveal() {
   return { ref, revealed }
 }
 
-const Reveal = ({ children, className, delay = 0, as: Tag = "div", ...props }) => {
+const Reveal = ({ children, className, delay = 0, ...props }) => {
   const { ref, revealed } = useReveal()
   return (
-    <Tag
+    <div
       ref={ref}
       data-reveal
       className={cn(
@@ -54,7 +54,7 @@ const Reveal = ({ children, className, delay = 0, as: Tag = "div", ...props }) =
       {...props}
     >
       {children}
-    </Tag>
+    </div>
   )
 }
 
