@@ -32,6 +32,7 @@ export function FeaturesSection() {
       <div className="mx-auto max-w-6xl space-y-10">
         <Reveal>
           <SectionHeading
+            as="h2"
             kicker="Capabilities"
             title="Everything you need to keep sites safe"
             sub="One console for defacement, uptime, and SSL — across every domain you manage."

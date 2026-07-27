@@ -53,6 +53,7 @@ export function PricingSection() {
       <div className="mx-auto max-w-6xl space-y-10">
         <Reveal>
           <SectionHeading
+            as="h2"
             kicker="Plans"
             title="Pricing that scales with your portfolio"
             sub="Start free and upgrade as you take on more clients. See full pricing after you sign up."

@@ -22,10 +22,11 @@ const STEPS = [
 
 export function HowItWorksSection() {
   return (
-    <section id="how-it-works" className="px-6 py-24">
+    <section id="how-it-works" className="scroll-mt-20 px-6 py-24">
       <div className="mx-auto max-w-6xl space-y-10">
         <Reveal>
           <SectionHeading
+            as="h2"
             kicker="Workflow"
             title="Live in three steps"
             sub="No agents to install, no scripts to maintain. Add a domain and you're monitored."
