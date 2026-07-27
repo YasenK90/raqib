@@ -12,6 +12,7 @@ import { Login } from './pages/Login';
 import { Signup } from './pages/Signup';
 import { ForgotPassword } from './pages/ForgotPassword';
 import { AuthCallback } from './pages/AuthCallback';
+import { Landing } from './pages/landing/Landing';
 
 // Protected Pages
 import { Dashboard } from './pages/Dashboard';
@@ -37,7 +38,8 @@ export default function App() {
       <BrowserRouter>
         <RouteProgress />
         <Routes>
-          {/* Public Auth Routes */}
+          {/* Public Routes */}
+          <Route path="/" element={<Landing />} />
           <Route path="/login" element={<Login />} />
           <Route path="/signup" element={<Signup />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
@@ -47,7 +49,6 @@ export default function App() {
           {/* Protected Area */}
           <Route element={<ProtectedRoute />}>
             <Route element={<Layout />}>
-              <Route path="/" element={<Navigate to="/dashboard" replace />} />
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/domains" element={<Domains />} />
               <Route path="/domains/:id" element={<DomainDetail />} />
