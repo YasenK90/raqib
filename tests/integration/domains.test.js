@@ -13,6 +13,18 @@ jest.mock('../../src/middleware/auth', () => ({
         req.accessToken = 'fake_token';
         next();
     }),
+    // billing.js and domains.js both mount requireWorkspace at import time; the
+    // mock must export it or Express throws "requires a callback function".
+    requireWorkspace: jest.fn((req, res, next) => {
+        req.workspace = {
+            id: 'ws_1',
+            max_domains: 10,
+            plan_tier: 'starter',
+            subscription_status: 'active'
+        };
+        next();
+    }),
+    requireRole: () => (req, res, next) => next(),
     stampSession: jest.fn(),
     computeFingerprint: jest.fn()
 }));
@@ -40,10 +52,14 @@ describe('Domains API Integration', () => {
             // let's adjust requireAuth mock implementation per test:
 
             requireAuth.mockImplementationOnce((req, res, next) => {
+                // The list route paginates: .select(...).order(...).range(...)
                 const mockSelect = jest.fn().mockReturnValue({
-                    order: jest.fn().mockResolvedValue({
-                        data: mockData,
-                        error: null
+                    order: jest.fn().mockReturnValue({
+                        range: jest.fn().mockResolvedValue({
+                            data: mockData,
+                            count: mockData.length,
+                            error: null
+                        })
                     })
                 });
                 req.userClient = { from: jest.fn().mockReturnValue({ select: mockSelect }) };
@@ -62,9 +78,12 @@ describe('Domains API Integration', () => {
         it('handles db errors gracefully', async () => {
             requireAuth.mockImplementationOnce((req, res, next) => {
                 const mockSelect = jest.fn().mockReturnValue({
-                    order: jest.fn().mockResolvedValue({
-                        data: null,
-                        error: new Error('DB Error')
+                    order: jest.fn().mockReturnValue({
+                        range: jest.fn().mockResolvedValue({
+                            data: null,
+                            count: null,
+                            error: new Error('DB Error')
+                        })
                     })
                 });
                 req.userClient = { from: jest.fn().mockReturnValue({ select: mockSelect }) };
