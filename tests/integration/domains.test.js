@@ -99,14 +99,6 @@ describe('Domains API Integration', () => {
     describe('POST /api/domains', () => {
         it('adds a new domain successfully', async () => {
             requireAuth.mockImplementationOnce((req, res, next) => {
-                // Mock agency lookup
-                const mockSelectAgency = jest.fn().mockReturnValue({
-                    single: jest.fn().mockResolvedValue({
-                        data: { id: 'ag_1', max_domains: 10 },
-                        error: null
-                    })
-                });
-
                 // Mock domain count limit check
                 const mockSelectCount = jest.fn().mockReturnValue({
                     eq: jest.fn().mockResolvedValue({
@@ -119,27 +111,21 @@ describe('Domains API Integration', () => {
                 const mockInsert = jest.fn().mockReturnValue({
                     select: jest.fn().mockReturnValue({
                         single: jest.fn().mockResolvedValue({
-                            data: { id: 'dom_2', url: 'https://newdomain.com', client_id: 'cli_1' },
+                            data: { id: 'dom_2', url: 'https://newdomain.com', group_id: 'grp_1' },
                             error: null
                         })
                     })
                 });
 
-                // Dispatch depending on table
                 req.userClient = {
-                    from: jest.fn((table) => {
-                        if (table === 'agencies') return { select: mockSelectAgency };
-                        if (table === 'domains') {
-                            return { select: mockSelectCount, insert: mockInsert };
-                        }
-                    })
+                    from: jest.fn(() => ({ select: mockSelectCount, insert: mockInsert }))
                 };
                 next();
             });
 
             const res = await request(app)
                 .post('/api/domains')
-                .send({ client_id: 'cli_1', url: 'https://newdomain.com/' });
+                .send({ group_id: 'grp_1', url: 'https://newdomain.com/' });
 
             expect(res.status).toBe(201);
             expect(res.body.success).toBe(true);
@@ -151,10 +137,91 @@ describe('Domains API Integration', () => {
 
             const res = await request(app)
                 .post('/api/domains')
-                .send({ client_id: 'cli_1', url: 'not-a-url' });
+                .send({ group_id: 'grp_1', url: 'not-a-url' });
 
             expect(res.status).toBe(400);
             expect(res.body.error).toBe('Invalid URL format.');
+        });
+
+        it('creates a domain with no group', async () => {
+            let insertedRow;
+
+            requireAuth.mockImplementationOnce((req, res, next) => {
+                const mockSelectCount = jest.fn().mockReturnValue({
+                    eq: jest.fn().mockResolvedValue({ count: 2, error: null })
+                });
+
+                const mockInsert = jest.fn((row) => {
+                    insertedRow = row;
+                    return {
+                        select: jest.fn().mockReturnValue({
+                            single: jest.fn().mockResolvedValue({
+                                data: { id: 'dom_3', url: row.url, group_id: row.group_id },
+                                error: null
+                            })
+                        })
+                    };
+                });
+
+                req.userClient = {
+                    from: jest.fn(() => ({ select: mockSelectCount, insert: mockInsert }))
+                };
+                next();
+            });
+
+            // Use a resolvable host: validateTargetUrl does a real DNS lookup and
+            // rejects anything that does not resolve, so a made-up subdomain would
+            // 400 on SSRF grounds and tell us nothing about grouping.
+            const res = await request(app)
+                .post('/api/domains')
+                .send({ url: 'https://example.com' });
+
+            expect(res.status).toBe(201);
+            expect(res.body.success).toBe(true);
+            expect(insertedRow.group_id).toBeNull();
+        });
+
+        it('rejects a domain with no url', async () => {
+            requireAuth.mockImplementationOnce((req, res, next) => next());
+
+            const res = await request(app)
+                .post('/api/domains')
+                .send({ group_id: 'grp_1' });
+
+            expect(res.status).toBe(400);
+            expect(res.body.error).toBe('url is required.');
+        });
+    });
+
+    describe('PATCH /api/domains/:id', () => {
+        it('ungroups a domain via group_id: null', async () => {
+            let updatedFields;
+
+            requireAuth.mockImplementationOnce((req, res, next) => {
+                const mockUpdate = jest.fn((fields) => {
+                    updatedFields = fields;
+                    return {
+                        eq: jest.fn().mockReturnValue({
+                            select: jest.fn().mockReturnValue({
+                                single: jest.fn().mockResolvedValue({
+                                    data: { id: 'dom_1', url: 'https://example.com', group_id: null },
+                                    error: null
+                                })
+                            })
+                        })
+                    };
+                });
+
+                req.userClient = { from: jest.fn().mockReturnValue({ update: mockUpdate }) };
+                next();
+            });
+
+            const res = await request(app)
+                .patch('/api/domains/dom_1')
+                .send({ group_id: null });
+
+            expect(res.status).toBe(200);
+            expect(updatedFields).toHaveProperty('group_id', null);
         });
     });
 

@@ -41,7 +41,7 @@ router.get('/', async (req, res) => {
                 baseline_set_at,
                 consecutive_failures,
                 created_at,
-                client:clients ( id, name )
+                group:groups ( id, name )
             `, { count: 'exact' })
             .order('created_at', { ascending: false })
             .range(offset, offset + limit - 1);
@@ -75,7 +75,7 @@ router.get('/:id', async (req, res) => {
             .from('domains')
             .select(`
                 *,
-                client:clients ( id, name, contact_email ),
+                group:groups ( id, name, contact_email ),
                 incidents:incident_logs (
                     id, type, severity, details, screenshot_url, created_at
                 )
@@ -101,11 +101,11 @@ router.get('/:id', async (req, res) => {
 // ============================================================================
 router.post('/', async (req, res) => {
     try {
-        const { client_id, url } = req.body;
+        const { group_id, url } = req.body;
 
-        if (!client_id || !url) {
+        if (!url) {
             return res.status(400).json({
-                error: 'client_id and url are required.'
+                error: 'url is required.'
             });
         }
 
@@ -151,7 +151,7 @@ router.post('/', async (req, res) => {
         const { data: domain, error: insertErr } = await req.userClient
             .from('domains')
             .insert({
-                client_id,
+                group_id: group_id || null,
                 workspace_id: workspace.id,
                 url: url.replace(/\/+$/, ''),    // strip trailing slashes
                 is_active: true
@@ -179,7 +179,7 @@ router.post('/', async (req, res) => {
 router.patch('/:id', async (req, res) => {
     try {
         const { id } = req.params;
-        const allowedFields = ['is_active', 'check_interval', 'url'];
+        const allowedFields = ['is_active', 'check_interval', 'url', 'group_id'];
         const updates = {};
 
         for (const field of allowedFields) {
