@@ -18,7 +18,7 @@ import { Landing } from './pages/landing/Landing';
 import { Dashboard } from './pages/Dashboard';
 import { Domains } from './pages/Domains';
 import { DomainDetail } from './pages/DomainDetail';
-import { Clients } from './pages/Clients';
+import { Groups } from './pages/Groups';
 import { Incidents } from './pages/Incidents';
 import { Billing } from './pages/Billing';
 import { Invoices } from './pages/Invoices';
@@ -52,7 +52,7 @@ export default function App() {
               <Route path="/dashboard" element={<Dashboard />} />
               <Route path="/domains" element={<Domains />} />
               <Route path="/domains/:id" element={<DomainDetail />} />
-              <Route path="/clients" element={<Clients />} />
+              <Route path="/groups" element={<Groups />} />
               <Route path="/incidents" element={<Incidents />} />
               <Route path="/billing" element={<Billing />} />
               <Route path="/billing/invoices" element={<Invoices />} />

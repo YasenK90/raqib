@@ -47,7 +47,7 @@ export const api = {
         logout: () => fetchApi('/auth/logout', { method: 'POST' }),
         me: () => fetchApi('/auth/me'),
         forgotPassword: (email) => fetchApi('/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) }),
-        updateAgency: (data) => fetchApi('/auth/agency', { method: 'PATCH', body: JSON.stringify(data) }),
+        updateWorkspace: (data) => fetchApi('/auth/workspace', { method: 'PATCH', body: JSON.stringify(data) }),
         workspaces: () => fetchApi('/auth/workspaces'),
     },
 
@@ -81,13 +81,13 @@ export const api = {
         accept: (token) => fetchApi('/invites/accept', { method: 'POST', body: JSON.stringify({ token }) }),
     },
 
-    // Clients
-    clients: {
-        list: () => fetchApi('/clients'),
-        get: (id) => fetchApi(`/clients/${id}`),
-        create: (data) => fetchApi('/clients', { method: 'POST', body: JSON.stringify(data) }),
-        update: (id, data) => fetchApi(`/clients/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
-        delete: (id) => fetchApi(`/clients/${id}`, { method: 'DELETE' }),
+    // Groups
+    groups: {
+        list: () => fetchApi('/groups'),
+        get: (id) => fetchApi(`/groups/${id}`),
+        create: (data) => fetchApi('/groups', { method: 'POST', body: JSON.stringify(data) }),
+        update: (id, data) => fetchApi(`/groups/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+        delete: (id) => fetchApi(`/groups/${id}`, { method: 'DELETE' }),
     },
 
     // Incidents
@@ -120,10 +120,10 @@ export const api = {
     // Admin
     admin: {
         stats: () => fetchApi('/admin/stats'),
-        agencies: {
-            list: () => fetchApi('/admin/agencies'),
-            get: (id) => fetchApi(`/admin/agencies/${id}`),
-            update: (id, data) => fetchApi(`/admin/agencies/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+        workspaces: {
+            list: () => fetchApi('/admin/workspaces'),
+            get: (id) => fetchApi(`/admin/workspaces/${id}`),
+            update: (id, data) => fetchApi(`/admin/workspaces/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
         },
         domains: (params) => {
             const query = new URLSearchParams(params).toString();

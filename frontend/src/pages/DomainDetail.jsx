@@ -199,7 +199,7 @@ export const DomainDetail = () => {
           kicker="Domain"
           title={domain.url}
           titleClassName="break-all font-mono text-2xl md:text-3xl"
-          sub={domain.client?.name ? `Client: ${domain.client.name}` : undefined}
+          sub={domain.group?.name ? `Group: ${domain.group.name}` : undefined}
           action={
             <div className="flex items-center gap-2">
               <StatusDot status={domain.last_status || 'unknown'} />

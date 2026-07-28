@@ -28,7 +28,12 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { toast } from 'sonner';
 
 // DOSSIER REGISTER (CLAUDE.md v2.2 Phase 5). Logic preserved verbatim from
-// Domains.jsx.legacy (api.domains.list/create/delete + api.clients.list).
+// Domains.jsx.legacy (api.domains.list/create/delete + api.groups.list).
+
+// Radix Select treats value="" as "no selection", which would swallow the
+// placeholder and make the option unselectable. Use an explicit sentinel and
+// map it back to null on submit.
+const NO_GROUP = '__none__';
 
 function statusBadge(status) {
   const map = {
@@ -43,27 +48,24 @@ function statusBadge(status) {
 
 export const Domains = () => {
   const [domains, setDomains] = useState([]);
-  const [clients, setClients] = useState([]);
+  const [groups, setGroups] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [newUrl, setNewUrl] = useState('');
-  const [newClientId, setNewClientId] = useState('');
+  const [newGroupId, setNewGroupId] = useState('');
   const [addError, setAddError] = useState('');
 
   const fetchData = async () => {
     try {
       setLoading(true);
       setError(null);
-      const [domainsData, clientsData] = await Promise.all([
+      const [domainsData, groupsData] = await Promise.all([
         api.domains.list(),
-        api.clients.list()
+        api.groups.list()
       ]);
       setDomains(domainsData.domains || []);
-      setClients(clientsData.clients || []);
-      if (clientsData.clients?.length > 0) {
-        setNewClientId(clientsData.clients[0].id);
-      }
+      setGroups(groupsData.groups || []);
     } catch (err) {
       console.error('Failed to load domains', err);
       setError('Failed to load domains.');
@@ -78,9 +80,13 @@ export const Domains = () => {
     e.preventDefault();
     setAddError('');
     try {
-      await api.domains.create({ url: newUrl, client_id: newClientId });
+      await api.domains.create({
+        url: newUrl,
+        group_id: newGroupId === NO_GROUP ? null : newGroupId || null,
+      });
       setIsAddOpen(false);
       setNewUrl('');
+      setNewGroupId('');
       toast.success('Domain enrolled', { description: newUrl });
       fetchData();
     } catch (err) {
@@ -112,10 +118,10 @@ export const Domains = () => {
       ),
     },
     {
-      key: 'client',
-      header: 'Client',
+      key: 'group',
+      header: 'Group',
       render: (domain) => (
-        <span className="text-muted-foreground">{domain.client?.name || 'Unknown'}</span>
+        <span className="text-muted-foreground">{domain.group?.name || '—'}</span>
       ),
     },
     {
@@ -188,7 +194,7 @@ export const Domains = () => {
         emptyState={{
           icon: Globe,
           title: 'No domains monitored yet',
-          message: "Start monitoring your clients' websites",
+          message: 'Start monitoring your first website',
           actionLabel: 'Add your first domain',
           onAction: () => setIsAddOpen(true),
         }}
@@ -211,25 +217,18 @@ export const Domains = () => {
               </Alert>
             )}
             <div className="space-y-2">
-              <Label htmlFor="add-domain-client">Client</Label>
-              {clients.length > 0 ? (
-                <Select value={newClientId} onValueChange={setNewClientId} required>
-                  <SelectTrigger id="add-domain-client">
-                    <SelectValue placeholder="Select a client" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {clients.map((c) => (
-                      <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : (
-                <Alert variant="warning">
-                  <AlertDescription>
-                    You must <Link to="/clients" className="font-medium text-foreground underline">add a client</Link> before adding domains.
-                  </AlertDescription>
-                </Alert>
-              )}
+              <Label htmlFor="add-domain-group">Group (optional)</Label>
+              <Select value={newGroupId} onValueChange={setNewGroupId}>
+                <SelectTrigger id="add-domain-group">
+                  <SelectValue placeholder="No group" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NO_GROUP}>No group</SelectItem>
+                  {groups.map((g) => (
+                    <SelectItem key={g.id} value={g.id}>{g.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-2">
               <Label htmlFor="add-domain-url">Website URL</Label>
@@ -246,7 +245,7 @@ export const Domains = () => {
               <Button variant="secondary" type="button" onClick={() => setIsAddOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={clients.length === 0}>
+              <Button type="submit">
                 Add domain
               </Button>
             </DialogFooter>

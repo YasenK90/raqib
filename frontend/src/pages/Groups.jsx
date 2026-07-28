@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Plus, Trash2, Mail, Phone, Users } from 'lucide-react';
+import { Plus, Trash2, Mail, Phone, FolderTree } from 'lucide-react';
 import { api } from '../lib/api';
 import { PageHeader } from '@/components/ui/page-header';
 import { Badge } from '@/components/ui/badge';
@@ -22,68 +21,68 @@ import { Textarea } from '@/components/ui/textarea';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { toast } from 'sonner';
 
-// DOSSIER REGISTER (CLAUDE.md v2.2 Phase 5). Logic preserved verbatim from
-// Clients.jsx.legacy (api.clients.list/create/delete).
+// DOSSIER REGISTER (CLAUDE.md v2.2 Phase 5). Logic preserved from
+// Groups.jsx (formerly Clients.jsx) — api.groups.list/create/delete.
 
-export const Clients = () => {
-  const [clients, setClients] = useState([]);
+export const Groups = () => {
+  const [groups, setGroups] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [formData, setFormData] = useState({ name: '', contact_email: '', contact_phone: '', notes: '' });
   const [formError, setFormError] = useState('');
 
-  const fetchClients = async () => {
+  const fetchGroups = async () => {
     try {
       setLoading(true);
       setError(null);
-      const data = await api.clients.list();
-      setClients(data.clients || []);
+      const data = await api.groups.list();
+      setGroups(data.groups || []);
     } catch (err) {
       console.error(err);
-      setError('Failed to load clients.');
+      setError('Failed to load groups.');
     } finally {
       setLoading(false);
     }
   };
 
-  useEffect(() => { fetchClients(); }, []);
+  useEffect(() => { fetchGroups(); }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setFormError('');
     try {
-      await api.clients.create(formData);
+      await api.groups.create(formData);
       setIsAddOpen(false);
       setFormData({ name: '', contact_email: '', contact_phone: '', notes: '' });
-      toast.success('Client added', { description: formData.name });
-      fetchClients();
+      toast.success('Group added', { description: formData.name });
+      fetchGroups();
     } catch (err) {
-      setFormError(err.message || 'Failed to add client');
+      setFormError(err.message || 'Failed to add group');
     }
   };
 
   const handleDelete = async (id) => {
-    if (!window.confirm('Delete this client? This will delete all their monitored domains and incident history too.')) return;
+    if (!window.confirm('Delete this group? Its domains stay monitored and become ungrouped.')) return;
     try {
-      await api.clients.delete(id);
-      setClients(clients.filter(c => c.id !== id));
-      toast.success('Client deleted');
+      await api.groups.delete(id);
+      setGroups(groups.filter(g => g.id !== id));
+      toast.success('Group deleted');
     } catch {
-      toast.error('Failed to delete client');
+      toast.error('Failed to delete group');
     }
   };
 
   return (
     <div className="space-y-6">
       <PageHeader
-        kicker="Clients"
-        title="Clients"
-        sub="Manage your clients and their contact information."
+        kicker="Groups"
+        title="Groups"
+        sub="Organize domains by client, department, or environment. Entirely optional."
         action={
           <Button onClick={() => setIsAddOpen(true)}>
             <Plus aria-hidden="true" />
-            Add client
+            Add group
           </Button>
         }
       />
@@ -105,50 +104,50 @@ export const Clients = () => {
             </DossierCell>
           ))}
         </DossierGrid>
-      ) : clients.length === 0 ? (
+      ) : groups.length === 0 ? (
         <EmptyState
-          icon={Users}
-          title="No clients added"
-          message="Add your first client to start assigning domains"
-          actionLabel="Add client"
+          icon={FolderTree}
+          title="No groups yet"
+          message="Groups are optional — add one to organize domains by client, department, or environment"
+          actionLabel="Add group"
           onAction={() => setIsAddOpen(true)}
         />
       ) : (
         <DossierGrid cols="sm:grid-cols-2 lg:grid-cols-3">
-          {clients.map((client) => (
-            <DossierCell key={client.id} className="group relative space-y-3">
+          {groups.map((group) => (
+            <DossierCell key={group.id} className="group relative space-y-3">
               <Button
                 variant="ghost"
                 size="icon"
-                onClick={() => handleDelete(client.id)}
-                aria-label="Delete client"
+                onClick={() => handleDelete(group.id)}
+                aria-label="Delete group"
                 className="absolute right-3 top-3 opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
               >
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
               </Button>
 
-              <h3 className="pr-8 font-sans text-base font-medium text-foreground">{client.name}</h3>
+              <h3 className="pr-8 font-sans text-base font-medium text-foreground">{group.name}</h3>
               <Badge variant="info" className="w-fit">
-                {client.domain_count} domain{client.domain_count !== 1 ? 's' : ''}
+                {group.domain_count} domain{group.domain_count !== 1 ? 's' : ''}
               </Badge>
 
               <div className="space-y-2 text-sm text-muted-foreground">
-                {client.contact_email && (
+                {group.contact_email && (
                   <div className="flex items-center gap-2">
                     <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span className="truncate font-mono text-[0.8rem]">{client.contact_email}</span>
+                    <span className="truncate font-mono text-[0.8rem]">{group.contact_email}</span>
                   </div>
                 )}
-                {client.contact_phone && (
+                {group.contact_phone && (
                   <div className="flex items-center gap-2">
                     <Phone className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span className="truncate font-mono text-[0.8rem]">{client.contact_phone}</span>
+                    <span className="truncate font-mono text-[0.8rem]">{group.contact_phone}</span>
                   </div>
                 )}
-                {client.notes && (
+                {group.notes && (
                   <div className="mt-3 border-t border-border pt-3">
                     <p className="font-display text-sm italic text-muted-foreground">
-                      "{client.notes}"
+                      "{group.notes}"
                     </p>
                   </div>
                 )}
@@ -158,13 +157,13 @@ export const Clients = () => {
         </DossierGrid>
       )}
 
-      {/* Add Client dialog */}
+      {/* Add Group dialog */}
       <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Add client</DialogTitle>
+            <DialogTitle>Add group</DialogTitle>
             <DialogDescription>
-              Register a client to assign domains and generate reports.
+              Name a group to organize related domains. Contact details are optional.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleSubmit} className="space-y-4">
@@ -175,9 +174,9 @@ export const Clients = () => {
               </Alert>
             )}
             <div className="space-y-2">
-              <Label htmlFor="client-name">Client / company name</Label>
+              <Label htmlFor="group-name">Group name</Label>
               <Input
-                id="client-name"
+                id="group-name"
                 className="font-sans"
                 value={formData.name}
                 onChange={(e) => setFormData({ ...formData, name: e.target.value })}
@@ -186,10 +185,10 @@ export const Clients = () => {
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="client-email">Contact email</Label>
+                <Label htmlFor="group-email">Contact email</Label>
                 <Input
                   type="email"
-                  id="client-email"
+                  id="group-email"
                   className="font-sans"
                   placeholder="Optional"
                   value={formData.contact_email}
@@ -197,9 +196,9 @@ export const Clients = () => {
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="client-phone">Phone</Label>
+                <Label htmlFor="group-phone">Phone</Label>
                 <Input
-                  id="client-phone"
+                  id="group-phone"
                   placeholder="Optional"
                   value={formData.contact_phone}
                   onChange={(e) => setFormData({ ...formData, contact_phone: e.target.value })}
@@ -207,19 +206,19 @@ export const Clients = () => {
               </div>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="client-notes">Notes</Label>
+              <Label htmlFor="group-notes">Notes</Label>
               <Textarea
-                id="client-notes"
+                id="group-notes"
                 value={formData.notes}
                 onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                placeholder="Internal notes about this client…"
+                placeholder="Internal notes about this group…"
               />
             </div>
             <DialogFooter>
               <Button variant="secondary" type="button" onClick={() => setIsAddOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit">Save client</Button>
+              <Button type="submit">Save group</Button>
             </DialogFooter>
           </form>
         </DialogContent>

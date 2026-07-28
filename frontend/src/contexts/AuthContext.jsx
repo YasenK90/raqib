@@ -6,9 +6,18 @@ const AuthContext = createContext({});
 
 const WS_STORAGE_KEY = 'sentinel_active_workspace';
 
+// Guard against any supabase-js call hanging forever (e.g. a stuck Web Lock).
+// Resolves to `fallback` if the promise doesn't settle within `ms`.
+const withTimeout = (promise, ms, fallback) =>
+    Promise.race([
+        Promise.resolve(promise).catch(() => fallback),
+        new Promise((resolve) => setTimeout(() => resolve(fallback), ms)),
+    ]);
+
+
 export const AuthProvider = ({ children }) => {
     const [user, setUser] = useState(null);
-    const [agency, setAgency] = useState(null);
+    const [workspace, setWorkspace] = useState(null);
     const [membership, setMembership] = useState(null);
     const [workspaces, setWorkspaces] = useState([]);
     const [isAdmin, setIsAdmin] = useState(false);
@@ -17,8 +26,8 @@ export const AuthProvider = ({ children }) => {
     // Helper to apply profile data from any auth endpoint
     const applyProfile = (data) => {
         setUser(data.user);
-        const ws = data.workspace || data.agency || null;
-        setAgency(ws);
+        const ws = data.workspace || null;
+        setWorkspace(ws);
         setMembership(data.membership || null);
         setIsAdmin(data.is_admin || false);
 
@@ -31,7 +40,7 @@ export const AuthProvider = ({ children }) => {
 
     const clearProfile = () => {
         setUser(null);
-        setAgency(null);
+        setWorkspace(null);
         setMembership(null);
         setWorkspaces([]);
         setIsAdmin(false);
@@ -64,7 +73,7 @@ export const AuthProvider = ({ children }) => {
         if (!ws) return;
 
         // Update state
-        setAgency({
+        setWorkspace({
             id: ws.id,
             name: ws.name,
             plan_tier: ws.plan_tier,
@@ -82,7 +91,11 @@ export const AuthProvider = ({ children }) => {
 
         async function initializeAuth() {
             try {
-                const { data: { session } } = await supabase.auth.getSession();
+                const { data: { session } } = await withTimeout(
+                    supabase.auth.getSession(),
+                    3000,
+                    { data: { session: null } }
+                );
 
                 if (session) {
                     const data = await api.auth.me();
@@ -96,10 +109,10 @@ export const AuthProvider = ({ children }) => {
 
                             // Restore previously selected workspace if different from default
                             const savedId = localStorage.getItem(WS_STORAGE_KEY);
-                            const currentId = data.workspace?.id || data.agency?.id;
+                            const currentId = data.workspace?.id;
                             if (savedId && savedId !== currentId && wsList.some(w => w.id === savedId)) {
                                 const saved = wsList.find(w => w.id === savedId);
-                                setAgency({
+                                setWorkspace({
                                     id: saved.id,
                                     name: saved.name,
                                     plan_tier: saved.plan_tier,
@@ -123,19 +136,30 @@ export const AuthProvider = ({ children }) => {
 
         initializeAuth();
 
-        // Listen for auth changes
-        const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event) => {
+        // Listen for auth changes.
+        // NOTE: the callback must NOT await other supabase-js auth calls directly.
+        // supabase-js serializes auth operations behind a per-client lock and
+        // awaits every onAuthStateChange listener *inside* the setSession/getSession
+        // that emitted the event. Our handler calls api.auth.me(), which calls
+        // supabase.auth.getSession() — re-entering the same client and deadlocking
+        // the original setSession() forever (login button stuck on "Signing in…",
+        // no navigation). Deferring the work with setTimeout(…, 0) runs it after
+        // the emitting call has released the lock. See supabase-js #762.
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
             if (!mounted) return;
 
             if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
-                try {
-                    const data = await api.auth.me();
-                    applyProfile(data);
-                    const wsList = await api.auth.workspaces().then(r => r.workspaces || []).catch(() => []);
-                    if (mounted) setWorkspaces(wsList);
-                } catch (err) {
-                    console.error('Failed to sync user data after auth event', err);
-                }
+                setTimeout(async () => {
+                    if (!mounted) return;
+                    try {
+                        const data = await api.auth.me();
+                        applyProfile(data);
+                        const wsList = await api.auth.workspaces().then(r => r.workspaces || []).catch(() => []);
+                        if (mounted) setWorkspaces(wsList);
+                    } catch (err) {
+                        console.error('Failed to sync user data after auth event', err);
+                    }
+                }, 0);
             } else if (event === 'SIGNED_OUT') {
                 clearProfile();
             }
@@ -204,7 +228,7 @@ export const AuthProvider = ({ children }) => {
 
     const value = {
         user,
-        agency,
+        workspace,
         membership,
         workspaces,
         isAdmin,
