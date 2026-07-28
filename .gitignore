@@ -42,6 +42,8 @@ coverage/
 
 # Supabase local
 .supabase/
+supabase/.branches/
+supabase/.temp/
 .omx/
 
 # Local LLM proxy config (contains api_key)

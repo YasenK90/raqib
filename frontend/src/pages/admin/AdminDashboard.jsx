@@ -75,9 +75,9 @@ export const AdminDashboard = () => {
             <DossierCell>
               <StatCard
                 label="Workspaces"
-                value={stats.totalAgencies}
+                value={stats.totalWorkspaces}
                 trend="neutral"
-                trendValue={`${stats.activeSubscriptions} active · ${stats.trialingAgencies} trialing`}
+                trendValue={`${stats.activeSubscriptions} active · ${stats.trialingWorkspaces} trialing`}
               />
             </DossierCell>
             <DossierCell>

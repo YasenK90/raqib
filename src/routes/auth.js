@@ -1,7 +1,7 @@
 'use strict';
 
 const express = require('express');
-const { supabaseAdmin } = require('../config/supabase');
+const { supabaseAdmin, supabaseAuth } = require('../config/supabase');
 const { requireAuth, stampSession } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
 const { logger } = require('../config/logger');
@@ -9,13 +9,16 @@ const { logger } = require('../config/logger');
 const log = logger.child({ component: 'auth' });
 const router = express.Router();
 
-// ── Strict rate-limiting on all auth routes (5 req/min) ────────────────────
-router.use(rateLimiter('strict'));
+// Rate limiting is applied per-route below (not blanket): the sensitive
+// credential endpoints (signup/login/forgot-password/refresh) get `strict`
+// (5/min), while the read endpoints the SPA polls on every page load
+// (/me, /workspaces) get `standard` (100/min) so normal navigation and
+// re-auth don't trip a 5/min ceiling and blank the app.
 
 // ============================================================================
 // POST /api/auth/signup — Register a new user (workspace auto-provisioned by DB trigger)
 // ============================================================================
-router.post('/signup', async (req, res) => {
+router.post('/signup', rateLimiter('strict'), async (req, res) => {
     try {
         const { email, password, workspace_name } = req.body;
 
@@ -69,7 +72,7 @@ router.post('/signup', async (req, res) => {
         const workspace = membership.workspace;
 
         // 3. Sign in to get tokens
-        const { data: signInData, error: signInError } = await supabaseAdmin.auth.signInWithPassword({
+        const { data: signInData, error: signInError } = await supabaseAuth.auth.signInWithPassword({
             email,
             password
         });
@@ -114,7 +117,7 @@ router.post('/signup', async (req, res) => {
 // ============================================================================
 // POST /api/auth/login — Authenticate and create session
 // ============================================================================
-router.post('/login', async (req, res) => {
+router.post('/login', rateLimiter('strict'), async (req, res) => {
     try {
         const { email, password } = req.body;
 
@@ -125,7 +128,7 @@ router.post('/login', async (req, res) => {
             });
         }
 
-        const { data, error } = await supabaseAdmin.auth.signInWithPassword({
+        const { data, error } = await supabaseAuth.auth.signInWithPassword({
             email,
             password
         });
@@ -177,7 +180,7 @@ router.post('/login', async (req, res) => {
 // ============================================================================
 // POST /api/auth/logout — Destroy session
 // ============================================================================
-router.post('/logout', (req, res) => {
+router.post('/logout', rateLimiter('standard'), (req, res) => {
     req.session = null;
     return res.status(200).json({ success: true, message: 'Logged out.' });
 });
@@ -185,7 +188,7 @@ router.post('/logout', (req, res) => {
 // ============================================================================
 // POST /api/auth/forgot-password — Send password reset email (Supabase)
 // ============================================================================
-router.post('/forgot-password', async (req, res) => {
+router.post('/forgot-password', rateLimiter('strict'), async (req, res) => {
     try {
         const { email } = req.body;
         if (!email || typeof email !== 'string') {
@@ -218,7 +221,7 @@ router.post('/forgot-password', async (req, res) => {
 // ============================================================================
 // POST /api/auth/refresh — Refresh access token using stored refresh token
 // ============================================================================
-router.post('/refresh', async (req, res) => {
+router.post('/refresh', rateLimiter('strict'), async (req, res) => {
     try {
         const refreshToken = req.session?.refreshToken;
 
@@ -229,7 +232,7 @@ router.post('/refresh', async (req, res) => {
             });
         }
 
-        const { data, error } = await supabaseAdmin.auth.refreshSession({
+        const { data, error } = await supabaseAuth.auth.refreshSession({
             refresh_token: refreshToken
         });
 
@@ -257,7 +260,7 @@ router.post('/refresh', async (req, res) => {
 // ============================================================================
 // GET /api/auth/me — Get current user profile + workspace
 // ============================================================================
-router.get('/me', requireAuth, async (req, res) => {
+router.get('/me', rateLimiter('standard'), requireAuth, async (req, res) => {
     try {
         // Fetch workspace via membership
         const { data: membership } = await supabaseAdmin
@@ -293,7 +296,7 @@ router.get('/me', requireAuth, async (req, res) => {
 // ============================================================================
 // GET /api/auth/workspaces — List all workspaces the user belongs to
 // ============================================================================
-router.get('/workspaces', requireAuth, async (req, res) => {
+router.get('/workspaces', rateLimiter('standard'), requireAuth, async (req, res) => {
     try {
         const { data: memberships, error } = await supabaseAdmin
             .from('memberships')

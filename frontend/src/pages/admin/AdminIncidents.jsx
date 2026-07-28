@@ -80,9 +80,9 @@ export const AdminIncidents = () => {
       ),
     },
     {
-      key: 'agency_name',
+      key: 'workspace_name',
       header: 'Workspace',
-      render: (inc) => <span className="text-muted-foreground">{inc.agency_name}</span>,
+      render: (inc) => <span className="text-muted-foreground">{inc.workspace_name}</span>,
     },
     {
       key: 'domain_url',

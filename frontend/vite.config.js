@@ -14,7 +14,9 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': {
-        target: 'http://localhost:3000',
+        // Defaults to the project's backend port (3000); override with
+        // VITE_API_TARGET when the API runs elsewhere (e.g. :3001 locally).
+        target: process.env.VITE_API_TARGET || 'http://localhost:3000',
         changeOrigin: true,
       },
     },

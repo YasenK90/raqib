@@ -1,4 +1,4 @@
-import { ShieldAlert, Activity, LockKeyhole, Building2 } from "lucide-react";
+import { ShieldAlert, Activity, LockKeyhole, FolderTree } from "lucide-react";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { DossierGrid, DossierCell } from "@/components/ui/dossier-grid";
 import { Reveal } from "@/components/ui/reveal";
@@ -12,7 +12,7 @@ const FEATURES = [
   {
     icon: Activity,
     label: "Uptime monitoring",
-    body: "Continuous availability checks catch downtime before your client does.",
+    body: "Continuous availability checks catch downtime before your visitors do.",
   },
   {
     icon: LockKeyhole,
@@ -20,9 +20,9 @@ const FEATURES = [
     body: "Expiry and validity warnings so a lapsed certificate never surprises you.",
   },
   {
-    icon: Building2,
-    label: "Multi-client management",
-    body: "Organize monitored domains per client across your whole portfolio.",
+    icon: FolderTree,
+    label: "Flexible grouping",
+    body: "Group domains by client, department, or environment — or don't group them at all.",
   },
 ];
 

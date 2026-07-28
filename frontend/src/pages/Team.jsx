@@ -173,7 +173,7 @@ function InviteDialog({ open, onClose, workspaceId, userRole, onInvited }) {
 
 /* ── Team page ── */
 export function Team() {
-  const { agency, membership } = useAuth();
+  const { workspace, membership } = useAuth();
 
   const [invitations, setInvitations] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -181,7 +181,7 @@ export function Team() {
   const [revoking, setRevoking] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
 
-  const workspaceId = membership?.workspace_id || agency?.id;
+  const workspaceId = membership?.workspace_id || workspace?.id;
   const userRole = membership?.role || 'member';
   const canManage = userRole === 'owner' || userRole === 'admin';
 
@@ -264,10 +264,10 @@ export function Team() {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[2px] bg-muted font-mono text-sm font-semibold text-muted-foreground">
-                {agency?.name?.charAt(0)?.toUpperCase() || '?'}
+                {workspace?.name?.charAt(0)?.toUpperCase() || '?'}
               </div>
               <div>
-                <p className="text-sm font-medium text-foreground">{agency?.name || 'Workspace'}</p>
+                <p className="text-sm font-medium text-foreground">{workspace?.name || 'Workspace'}</p>
                 <p className="font-mono text-[0.6875rem] uppercase tracking-[0.12em] text-muted-foreground">
                   {userRole}
                 </p>

@@ -17,29 +17,29 @@ import {
 } from '@/components/ui/select';
 import { toast } from 'sonner';
 
-// DOSSIER REGISTER (CLAUDE.md v2.2 Phase 7). Logic preserved verbatim from
-// AdminAgencies.jsx.legacy (api.admin.agencies.list/update).
+// DOSSIER REGISTER (CLAUDE.md v2.2 Phase 7). Logic preserved from
+// AdminWorkspaces.jsx (formerly AdminAgencies.jsx) — api.admin.workspaces.list/update.
 
 function statusVariant(status) {
   const map = { active: 'success', trialing: 'warning', past_due: 'down', canceled: 'pending' };
   return map[status] || 'pending';
 }
 
-export const AdminAgencies = () => {
+export const AdminWorkspaces = () => {
   const { isAdmin } = useAuth();
-  const [agencies, setAgencies] = useState([]);
+  const [workspaces, setWorkspaces] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [editData, setEditData] = useState({});
   const [saving, setSaving] = useState(false);
 
-  const fetchAgencies = async () => {
+  const fetchWorkspaces = async () => {
     try {
       setLoading(true);
       setError(null);
-      const data = await api.admin.agencies.list();
-      setAgencies(data.agencies || []);
+      const data = await api.admin.workspaces.list();
+      setWorkspaces(data.workspaces || []);
     } catch (err) {
       console.error(err);
       setError('Failed to load workspaces.');
@@ -48,24 +48,24 @@ export const AdminAgencies = () => {
     }
   };
 
-  useEffect(() => { fetchAgencies(); }, []);
+  useEffect(() => { fetchWorkspaces(); }, []);
 
-  const startEditing = (agency) => {
-    setEditingId(agency.id);
+  const startEditing = (workspace) => {
+    setEditingId(workspace.id);
     setEditData({
-      plan_tier: agency.plan_tier,
-      max_domains: agency.max_domains,
-      subscription_status: agency.subscription_status,
+      plan_tier: workspace.plan_tier,
+      max_domains: workspace.max_domains,
+      subscription_status: workspace.subscription_status,
     });
   };
 
   const handleSave = async (id) => {
     setSaving(true);
     try {
-      await api.admin.agencies.update(id, editData);
+      await api.admin.workspaces.update(id, editData);
       setEditingId(null);
       toast.success('Workspace updated');
-      fetchAgencies();
+      fetchWorkspaces();
     } catch (err) {
       toast.error('Failed to update workspace', { description: err.message });
     } finally {
@@ -89,20 +89,20 @@ export const AdminAgencies = () => {
     {
       key: 'name',
       header: 'Workspace',
-      render: (agency) => <span className="font-medium text-foreground">{agency.name}</span>,
+      render: (workspace) => <span className="font-medium text-foreground">{workspace.name}</span>,
     },
     {
       key: 'email',
       header: 'Email',
-      render: (agency) => (
-        <span className="font-mono text-[0.8rem] text-muted-foreground">{agency.email}</span>
+      render: (workspace) => (
+        <span className="font-mono text-[0.8rem] text-muted-foreground">{workspace.email}</span>
       ),
     },
     {
       key: 'plan_tier',
       header: 'Plan',
-      render: (agency) =>
-        editingId === agency.id ? (
+      render: (workspace) =>
+        editingId === workspace.id ? (
           <Select
             value={editData.plan_tier}
             onValueChange={(v) => setEditData({ ...editData, plan_tier: v })}
@@ -117,14 +117,14 @@ export const AdminAgencies = () => {
             </SelectContent>
           </Select>
         ) : (
-          <Badge variant="secondary">{agency.plan_tier}</Badge>
+          <Badge variant="secondary">{workspace.plan_tier}</Badge>
         ),
     },
     {
       key: 'domains',
       header: 'Domains',
-      render: (agency) =>
-        editingId === agency.id ? (
+      render: (workspace) =>
+        editingId === workspace.id ? (
           <Input
             type="number"
             className="h-8 w-[80px]"
@@ -134,15 +134,15 @@ export const AdminAgencies = () => {
           />
         ) : (
           <span className="font-mono text-[0.8rem] text-foreground">
-            {agency.domain_count} / {agency.max_domains}
+            {workspace.domain_count} / {workspace.max_domains}
           </span>
         ),
     },
     {
       key: 'status',
       header: 'Status',
-      render: (agency) =>
-        editingId === agency.id ? (
+      render: (workspace) =>
+        editingId === workspace.id ? (
           <Select
             value={editData.subscription_status}
             onValueChange={(v) => setEditData({ ...editData, subscription_status: v })}
@@ -158,17 +158,17 @@ export const AdminAgencies = () => {
             </SelectContent>
           </Select>
         ) : (
-          <Badge variant={statusVariant(agency.subscription_status)}>
-            {agency.subscription_status}
+          <Badge variant={statusVariant(workspace.subscription_status)}>
+            {workspace.subscription_status}
           </Badge>
         ),
     },
     {
       key: 'created_at',
       header: 'Registered',
-      render: (agency) => (
+      render: (workspace) => (
         <span className="whitespace-nowrap font-mono text-[0.8rem] text-muted-foreground">
-          {new Date(agency.created_at).toLocaleDateString()}
+          {new Date(workspace.created_at).toLocaleDateString()}
         </span>
       ),
     },
@@ -176,10 +176,10 @@ export const AdminAgencies = () => {
       key: 'actions',
       header: '',
       className: 'text-right',
-      render: (agency) =>
-        editingId === agency.id ? (
+      render: (workspace) =>
+        editingId === workspace.id ? (
           <div className="flex items-center justify-end gap-2">
-            <Button size="sm" onClick={() => handleSave(agency.id)} disabled={saving}>
+            <Button size="sm" onClick={() => handleSave(workspace.id)} disabled={saving}>
               {saving ? 'Saving…' : 'Save'}
             </Button>
             <Button variant="secondary" size="sm" onClick={() => setEditingId(null)}>
@@ -187,7 +187,7 @@ export const AdminAgencies = () => {
             </Button>
           </div>
         ) : (
-          <Button variant="secondary" size="sm" onClick={() => startEditing(agency)}>
+          <Button variant="secondary" size="sm" onClick={() => startEditing(workspace)}>
             Edit
           </Button>
         ),
@@ -205,7 +205,7 @@ export const AdminAgencies = () => {
 
       <DataTable
         columns={columns}
-        rows={agencies}
+        rows={workspaces}
         loading={loading}
         error={error}
         rowKey="id"

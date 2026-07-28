@@ -1,0 +1,69 @@
+# Supabase local development config.
+# Ports match .env / frontend/.env.local (API 54321, DB 54322, Studio 54323).
+# Docs: https://supabase.com/docs/guides/cli/config
+
+project_id = "sentinel-local"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+shadow_port = 54320
+major_version = 15
+
+[db.pooler]
+enabled = false
+port = 54329
+pool_mode = "transaction"
+default_pool_size = 20
+max_client_conn = 100
+
+[realtime]
+enabled = true
+
+# Studio (web admin UI) + its pg_meta backend fail health checks in this WSL2
+# sandbox and are not needed for app/seed testing. Re-enable if you want the UI.
+[studio]
+enabled = false
+port = 54323
+api_url = "http://127.0.0.1"
+
+# Email testing server. Captures outbound mail (magic links, confirmations)
+# so local signups never send real email. Inbucket UI on 54324.
+[inbucket]
+enabled = true
+port = 54324
+
+# Storage service fails health checks in this sandbox. Baseline screenshot
+# uploads are non-fatal (code logs a warning and continues; hashes live in the
+# DB). Disabled so the core stack starts cleanly. Re-enable for screenshot tests.
+[storage]
+enabled = false
+file_size_limit = "50MiB"
+
+[auth]
+enabled = true
+site_url = "http://localhost:5173"
+additional_redirect_urls = ["http://localhost:5173", "http://127.0.0.1:5173"]
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+refresh_token_reuse_interval = 10
+enable_signup = true
+
+[auth.email]
+enable_signup = true
+double_confirm_changes = true
+# Disabled so seeded/local signups are usable immediately without clicking a
+# confirmation link. The seed also sets email_confirm: true explicitly.
+enable_confirmations = false
+
+[auth.external.google]
+enabled = false
+
+[analytics]
+enabled = false

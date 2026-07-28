@@ -24,7 +24,7 @@ const PLANS = [
   {
     icon: Zap,
     label: "Professional",
-    price: "For growing agencies",
+    price: "For growing teams",
     featured: true,
     features: [
       "Up to 50 monitored domains",
@@ -36,7 +36,7 @@ const PLANS = [
   {
     icon: Crown,
     label: "Enterprise",
-    price: "For large portfolios",
+    price: "For large estates",
     featured: false,
     features: [
       "Up to 200 monitored domains",
@@ -55,8 +55,8 @@ export function PricingSection() {
           <SectionHeading
             as="h2"
             kicker="Plans"
-            title="Pricing that scales with your portfolio"
-            sub="Start free and upgrade as you take on more clients. See full pricing after you sign up."
+            title="Pricing that scales with your estate"
+            sub="Start free and upgrade as you add more sites. See full pricing after you sign up."
           />
         </Reveal>
         <DossierGrid cols="sm:grid-cols-3">

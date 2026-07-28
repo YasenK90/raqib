@@ -158,7 +158,7 @@ function PlanCell({ plan, currentTier, subscriptionStatus, cancelAtPeriodEnd, on
 }
 
 export const Billing = () => {
-  const { agency, refreshProfile } = useAuth();
+  const { workspace, refreshProfile } = useAuth();
 
   const [plans, setPlans] = useState(null);
   const [billing, setBilling] = useState(null);
@@ -266,8 +266,8 @@ export const Billing = () => {
     );
   }
 
-  const currentTier = billing?.plan_tier || agency?.plan_tier || 'starter';
-  const status = billing?.subscription_status || agency?.subscription_status || 'trialing';
+  const currentTier = billing?.plan_tier || workspace?.plan_tier || 'starter';
+  const status = billing?.subscription_status || workspace?.subscription_status || 'trialing';
   const statusBadge = STATUS_BADGE[status] || STATUS_BADGE.trialing;
   const periodEnd = billing?.current_period_end
     ? new Date(billing.current_period_end).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
@@ -346,7 +346,7 @@ export const Billing = () => {
             <div className="flex items-center gap-2.5">
               <span className="font-mono text-[0.6875rem] uppercase tracking-[0.15em] text-muted-foreground">Domains</span>
               <span className="font-mono text-sm font-medium text-foreground">
-                {billing?.max_domains || agency?.max_domains}
+                {billing?.max_domains || workspace?.max_domains}
               </span>
             </div>
             {periodEnd && (

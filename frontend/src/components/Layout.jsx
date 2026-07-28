@@ -48,7 +48,7 @@ const mainNav = [
 
 const adminNav = [
   { name: 'Overview',      path: '/admin',           icon: Shield },
-  { name: 'Workspaces',    path: '/admin/agencies',  icon: Building2 },
+  { name: 'Workspaces',    path: '/admin/workspaces',  icon: Building2 },
   { name: 'All Domains',   path: '/admin/domains',   icon: Globe },
   { name: 'All Incidents', path: '/admin/incidents', icon: AlertTriangle },
 ];
@@ -71,9 +71,9 @@ function BrandBlock() {
   );
 }
 
-function WorkspaceSwitcher({ agency, workspaces, onSwitch }) {
-  const initial = agency?.name?.charAt(0)?.toUpperCase() || 'W';
-  const others = (workspaces || []).filter((w) => w.id !== agency?.id);
+function WorkspaceSwitcher({ workspace, workspaces, onSwitch }) {
+  const initial = workspace?.name?.charAt(0)?.toUpperCase() || 'W';
+  const others = (workspaces || []).filter((w) => w.id !== workspace?.id);
 
   return (
     <DropdownMenu>
@@ -83,7 +83,7 @@ function WorkspaceSwitcher({ agency, workspaces, onSwitch }) {
             {initial}
           </div>
           <span className="flex-1 truncate font-mono text-[0.6875rem] font-medium uppercase tracking-[0.12em] text-foreground">
-            {agency?.name || 'Workspace'}
+            {workspace?.name || 'Workspace'}
           </span>
           <ChevronDown className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
         </button>
@@ -97,9 +97,9 @@ function WorkspaceSwitcher({ agency, workspaces, onSwitch }) {
             {initial}
           </div>
           <div className="min-w-0">
-            <p className="truncate text-sm font-medium text-foreground">{agency?.name}</p>
+            <p className="truncate text-sm font-medium text-foreground">{workspace?.name}</p>
             <p className="font-mono text-[0.6875rem] capitalize text-muted-foreground">
-              {agency?.plan_tier || 'starter'} plan
+              {workspace?.plan_tier || 'starter'} plan
             </p>
           </div>
         </div>
@@ -167,7 +167,7 @@ function NavItem({ item, onClick }) {
 }
 
 function Sidebar({ onClose }) {
-  const { agency, workspaces, isAdmin, logout, switchWorkspace } = useAuth();
+  const { workspace, workspaces, isAdmin, logout, switchWorkspace } = useAuth();
   const navigate = useNavigate();
   const handleLogout = async () => { await logout(); navigate('/login'); };
 
@@ -180,7 +180,7 @@ function Sidebar({ onClose }) {
 
       {/* Workspace switcher */}
       <div className="shrink-0 px-3 pb-2 pt-3">
-        <WorkspaceSwitcher agency={agency} workspaces={workspaces} onSwitch={switchWorkspace} />
+        <WorkspaceSwitcher workspace={workspace} workspaces={workspaces} onSwitch={switchWorkspace} />
       </div>
 
       {/* Main nav */}

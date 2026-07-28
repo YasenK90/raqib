@@ -59,11 +59,11 @@ async function sendDefacementAlert(domain, variance, screenshot) {
     const { data: workspace, error } = await supabaseAdmin
         .from('workspaces')
         .select('whatsapp_number, name')
-        .eq('id', domain.agency_id || domain.workspace_id)
+        .eq('id', domain.workspace_id)
         .single();
 
     if (error || !workspace?.whatsapp_number) {
-        log.warn({ workspaceId: domain.agency_id || domain.workspace_id }, 'No WhatsApp number for workspace, skipping');
+        log.warn({ workspaceId: domain.workspace_id }, 'No WhatsApp number for workspace, skipping');
         return;
     }
 

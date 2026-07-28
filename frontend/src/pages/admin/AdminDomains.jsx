@@ -81,9 +81,9 @@ export const AdminDomains = () => {
       ),
     },
     {
-      key: 'agency_name',
+      key: 'workspace_name',
       header: 'Workspace',
-      render: (domain) => <span className="text-muted-foreground">{domain.agency_name}</span>,
+      render: (domain) => <span className="text-muted-foreground">{domain.workspace_name}</span>,
     },
     {
       key: 'status',

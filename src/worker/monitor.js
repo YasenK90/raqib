@@ -342,7 +342,7 @@ async function logIncident(domain, type, severity, details, screenshot) {
 
     // Upload screenshot to Supabase Storage if provided
     if (screenshot) {
-        const filename = `incidents/${domain.agency_id}/${domain.id}/${Date.now()}.png`;
+        const filename = `incidents/${domain.workspace_id}/${domain.id}/${Date.now()}.png`;
         try {
             const { data, error } = await supabaseAdmin
                 .storage
@@ -365,7 +365,7 @@ async function logIncident(domain, type, severity, details, screenshot) {
         .from('incident_logs')
         .insert({
             domain_id: domain.id,
-            agency_id: domain.agency_id,
+            workspace_id: domain.workspace_id,
             type,
             severity,
             details,

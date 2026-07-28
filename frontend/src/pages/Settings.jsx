@@ -10,27 +10,27 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 
 // DOSSIER CANARY (CLAUDE.md v2.2 Phase 2): validates the full foundation stack —
 // tokens, fonts, shadcn restyles, @/ imports, Layout integration.
-// Logic preserved verbatim: api.auth.updateAgency() + refreshProfile().
+// Logic preserved verbatim: api.auth.updateWorkspace() + refreshProfile().
 
 export const Settings = () => {
-  const { agency, user, refreshProfile } = useAuth();
+  const { workspace, user, refreshProfile } = useAuth();
   const [formData, setFormData] = useState({ name: '', whatsapp_number: '' });
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
 
   useEffect(() => {
     setFormData({
-      name: agency?.name || '',
-      whatsapp_number: agency?.whatsapp_number || ''
+      name: workspace?.name || '',
+      whatsapp_number: workspace?.whatsapp_number || ''
     });
-  }, [agency]);
+  }, [workspace]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setMessage({ type: '', text: '' });
     setSaving(true);
     try {
-      await api.auth.updateAgency({
+      await api.auth.updateWorkspace({
         name: formData.name || undefined,
         whatsapp_number: formData.whatsapp_number || undefined
       });

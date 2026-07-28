@@ -73,12 +73,12 @@ export const Login = () => {
       kicker="Secure access"
       headline={
         <>
-          Your clients' sites,
+          Every site you run,
           <br />
           under constant watch.
         </>
       }
-      sub="Real-time defacement detection, uptime monitoring, and SSL tracking — built for agencies managing dozens of client websites."
+      sub="Real-time defacement detection, uptime monitoring, and SSL tracking — for one site or a thousand, whether they're yours, your clients', or your institution's."
     >
       <Reveal className="space-y-6">
         <div className="space-y-2">
@@ -107,7 +107,7 @@ export const Login = () => {
               id="login-email"
               type="email"
               className="font-sans"
-              placeholder="you@agency.com"
+              placeholder="you@company.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required

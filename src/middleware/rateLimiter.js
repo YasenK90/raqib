@@ -60,6 +60,22 @@ function rateLimiter(preset = 'standard') {
         const key = `rl:${preset}:${identifier}`;
         const now = Date.now();
 
+        // Skip Redis entirely when not ready — avoids stalling on connection retries
+        if (redis.status !== 'ready') {
+            const entry = inMemoryFallback.get(key);
+            if (entry && now - entry.start < 60000) {
+                entry.count++;
+                if (entry.count > maxTokens) {
+                    const retryAfter = Math.ceil((60000 - (now - entry.start)) / 1000);
+                    res.set('Retry-After', String(retryAfter));
+                    return res.status(429).json({ error: 'Too Many Requests', message: `Rate limit exceeded. Retry after ${retryAfter}s.` });
+                }
+            } else {
+                inMemoryFallback.set(key, { count: 1, start: now });
+            }
+            return next();
+        }
+
         try {
             const result = await redis.eval(
                 TOKEN_BUCKET_SCRIPT,

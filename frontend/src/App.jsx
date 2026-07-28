@@ -28,7 +28,7 @@ import { AcceptInvite } from './pages/AcceptInvite';
 
 // Admin Pages
 import { AdminDashboard } from './pages/admin/AdminDashboard';
-import { AdminAgencies } from './pages/admin/AdminAgencies';
+import { AdminWorkspaces } from './pages/admin/AdminWorkspaces';
 import { AdminDomains } from './pages/admin/AdminDomains';
 import { AdminIncidents } from './pages/admin/AdminIncidents';
 
@@ -61,7 +61,7 @@ export default function App() {
 
               {/* Admin Routes */}
               <Route path="/admin" element={<AdminDashboard />} />
-              <Route path="/admin/agencies" element={<AdminAgencies />} />
+              <Route path="/admin/workspaces" element={<AdminWorkspaces />} />
               <Route path="/admin/domains" element={<AdminDomains />} />
               <Route path="/admin/incidents" element={<AdminIncidents />} />
             </Route>

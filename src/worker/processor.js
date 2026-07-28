@@ -336,7 +336,7 @@ async function checkDomain(jobData, log) {
             // Trigger WhatsApp alert — uses original domain shape expected by sendDefacementAlert
             try {
                 await sendDefacementAlert(
-                    { id: domainId, url, agency_id: workspaceId },
+                    { id: domainId, url, workspace_id: workspaceId },
                     result.variance,
                     result.screenshot
                 );

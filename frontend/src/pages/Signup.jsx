@@ -24,7 +24,7 @@ const GoogleIcon = () => (
 
 export const Signup = () => {
   const [searchParams] = useSearchParams();
-  const [agencyName, setAgencyName] = useState('');
+  const [workspaceName, setWorkspaceName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -43,7 +43,7 @@ export const Signup = () => {
     }
     setIsLoading(true);
     try {
-      await signup(email, password, agencyName);
+      await signup(email, password, workspaceName);
       navigate(redirectTo);
     } catch (err) {
       setError(err.message || 'Failed to create account');
@@ -69,12 +69,12 @@ export const Signup = () => {
       kicker="Enlist"
       headline={
         <>
-          Launch your agency's
+          Launch your
           <br />
           monitoring operation.
         </>
       }
-      sub="Most agencies discover defacements days after they happen. Be the one who catches them in minutes, not days."
+      sub="Most defacements are discovered days after they happen. Be the one who catches them in minutes, not days."
     >
       <Reveal className="space-y-6">
         <div className="space-y-2">
@@ -92,14 +92,14 @@ export const Signup = () => {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="signup-agency">Workspace name</Label>
+            <Label htmlFor="signup-workspace">Workspace name</Label>
             <Input
-              id="signup-agency"
+              id="signup-workspace"
               type="text"
               className="font-sans"
               placeholder="Acme Web Solutions"
-              value={agencyName}
-              onChange={(e) => setAgencyName(e.target.value)}
+              value={workspaceName}
+              onChange={(e) => setWorkspaceName(e.target.value)}
               required
             />
           </div>

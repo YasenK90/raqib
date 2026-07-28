@@ -10,7 +10,7 @@ const log = logger.child({ component: 'billingCron' });
 
 // ============================================================================
 // 1. Trial Expiry — runs hourly
-//    Flips trialing agencies past their trial_ends_at to past_due
+//    Flips trialing workspaces past their trial_ends_at to past_due
 // ============================================================================
 async function expireTrials() {
     const jobLog = log.child({ job: 'expireTrials' });
@@ -41,7 +41,7 @@ async function expireTrials() {
 
 // ============================================================================
 // 2. Renewal / Period End — runs daily at 3 AM Dubai time
-//    For agencies whose current_period_end has passed:
+//    For workspaces whose current_period_end has passed:
 //    - If cancel_at_period_end: cancel and apply pending downgrade
 //    - Otherwise: attempt auto-renewal via saved card
 // ============================================================================

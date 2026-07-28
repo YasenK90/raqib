@@ -12,13 +12,14 @@ export function HeroSection() {
       <Reveal className="mx-auto w-full max-w-6xl space-y-8">
         <Kicker>Defacement watch</Kicker>
         <h1 className="max-w-[900px] font-display text-5xl font-medium leading-[1.1] text-foreground md:text-7xl">
-          Your clients' sites,
+          Every site you run,
           <br />
           under constant watch.
         </h1>
         <p className="max-w-[600px] text-[1.05rem] leading-[1.75] text-muted-foreground">
           Real-time defacement detection, uptime monitoring, and SSL tracking —
-          built for agencies managing dozens of client websites.
+          for one site or a thousand, whether they're yours, your clients', or
+          your institution's.
         </p>
         <div className="flex flex-wrap items-center gap-4 pt-2">
           <Button asChild variant="magnetic" size="lg">

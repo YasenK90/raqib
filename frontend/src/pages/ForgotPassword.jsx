@@ -72,7 +72,7 @@ export const ForgotPassword = () => {
                 id="forgot-email"
                 type="email"
                 className="font-sans"
-                placeholder="you@agency.com"
+                placeholder="you@company.com"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
