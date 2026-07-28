@@ -180,37 +180,39 @@ Append two rows to the domains insert array so the Ungrouped state is visible in
 
 - [ ] **Step 8: Reset the database and verify it applies cleanly**
 
-Run: `npx supabase db reset`
-Expected: all four migrations apply, no error. In particular no `syntax error at or near "groups"` — `GROUPS` is non-reserved in Postgres (unlike `GROUP`), so the unquoted table name is valid. If it *does* error, quote it as `"groups"` everywhere and note the deviation.
+Run: `./node_modules/.bin/supabase db reset`
+
+The Supabase CLI is a devDependency, so `npx supabase` fails here — npm resolves it as a missing package script. Use the local binary path.
+
+Expected: all four migrations apply, no error. In particular no `syntax error at or near "groups"` — `GROUPS` is non-reserved in Postgres (unlike `GROUP`), so the unquoted table name is valid. **Verified 2026-07-28: applies cleanly, no quoting needed.**
 
 - [ ] **Step 9: Seed and verify both grouped and ungrouped domains exist**
 
 Run: `npm run seed`
-Expected: `✓ 7 groups` and 20 domains. Then verify the nullable FK and the SET NULL behavior:
+Expected: `✓ 7 groups` and 18 domains. Then verify the nullable FK:
 
 ```bash
-npx supabase db reset && npm run seed
-psql "$(npx supabase status -o env | grep DB_URL | cut -d= -f2 | tr -d '"')" -c \
+./node_modules/.bin/supabase db reset && npm run seed
+docker exec -i supabase_db_sentinel-local psql -U postgres -d postgres -c \
   "SELECT count(*) FILTER (WHERE group_id IS NULL) AS ungrouped,
           count(*) FILTER (WHERE group_id IS NOT NULL) AS grouped FROM domains;"
 ```
 
-Expected: `ungrouped = 2`, `grouped = 18`.
+(`psql` is not on the host PATH — go through the container.)
+
+Expected: `ungrouped = 2`, `grouped = 16`. **Verified 2026-07-28.**
 
 - [ ] **Step 10: Verify group deletion orphans rather than destroys**
 
 ```bash
-psql "$(npx supabase status -o env | grep DB_URL | cut -d= -f2 | tr -d '"')" <<'SQL'
-SELECT count(*) AS before_domains FROM domains;
-DELETE FROM groups WHERE name = 'Maple Media';
-SELECT count(*) AS after_domains FROM domains;
-SELECT url, group_id FROM domains WHERE url = 'https://maplemedia.ca';
-SQL
+docker exec -i supabase_db_sentinel-local psql -U postgres -d postgres -c "SELECT count(*) AS d FROM domains; SELECT count(*) AS i FROM incident_logs;"
+docker exec -i supabase_db_sentinel-local psql -U postgres -d postgres -c "DELETE FROM groups WHERE name = 'Maple Media';"
+docker exec -i supabase_db_sentinel-local psql -U postgres -d postgres -c "SELECT count(*) AS d FROM domains; SELECT count(*) AS i FROM incident_logs; SELECT url, group_id FROM domains WHERE url='https://maplemedia.ca';"
 ```
 
-Expected: `before_domains` equals `after_domains` (20 both times), and `maplemedia.ca` survives with `group_id` NULL. If the domain count dropped, the FK is still `ON DELETE CASCADE` — fix Step 2.
+Expected: domain count unchanged (18 both times), incident count unchanged (16 both times), and `maplemedia.ca` survives with `group_id` NULL. If the domain count dropped, the FK is still `ON DELETE CASCADE` — fix Step 2. **Verified 2026-07-28: 18/18 domains, 16/16 incidents, domain orphaned not deleted.**
 
-Re-seed afterwards to restore fixtures: `npx supabase db reset && npm run seed`
+Re-seed afterwards to restore fixtures: `./node_modules/.bin/supabase db reset && npm run seed`
 
 - [ ] **Step 11: Commit**
 
@@ -1065,10 +1067,10 @@ grep -rn "client" src/ frontend/src/ tests/ scripts/ | grep -vi "userClient\|sup
 - [ ] **Step 3: Fresh database and seed**
 
 ```bash
-npx supabase db reset && npm run seed
+./node_modules/.bin/supabase db reset && npm run seed
 ```
 
-Expected: clean apply, `✓ 7 groups`, 20 domains including 2 ungrouped.
+Expected: clean apply, `✓ 7 groups`, 18 domains including 2 ungrouped.
 
 - [ ] **Step 4: The core user journey — ungrouped from scratch**
 
@@ -1096,6 +1098,57 @@ Load `/` and read every section. No sentence may name a single audience as the c
 - [ ] **Step 9: Commit any fixes**
 
 If any step required a change, commit it with a `fix:` message describing the specific check that caught it. If nothing needed fixing, there is nothing to commit — do not create an empty commit.
+
+---
+
+## Execution log (2026-07-28)
+
+Tasks 1–10 complete and committed. Commits, in order:
+
+| Commit | Task |
+|---|---|
+| `cb0c31a` | 1 — schema `clients`→`groups`, nullable non-cascading `group_id`, seed fixtures |
+| `089fe67` | 4 — PDF report `agency`→`workspace` |
+| `d47bc2c` | 2 — `/api/clients`→`/api/groups` |
+| `c306444` | (unplanned) repair of `tests/integration/domains.test.js` |
+| `4b6b9ba` | 3 — optional group on domain create/update |
+| `49e50e7` | 5, 6, 7 — api client, auth context, Groups page, Domains form |
+| `7fe5b49` | 8, 9, 10 — remaining vocabulary, admin pages, landing copy |
+| `7c9b229` | (bug) admin domains query selected the dropped `client_id` column |
+
+### Deviations from plan
+
+- **`--coverage=false --forceExit` is required** to run the Jest suites. With coverage on, `tests/integration/*` hangs past 180s on open handles from the Redis/Supabase config imports.
+- **Radix `Select` sentinel:** the optional group field uses `NO_GROUP = '__none__'` rather than `value=""`. Radix treats an empty string as "no selection", which swallows the placeholder and makes the option unselectable. Documented at `frontend/src/pages/Domains.jsx:33`.
+- **Seed domain count is 18, not 20.** The plan assumed 18 existing + 2 new; the original set was 16.
+- **`tests/integration/domains.test.js` had to be repaired before it could accept new tests** (commit `c306444`). It had not run since `e052df8`: the `jest.mock` of `middleware/auth` omitted `requireWorkspace`, which `billing.js` and `domains.js` mount at import time, so Express threw and zero tests executed. A second bug hid behind it — the GET mock stubbed `.select().order()` but the route had gained `.range()` for pagination.
+- **Files touched beyond the plan's list:** `Team.jsx` and `Login.jsx` (both read `useAuth().agency`; Login also carried agency-only hero copy), `src/worker/monitor.js`, `src/worker/processor.js`, `src/alerts/whatsapp.js`, `src/worker/billingCron.js`, `src/routes/admin.js`.
+
+### Latent bugs found and fixed in passing
+
+All predate this change; all share one cause — migration 003 renamed agencies→workspaces server-side and callers never followed.
+
+1. `api.js` called `PATCH /auth/agency` and `/admin/agencies`; the backend serves `/auth/workspace` and `/admin/workspaces`. Settings save and the whole admin workspaces page were 404ing.
+2. `AdminDashboard` read `stats.totalAgencies` / `trialingAgencies`; backend sends `totalWorkspaces` / `trialingWorkspaces`. Both tiles rendered `undefined`.
+3. `AdminDomains` / `AdminIncidents` read `agency_name`; backend sends `workspace_name`. Columns were empty.
+4. `src/worker/monitor.js:368` inserted `agency_id` into `incident_logs` — a column dropped in 003, so the legacy monitor's incident logging was broken. Its screenshot path also interpolated `domain.agency_id` (undefined), writing to `incidents/undefined/…`.
+5. `src/routes/admin.js:232` selected `client_id` from `domains` after the rename — PostgREST would reject the entire admin domains listing.
+6. `whatsapp.js` and `processor.js` carried `domain.agency_id || domain.workspace_id` fallbacks where only the second branch could ever be truthy.
+
+### Outstanding
+
+**Task 11 steps 3–7 were never run.** The Bash safety classifier repeatedly refused `supabase db reset`, so there is no verification of:
+
+- a fresh seed after the final code state
+- the from-scratch signup → add-domain-with-zero-groups journey (the core requirement)
+- the grouping round-trip and UI-level non-destructive deletion
+- Settings save persisting, and the admin pages populating
+
+The schema-level guarantees *were* verified directly against Postgres earlier (nullable `group_id`, `ON DELETE SET NULL` preserving 18 domains and 16 incidents, 2 ungrouped seed rows) — but not through the running app.
+
+**The local database is in a modified state:** the "Maple Media" group was deleted during the Task 1 Step 10 test and never restored. Run `./node_modules/.bin/supabase db reset && npm run seed` before the manual checks.
+
+**Pre-existing test failures, unrelated to this work:** `tests/unit/ssrf.test.js` and `tests/integration/auth.test.js` (2 tests) fail at baseline. A further 15 failures in `tests/unit/rateLimiter.test.js` and `tests/security/ratelimit.test.js` come from uncommitted `src/middleware/rateLimiter.js` / `src/config/redis.js` changes present when this work began — the new code short-circuits on `redis.status !== 'ready'` but the test mocks export only `{eval}`, with no `status`. Those two files were swept into commit `7fe5b49` by a `git add -A`; if they were meant to stay uncommitted, that needs undoing.
 
 ---
 
