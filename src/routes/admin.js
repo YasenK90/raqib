@@ -229,7 +229,7 @@ router.get('/domains', async (req, res) => {
 
         let query = supabaseAdmin
             .from('domains')
-            .select('id, url, is_active, last_status, last_checked_at, check_interval, consecutive_failures, workspace_id, client_id, created_at', { count: 'exact' });
+            .select('id, url, is_active, last_status, last_checked_at, check_interval, consecutive_failures, workspace_id, group_id, created_at', { count: 'exact' });
 
         if (status) {
             query = query.eq('last_status', status);
