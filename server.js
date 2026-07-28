@@ -13,7 +13,7 @@ const log = logger.child({ component: 'server' });
 // ── Route imports ────────────────────────────────────────────────────────────
 const authRoutes = require('./src/routes/auth');
 const billingRoutes = require('./src/routes/billing');
-const clientRoutes = require('./src/routes/clients');
+const groupRoutes = require('./src/routes/groups');
 const domainRoutes = require('./src/routes/domains');
 const baselineRoutes = require('./src/routes/baselines');
 const healthRoutes = require('./src/routes/health');
@@ -61,8 +61,8 @@ app.use('/api/auth', authRoutes);
 // Billing routes (has own strict rate-limiter internally)
 app.use('/api/billing', billingRoutes);
 
-// Client management routes (auth + standard rate-limit handled internally)
-app.use('/api/clients', clientRoutes);
+// Group management routes (auth + standard rate-limit handled internally)
+app.use('/api/groups', groupRoutes);
 
 // Domain management routes (auth + standard rate-limit handled internally)
 app.use('/api/domains', domainRoutes);

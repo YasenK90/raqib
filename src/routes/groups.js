@@ -5,21 +5,21 @@ const { requireAuth, requireWorkspace } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
 const { logger } = require('../config/logger');
 
-const log = logger.child({ component: 'clients' });
+const log = logger.child({ component: 'groups' });
 const router = express.Router();
 
-// All client routes require authentication + workspace + standard rate-limiting
+// All group routes require authentication + workspace + standard rate-limiting
 router.use(requireAuth);
 router.use(requireWorkspace);
 router.use(rateLimiter('standard'));
 
 // ============================================================================
-// GET /api/clients — List all clients for the authenticated agency
+// GET /api/groups — List all groups in the authenticated workspace
 // ============================================================================
 router.get('/', async (req, res) => {
     try {
         const { data, error } = await req.userClient
-            .from('clients')
+            .from('groups')
             .select(`
                 id,
                 name,
@@ -33,29 +33,29 @@ router.get('/', async (req, res) => {
 
         if (error) throw error;
 
-        // Add domain count to each client
-        const clients = (data || []).map(c => ({
-            ...c,
-            domain_count: c.domains?.length || 0,
+        // Add domain count to each group
+        const groups = (data || []).map(g => ({
+            ...g,
+            domain_count: g.domains?.length || 0,
             domains: undefined    // strip the raw join
         }));
 
-        return res.status(200).json({ success: true, clients });
+        return res.status(200).json({ success: true, groups });
     } catch (err) {
         log.error({ err }, 'List error');
-        return res.status(500).json({ error: 'Failed to fetch clients.' });
+        return res.status(500).json({ error: 'Failed to fetch groups.' });
     }
 });
 
 // ============================================================================
-// GET /api/clients/:id — Get a single client with their domains
+// GET /api/groups/:id — Get a single group with its domains
 // ============================================================================
 router.get('/:id', async (req, res) => {
     try {
         const { id } = req.params;
 
-        const { data: client, error } = await req.userClient
-            .from('clients')
+        const { data: group, error } = await req.userClient
+            .from('groups')
             .select(`
                 *,
                 domains:domains (
@@ -65,26 +65,26 @@ router.get('/:id', async (req, res) => {
             .eq('id', id)
             .single();
 
-        if (error || !client) {
-            return res.status(404).json({ error: 'Client not found.' });
+        if (error || !group) {
+            return res.status(404).json({ error: 'Group not found.' });
         }
 
-        return res.status(200).json({ success: true, client });
+        return res.status(200).json({ success: true, group });
     } catch (err) {
         log.error({ err }, 'Get error');
-        return res.status(500).json({ error: 'Failed to fetch client.' });
+        return res.status(500).json({ error: 'Failed to fetch group.' });
     }
 });
 
 // ============================================================================
-// POST /api/clients — Create a new client
+// POST /api/groups — Create a new group
 // ============================================================================
 router.post('/', async (req, res) => {
     try {
         const { name, contact_email, contact_phone, notes } = req.body;
 
         if (!name || typeof name !== 'string' || name.trim().length === 0 || name.length > 255) {
-            return res.status(400).json({ error: 'Client name is required (max 255 characters).' });
+            return res.status(400).json({ error: 'Group name is required (max 255 characters).' });
         }
         if (contact_email && (typeof contact_email !== 'string' || contact_email.length > 255)) {
             return res.status(400).json({ error: 'Email must be 255 characters or fewer.' });
@@ -96,8 +96,8 @@ router.post('/', async (req, res) => {
             return res.status(400).json({ error: 'Notes must be 5000 characters or fewer.' });
         }
 
-        const { data: client, error: insertErr } = await req.userClient
-            .from('clients')
+        const { data: group, error: insertErr } = await req.userClient
+            .from('groups')
             .insert({
                 workspace_id: req.workspace.id,
                 name: name.trim(),
@@ -110,15 +110,15 @@ router.post('/', async (req, res) => {
 
         if (insertErr) throw insertErr;
 
-        return res.status(201).json({ success: true, client });
+        return res.status(201).json({ success: true, group });
     } catch (err) {
         log.error({ err }, 'Create error');
-        return res.status(500).json({ error: 'Failed to create client.' });
+        return res.status(500).json({ error: 'Failed to create group.' });
     }
 });
 
 // ============================================================================
-// PATCH /api/clients/:id — Update a client
+// PATCH /api/groups/:id — Update a group
 // ============================================================================
 router.patch('/:id', async (req, res) => {
     try {
@@ -139,7 +139,7 @@ router.patch('/:id', async (req, res) => {
         // Validate field lengths (same constraints as POST)
         if (updates.name !== undefined) {
             if (typeof updates.name !== 'string' || updates.name.trim().length === 0 || updates.name.length > 255) {
-                return res.status(400).json({ error: 'Client name is required (max 255 characters).' });
+                return res.status(400).json({ error: 'Group name is required (max 255 characters).' });
             }
             updates.name = updates.name.trim();
         }
@@ -161,42 +161,42 @@ router.patch('/:id', async (req, res) => {
             }
         }
 
-        const { data: client, error } = await req.userClient
-            .from('clients')
+        const { data: group, error } = await req.userClient
+            .from('groups')
             .update(updates)
             .eq('id', id)
             .select()
             .single();
 
-        if (error || !client) {
-            return res.status(404).json({ error: 'Client not found.' });
+        if (error || !group) {
+            return res.status(404).json({ error: 'Group not found.' });
         }
 
-        return res.status(200).json({ success: true, client });
+        return res.status(200).json({ success: true, group });
     } catch (err) {
         log.error({ err }, 'Update error');
-        return res.status(500).json({ error: 'Failed to update client.' });
+        return res.status(500).json({ error: 'Failed to update group.' });
     }
 });
 
 // ============================================================================
-// DELETE /api/clients/:id — Delete a client (cascades to their domains)
+// DELETE /api/groups/:id — Delete a group (its domains become ungrouped)
 // ============================================================================
 router.delete('/:id', async (req, res) => {
     try {
         const { id } = req.params;
 
         const { error } = await req.userClient
-            .from('clients')
+            .from('groups')
             .delete()
             .eq('id', id);
 
         if (error) throw error;
 
-        return res.status(200).json({ success: true, message: 'Client removed.' });
+        return res.status(200).json({ success: true, message: 'Group removed.' });
     } catch (err) {
         log.error({ err }, 'Delete error');
-        return res.status(500).json({ error: 'Failed to delete client.' });
+        return res.status(500).json({ error: 'Failed to delete group.' });
     }
 });
 

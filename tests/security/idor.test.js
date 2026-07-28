@@ -122,7 +122,7 @@ const { __setContext } = require('../../src/middleware/auth');
 function buildUserClient(workspaceId, mockData = {}) {
     const domains = (mockData.domains || []).filter(d => d.workspace_id === workspaceId);
     const incidents = (mockData.incidents || []).filter(i => i.workspace_id === workspaceId);
-    const clients = (mockData.clients || []).filter(c => c.workspace_id === workspaceId);
+    const groups = (mockData.groups || []).filter(g => g.workspace_id === workspaceId);
 
     return () => ({
         from: jest.fn((table) => {
@@ -180,11 +180,11 @@ function buildUserClient(workspaceId, mockData = {}) {
                     }),
                 };
             }
-            if (table === 'clients') {
+            if (table === 'groups') {
                 return {
                     select: jest.fn().mockReturnValue({
                         order: jest.fn().mockResolvedValue({
-                            data: clients,
+                            data: groups,
                             error: null,
                         })
                     }),
@@ -206,9 +206,9 @@ const ALL_DATA = {
         { id: 'inc-a1', domain_id: 'dom-a1', workspace_id: WORKSPACE_A.id, type: 'downtime', severity: 'high' },
         { id: 'inc-b1', domain_id: 'dom-b1', workspace_id: WORKSPACE_B.id, type: 'defacement', severity: 'critical' },
     ],
-    clients: [
-        { id: 'cli-a1', name: 'Client A', workspace_id: WORKSPACE_A.id },
-        { id: 'cli-b1', name: 'Client B', workspace_id: WORKSPACE_B.id },
+    groups: [
+        { id: 'grp-a1', name: 'Group A', workspace_id: WORKSPACE_A.id },
+        { id: 'grp-b1', name: 'Group B', workspace_id: WORKSPACE_B.id },
     ],
 };
 
@@ -331,9 +331,9 @@ describe('IDOR / Cross-Workspace Isolation', () => {
         });
     });
 
-    // ── 3. Client data isolation ────────────────────────────────────────
-    describe('client data isolation', () => {
-        it('User A sees only Workspace A clients', async () => {
+    // ── 3. Group data isolation ─────────────────────────────────────────
+    describe('group data isolation', () => {
+        it('User A sees only Workspace A groups', async () => {
             __setContext(
                 USER_A,
                 WORKSPACE_A,
@@ -342,14 +342,14 @@ describe('IDOR / Cross-Workspace Isolation', () => {
             );
 
             const res = await request(app)
-                .get('/api/clients')
+                .get('/api/groups')
                 .set('Authorization', 'Bearer fake_token')
                 .set('X-Workspace-Id', WORKSPACE_A.id);
 
             expect(res.status).toBe(200);
-            const clientIds = res.body.clients.map(c => c.id);
-            expect(clientIds).toContain('cli-a1');
-            expect(clientIds).not.toContain('cli-b1');
+            const groupIds = res.body.groups.map(g => g.id);
+            expect(groupIds).toContain('grp-a1');
+            expect(groupIds).not.toContain('grp-b1');
         });
     });
 
@@ -475,11 +475,11 @@ describe('IDOR / Cross-Workspace Isolation', () => {
             expect(res.status).toBe(401);
         });
 
-        it('rejects client listing without auth token', async () => {
+        it('rejects group listing without auth token', async () => {
             __setContext(null, null, null, null);
 
             const res = await request(app)
-                .get('/api/clients')
+                .get('/api/groups')
                 .set('X-Workspace-Id', WORKSPACE_A.id);
 
             expect(res.status).toBe(401);
