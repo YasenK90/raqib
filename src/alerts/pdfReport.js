@@ -29,23 +29,23 @@ const transporter = nodemailer.createTransport({
 // ============================================================================
 
 /**
- * Generate a white-labeled weekly PDF report for an agency.
+ * Generate a white-labeled weekly PDF report for a workspace.
  *
- * @param {Object} agency — Agency record
+ * @param {Object} workspace — Workspace record
  * @param {Object[]} domains — Array of domain records with incidents
  * @param {Date} startDate — Report period start
  * @param {Date} endDate — Report period end
  * @returns {Promise<Buffer>} PDF as a buffer
  */
-function generateReport(agency, domains, startDate, endDate) {
+function generateReport(workspace, domains, startDate, endDate) {
     return new Promise((resolve, reject) => {
         try {
             const doc = new PDFDocument({
                 size: 'A4',
                 margin: 50,
                 info: {
-                    Title: `Monitoring Report — ${agency.name}`,
-                    Author: agency.name,
+                    Title: `Monitoring Report — ${workspace.name}`,
+                    Author: workspace.name,
                     Subject: 'Weekly Uptime & Security Report'
                 }
             });
@@ -62,7 +62,7 @@ function generateReport(agency, domains, startDate, endDate) {
             // ── Header ──────────────────────────────────────────────────
             doc.fontSize(24)
                 .fillColor('#1a1a2e')
-                .text(agency.name, { align: 'center' });
+                .text(workspace.name, { align: 'center' });
 
             doc.moveDown(0.3);
             doc.fontSize(14)
@@ -170,26 +170,26 @@ function generateReport(agency, domains, startDate, endDate) {
 // ============================================================================
 
 /**
- * Send the PDF report via email to the agency.
+ * Send the PDF report via email to the workspace.
  *
- * @param {Object} agency — Agency record with email
+ * @param {Object} workspace — Workspace record with email
  * @param {Buffer} pdfBuffer — Generated PDF
  * @param {Date} startDate
  * @param {Date} endDate
  */
-async function sendReport(agency, pdfBuffer, startDate, endDate) {
+async function sendReport(workspace, pdfBuffer, startDate, endDate) {
     const formatDate = (d) => new Date(d).toLocaleDateString('en-AE', {
         year: 'numeric', month: 'short', day: 'numeric'
     });
 
     const mailOptions = {
         from: process.env.SMTP_FROM || process.env.SMTP_USER,
-        to: agency.email,
+        to: workspace.email,
         subject: `Weekly Monitoring Report — ${formatDate(startDate)} to ${formatDate(endDate)}`,
         html: `
             <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
                 <h2 style="color: #1a1a2e;">Weekly Monitoring Report</h2>
-                <p>Hi ${agency.name},</p>
+                <p>Hi ${workspace.name},</p>
                 <p>Please find attached your weekly monitoring report covering
                    <strong>${formatDate(startDate)}</strong> to <strong>${formatDate(endDate)}</strong>.</p>
                 <p>This report includes uptime statistics, security alerts, and domain health
@@ -210,7 +210,7 @@ async function sendReport(agency, pdfBuffer, startDate, endDate) {
     };
 
     await transporter.sendMail(mailOptions);
-    log.info({ to: agency.email }, 'Report sent');
+    log.info({ to: workspace.email }, 'Report sent');
 }
 
 // ============================================================================
