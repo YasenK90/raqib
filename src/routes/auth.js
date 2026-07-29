@@ -5,6 +5,7 @@ const { supabaseAdmin, supabaseAuth } = require('../config/supabase');
 const { requireAuth, stampSession } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
 const { logger } = require('../config/logger');
+const { SUPPORTED_LOCALES } = require('../i18n');
 
 const log = logger.child({ component: 'auth' });
 const router = express.Router();
@@ -146,7 +147,7 @@ router.post('/login', rateLimiter('strict'), async (req, res) => {
         // Fetch workspace via membership
         const { data: membership } = await supabaseAdmin
             .from('memberships')
-            .select('workspace_id, role, workspace:workspaces(id, name, email, logo_url, whatsapp_number, subscription_status, plan_tier, max_domains, trial_ends_at, current_period_start, current_period_end, cancel_at_period_end, pending_plan_tier)')
+            .select('workspace_id, role, workspace:workspaces(id, name, email, logo_url, whatsapp_number, locale, subscription_status, plan_tier, max_domains, trial_ends_at, current_period_start, current_period_end, cancel_at_period_end, pending_plan_tier)')
             .eq('user_id', data.user.id)
             .limit(1)
             .single();
@@ -265,7 +266,7 @@ router.get('/me', rateLimiter('standard'), requireAuth, async (req, res) => {
         // Fetch workspace via membership
         const { data: membership } = await supabaseAdmin
             .from('memberships')
-            .select('workspace_id, role, workspace:workspaces(id, name, email, logo_url, whatsapp_number, subscription_status, plan_tier, max_domains, trial_ends_at, current_period_start, current_period_end, cancel_at_period_end, pending_plan_tier, created_at)')
+            .select('workspace_id, role, workspace:workspaces(id, name, email, logo_url, whatsapp_number, locale, subscription_status, plan_tier, max_domains, trial_ends_at, current_period_start, current_period_end, cancel_at_period_end, pending_plan_tier, created_at)')
             .eq('user_id', req.user.id)
             .limit(1)
             .single();
@@ -277,6 +278,9 @@ router.get('/me', rateLimiter('standard'), requireAuth, async (req, res) => {
             .filter(Boolean);
         const isAdmin = adminEmails.includes(req.user.email.toLowerCase());
 
+        // Actor's UI locale — requireAuth already resolved it, so no second query
+        const profile = { locale: req.locale };
+
         return res.status(200).json({
             success: true,
             user: {
@@ -285,6 +289,7 @@ router.get('/me', rateLimiter('standard'), requireAuth, async (req, res) => {
             },
             workspace: membership?.workspace || null,
             membership: membership ? { role: membership.role, workspace_id: membership.workspace_id } : null,
+            profile,
             is_admin: isAdmin
         });
     } catch (err) {
@@ -328,11 +333,11 @@ router.get('/workspaces', rateLimiter('standard'), requireAuth, async (req, res)
 });
 
 // ============================================================================
-// PATCH /api/auth/workspace — Update current user's workspace (name, whatsapp_number)
+// PATCH /api/auth/workspace — Update current user's workspace (name, whatsapp_number, locale)
 // ============================================================================
 router.patch('/workspace', requireAuth, async (req, res) => {
     try {
-        const allowed = ['name', 'whatsapp_number'];
+        const allowed = ['name', 'whatsapp_number', 'locale'];
         const updates = {};
         for (const field of allowed) {
             if (req.body[field] !== undefined) {
@@ -341,6 +346,11 @@ router.patch('/workspace', requireAuth, async (req, res) => {
         }
         if (Object.keys(updates).length === 0) {
             return res.status(400).json({ error: 'No valid fields to update.' });
+        }
+        // locale drives notification rendering, so an unsupported value would
+        // silently fall back at send time. Reject it here instead.
+        if (updates.locale !== undefined && !SUPPORTED_LOCALES.includes(updates.locale)) {
+            return res.status(400).json({ error: 'Unsupported locale.' });
         }
 
         // Get workspace via membership (must be owner or admin)
@@ -371,6 +381,41 @@ router.patch('/workspace', requireAuth, async (req, res) => {
     } catch (err) {
         log.error({ err }, 'Update workspace error');
         return res.status(500).json({ error: 'Failed to update workspace.' });
+    }
+});
+
+// ============================================================================
+// PATCH /api/auth/profile — Update the caller's own preferences
+// ============================================================================
+router.patch('/profile', requireAuth, async (req, res) => {
+    try {
+        const { locale } = req.body;
+
+        if (locale === undefined) {
+            return res.status(400).json({ error: 'No valid fields to update.' });
+        }
+        if (!SUPPORTED_LOCALES.includes(locale)) {
+            return res.status(400).json({ error: 'Unsupported locale.' });
+        }
+
+        // Scoped to req.user.id, so a caller can only ever update their own row.
+        // No id is taken from the request body.
+        const { data: profile, error } = await supabaseAdmin
+            .from('profiles')
+            .update({ locale })
+            .eq('user_id', req.user.id)
+            .select('locale')
+            .single();
+
+        if (error) throw error;
+        if (!profile) {
+            return res.status(404).json({ error: 'Profile not found.' });
+        }
+
+        return res.status(200).json({ success: true, profile });
+    } catch (err) {
+        log.error({ err }, 'Update profile error');
+        return res.status(500).json({ error: 'Failed to update profile.' });
     }
 });
 

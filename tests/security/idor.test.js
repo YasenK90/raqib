@@ -210,6 +210,10 @@ const ALL_DATA = {
         { id: 'grp-a1', name: 'Group A', workspace_id: WORKSPACE_A.id },
         { id: 'grp-b1', name: 'Group B', workspace_id: WORKSPACE_B.id },
     ],
+    profiles: [
+        { user_id: 'user-a', locale: 'en' },
+        { user_id: 'user-b', locale: 'ar' },
+    ],
 };
 
 describe('IDOR / Cross-Workspace Isolation', () => {
@@ -350,6 +354,39 @@ describe('IDOR / Cross-Workspace Isolation', () => {
             const groupIds = res.body.groups.map(g => g.id);
             expect(groupIds).toContain('grp-a1');
             expect(groupIds).not.toContain('grp-b1');
+        });
+    });
+
+    // ── 3b. Profile isolation ───────────────────────────────────────────
+    describe('profile isolation', () => {
+        // The write path is scoped by .eq('user_id', req.user.id) and takes no
+        // id from the request body, so cross-user writes are structurally
+        // impossible. These cover what IS reachable: bad input and no auth.
+        it('rejects an unsupported locale', async () => {
+            __setContext(
+                USER_A,
+                WORKSPACE_A,
+                { id: 'mem-a', role: 'owner', workspace_id: WORKSPACE_A.id, user_id: USER_A.id },
+                buildUserClient(WORKSPACE_A.id, ALL_DATA)
+            );
+
+            const res = await request(app)
+                .patch('/api/auth/profile')
+                .set('Authorization', 'Bearer fake_token')
+                .send({ locale: 'fr' });
+
+            expect(res.status).toBe(400);
+            expect(res.body.error).toBe('Unsupported locale.');
+        });
+
+        it('rejects a profile update without auth', async () => {
+            __setContext(null, null, null, null);
+
+            const res = await request(app)
+                .patch('/api/auth/profile')
+                .send({ locale: 'ar' });
+
+            expect(res.status).toBe(401);
         });
     });
 
