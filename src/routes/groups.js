@@ -4,6 +4,7 @@ const express = require('express');
 const { requireAuth, requireWorkspace } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
 const { logger } = require('../config/logger');
+const { t } = require('../i18n');
 
 const log = logger.child({ component: 'groups' });
 const router = express.Router();
@@ -43,7 +44,10 @@ router.get('/', async (req, res) => {
         return res.status(200).json({ success: true, groups });
     } catch (err) {
         log.error({ err }, 'List error');
-        return res.status(500).json({ error: 'Failed to fetch groups.' });
+        return res.status(500).json({
+            error: 'GroupsFetchFailed',
+            message: t('errors.groups.fetchFailed', req.locale)
+        });
     }
 });
 
