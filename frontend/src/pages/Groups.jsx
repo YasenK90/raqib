@@ -126,7 +126,7 @@ export const Groups = () => {
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
               </Button>
 
-              <h3 className="pr-8 font-sans text-base font-medium text-foreground">{group.name}</h3>
+              <h3 className="pe-8 font-sans text-base font-medium text-foreground">{group.name}</h3>
               <Badge variant="info" className="w-fit">
                 {group.domain_count} domain{group.domain_count !== 1 ? 's' : ''}
               </Badge>

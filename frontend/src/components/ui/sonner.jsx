@@ -28,17 +28,17 @@ const Toaster = ({
       toastOptions={{
         classNames: {
           toast:
-            "group toast rounded-none border border-border border-l-2 group-[.toaster]:bg-popover group-[.toaster]:text-foreground group-[.toaster]:shadow-none group-[.toaster]:font-mono",
+            "group toast rounded-none border border-border border-s-2 group-[.toaster]:bg-popover group-[.toaster]:text-foreground group-[.toaster]:shadow-none group-[.toaster]:font-mono",
           title: "group-[.toast]:font-mono group-[.toast]:text-[0.6875rem] group-[.toast]:font-semibold group-[.toast]:uppercase group-[.toast]:tracking-[0.15em]",
           description: "group-[.toast]:text-muted-foreground group-[.toast]:font-sans group-[.toast]:normal-case group-[.toast]:tracking-normal",
           actionButton:
             "group-[.toast]:bg-primary group-[.toast]:text-primary-foreground group-[.toast]:rounded-[2px] group-[.toast]:font-mono group-[.toast]:uppercase",
           cancelButton:
             "group-[.toast]:bg-muted group-[.toast]:text-muted-foreground group-[.toast]:rounded-[2px]",
-          success: "group-[.toaster]:border-l-status-healthy",
-          info: "group-[.toaster]:border-l-status-info",
-          warning: "group-[.toaster]:border-l-status-warning",
-          error: "group-[.toaster]:border-l-destructive",
+          success: "group-[.toaster]:border-s-status-healthy",
+          info: "group-[.toaster]:border-s-status-info",
+          warning: "group-[.toaster]:border-s-status-warning",
+          error: "group-[.toaster]:border-s-destructive",
         },
       }}
       {...props} />

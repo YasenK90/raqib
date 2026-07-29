@@ -144,7 +144,7 @@ export const Domains = () => {
     {
       key: 'actions',
       header: 'Actions',
-      className: 'text-right',
+      className: 'text-end',
       render: (domain) => (
         <div className="flex items-center justify-end gap-2">
           <Link to={`/domains/${domain.id}`} className="no-underline">

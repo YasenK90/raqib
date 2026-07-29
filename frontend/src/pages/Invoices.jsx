@@ -93,7 +93,7 @@ export function Invoices() {
     {
       key: 'amount',
       header: 'Amount',
-      className: 'text-right',
+      className: 'text-end',
       render: (inv) => (
         <span className="whitespace-nowrap font-mono text-[0.8rem] font-medium text-foreground">
           {formatAmount(inv.amount, inv.currency)}
@@ -111,7 +111,7 @@ export function Invoices() {
     {
       key: 'actions',
       header: '',
-      className: 'text-right',
+      className: 'text-end',
       render: (inv) =>
         inv.receipt_url ? (
           <a

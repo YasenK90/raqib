@@ -289,7 +289,7 @@ export function Team() {
               <CardTitle>
                 Pending invitations
                 {pendingInvites.length > 0 && (
-                  <span className="ml-2 font-mono text-sm font-normal text-muted-foreground">
+                  <span className="ms-2 font-mono text-sm font-normal text-muted-foreground">
                     ({pendingInvites.length})
                   </span>
                 )}
@@ -351,7 +351,7 @@ export function Team() {
           <CardHeader>
             <CardTitle className="text-muted-foreground">
               Expired invitations
-              <span className="ml-2 font-mono text-sm font-normal">({expiredInvites.length})</span>
+              <span className="ms-2 font-mono text-sm font-normal">({expiredInvites.length})</span>
             </CardTitle>
           </CardHeader>
           <CardContent className="p-0">

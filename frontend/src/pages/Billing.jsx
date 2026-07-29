@@ -299,7 +299,7 @@ export const Billing = () => {
     {
       key: 'amount',
       header: 'Amount',
-      className: 'text-right',
+      className: 'text-end',
       render: (inv) => (
         <span className="whitespace-nowrap font-mono text-[0.8rem] font-medium text-foreground">
           {formatAmount(inv.amount, inv.currency)}
@@ -359,13 +359,13 @@ export const Billing = () => {
             )}
 
             {pendingDowngrade && (
-              <Badge variant="warning" className="ml-auto">
+              <Badge variant="warning" className="ms-auto">
                 Downgrade to {pendingDowngrade} scheduled
               </Badge>
             )}
 
             {status === 'active' && currentTier !== 'starter' && (
-              <div className="ml-auto">
+              <div className="ms-auto">
                 {cancelAtPeriodEnd ? (
                   <Button variant="outline" size="sm" onClick={handleReactivate} disabled={cancelLoading}>
                     {cancelLoading ? 'Working…' : 'Reactivate subscription'}

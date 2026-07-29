@@ -161,7 +161,7 @@ export const AdminIncidents = () => {
             </SelectContent>
           </Select>
         </div>
-        <p className="ml-auto font-mono text-[0.6875rem] uppercase tracking-[0.15em] text-muted-foreground">
+        <p className="ms-auto font-mono text-[0.6875rem] uppercase tracking-[0.15em] text-muted-foreground">
           Showing {incidents.length} of {pagination?.total || 0} incidents
         </p>
       </div>

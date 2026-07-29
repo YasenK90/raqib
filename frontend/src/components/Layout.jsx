@@ -78,7 +78,7 @@ function WorkspaceSwitcher({ workspace, workspaces, onSwitch }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button className="flex w-full items-center gap-2 rounded-[2px] border border-transparent px-2 py-1.5 text-left transition-colors hover:border-border hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <button className="flex w-full items-center gap-2 rounded-[2px] border border-transparent px-2 py-1.5 text-start transition-colors hover:border-border hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[2px] bg-primary font-mono text-[0.6875rem] font-bold text-primary-foreground">
             {initial}
           </div>
@@ -155,7 +155,7 @@ function NavItem({ item, onClick }) {
         cn(
           'relative flex items-center gap-3 rounded-[2px] px-3 py-2 font-mono text-[0.6875rem] font-medium uppercase tracking-[0.12em] no-underline transition-colors',
           isActive
-            ? 'text-primary before:absolute before:inset-y-1 before:left-0 before:w-[2px] before:bg-primary'
+            ? 'text-primary before:absolute before:inset-y-1 before:start-0 before:w-[2px] before:bg-primary'
             : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'
         )
       }

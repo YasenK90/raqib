@@ -175,7 +175,7 @@ export const AdminWorkspaces = () => {
     {
       key: 'actions',
       header: '',
-      className: 'text-right',
+      className: 'text-end',
       render: (workspace) =>
         editingId === workspace.id ? (
           <div className="flex items-center justify-end gap-2">

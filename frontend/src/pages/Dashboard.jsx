@@ -273,7 +273,7 @@ export const Dashboard = () => {
                   ))}
                 </div>
               ) : recentIncidents.length > 0 ? (
-                <ScrollArea className="h-[280px] pr-3">
+                <ScrollArea className="h-[280px] pe-3">
                   <ul className="space-y-4">
                     {recentIncidents.map((inc) => (
                       <li key={inc.id} className="flex items-start gap-3 border-b border-border pb-3 last:border-0">

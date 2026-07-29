@@ -33,13 +33,15 @@ const DossierCell = React.forwardRef(({ className, to, ...props }, ref) => {
 })
 DossierCell.displayName = "DossierCell"
 
-// DossierRow — list row with BT6 pr-i left-accent hover sweep:
+// DossierRow — list row with BT6 pr-i leading-edge hover sweep:
 // a fill animates width 0→100% behind the content; gold leading edge variant available.
+// Logical start-0 / border-s so the sweep begins at the reading edge in both
+// directions — a grep for `-l-` does not find the arbitrary before:left-0.
 const DossierRow = React.forwardRef(({ className, to, gold, ...props }, ref) => {
   const rowClass = cn(
     "relative isolate block overflow-hidden transition-colors",
-    "before:absolute before:inset-y-0 before:left-0 before:-z-10 before:w-0 before:bg-accent before:transition-[width] before:duration-[250ms] hover:before:w-full",
-    gold && "before:border-l-2 before:border-primary",
+    "before:absolute before:inset-y-0 before:start-0 before:-z-10 before:w-0 before:bg-accent before:transition-[width] before:duration-[250ms] hover:before:w-full",
+    gold && "before:border-s-2 before:border-primary",
     to && "focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2",
     className
   )
