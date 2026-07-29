@@ -23,9 +23,11 @@ curves:
 
 So: pay the structural cost while the app is 18 pages, and let the content wait.
 
-The market signal reinforces it. Seed fixtures are Gulf companies with `+971` / `+966` numbers, and
-`src/alerts/*` formats every date as `en-AE` in `Asia/Dubai`. Arabic is plausibly not an expansion
-locale but a primary one.
+English stays the default and primary language; Arabic is a convenience for users who prefer it (owner
+decision, 2026-07-29). That lowers the bar for translation *coverage* but not for the plumbing — the
+structural argument above holds regardless of how much Arabic content ever ships. The market context
+that prompted the request: seed fixtures are Gulf companies with `+971` / `+966` numbers, and
+`src/alerts/*` formats every date as `en-AE` in `Asia/Dubai`.
 
 ## Decomposition
 
@@ -35,8 +37,8 @@ locale but a primary one.
 |---|---|---|---|
 | **1** | **Locale plumbing** | Schema, resolution, selectors, `dir`/`lang`, `t()` mechanism on both sides, one string proven end to end | — |
 | 2 | Backend string extraction | 117 error strings → keyed catalog; normalize error response shape | 1 |
-| 3 | Frontend i18n + RTL | i18n library choice, ~133 UI strings, full RTL pass, Arabic font stack, Arabic typographic register | 1 |
-| 4 | Arabic notification rendering | **`pdfkit` cannot shape Arabic** — see below. Emails and WhatsApp are fine. | 1 |
+| 3 | Frontend i18n + RTL | i18n library choice, ~133 UI strings, full RTL pass, Arabic font stack, Arabic typographic register. App UI only — the landing page stays English (see "Positioning") | 1 |
+| 4 | Arabic notification rendering | **`pdfkit` cannot shape Arabic** — see below. Emails and WhatsApp are fine. **Optional** given Arabic's convenience tier | 1 |
 
 ### Why #4 is separate and non-trivial
 
@@ -46,7 +48,10 @@ the shaping engine is absent. Output would be confidently wrong documents sent t
 
 Options for #4, deferred: pre-shape text before handing it to pdfkit, or replace the PDF path with
 HTML → Puppeteer (`puppeteer ^23.0.0` is already a dependency for screenshots, so the dependency cost
-is zero). Not decided here.
+is zero). Not decided here — and given Arabic's convenience tier, "PDF reports stay English" is a
+legitimate outcome rather than a failure. What is *not* acceptable is passing Arabic to pdfkit and
+shipping broken glyphs, so whichever way #4 goes, the PDF path must explicitly pin itself to English
+until shaping works.
 
 Emails (`incidentEmail.js`) and WhatsApp (`whatsapp.js`) are HTML/Unicode and render Arabic natively —
 they need only translated strings, which is #2-adjacent work.
@@ -75,9 +80,31 @@ they need only translated strings, which is #2-adjacent work.
 | User locale home | New `profiles` table | See correction below |
 | Workspace locale home | `workspaces.locale` column | Notification language belongs to the tenant |
 | Locale set | `en`, `ar` — no regional variants | MSA is correct for Gulf business use and dialect-neutral; variants double keys for near-identical content |
-| Default | `'en'` for both | Zero behavior change on deploy; Arabic is opt-in |
+| Default | `'en'` for both | See "Positioning" below |
+| Arabic tier | Convenience locale, not co-primary | Owner decision, 2026-07-29 |
 | First slice | Thin vertical, end to end | Proves the chain carries a value rather than trusting untested plumbing |
 | i18n library | **None yet** | Deferred to #3 with the real workload in hand |
+
+### Positioning: English is the product, Arabic is a convenience
+
+Confirmed by the owner 2026-07-29: English is the default and primary language. Arabic exists so
+Arabic-speaking users *can* work in Arabic, not because the product is bilingual.
+
+This is a scope constraint on the later specs, not just a default value:
+
+- **Spec #3 does not need full Arabic parity.** The app UI (the part operators use daily) is where
+  Arabic pays off. The marketing landing page can stay English-only — visitors there are pre-signup and
+  the page is the least valuable surface to translate.
+- **Spec #4 may not need to happen.** Replacing `pdfkit` or building a shaping pipeline is real work to
+  make PDFs render Arabic. For a convenience locale, English-only PDF reports are a defensible
+  shipping position. Cheaper interim option: keep the PDF English regardless of `workspaces.locale`,
+  and state that in the UI next to the notification-language selector so it isn't a silent gap.
+- **Arabic keys may lag English.** The `ar → en → key` fallback chain already handles a partial Arabic
+  catalog gracefully, so Arabic translation can land incrementally instead of as a gate.
+
+What this does *not* relax: the structural work in this spec, and the logical-CSS conversion. Those are
+cheap now and expensive later regardless of how much Arabic content ever ships — that timing argument is
+the whole reason this spec comes before more features.
 
 ### Correction: `profiles`, not `memberships.locale`
 
@@ -429,7 +456,7 @@ Inter), Cairo, Tajawal.
 
 ## Follow-ups
 
-- Specs #2, #3, #4 per the decomposition table
+- Specs #2, #3 per the decomposition table; #4 only if Arabic PDF reports turn out to be wanted
 - Per-member notification delivery, if workspaces with mixed-language members become real
 - Timezone as a `profiles` column — `Asia/Dubai` is currently hardcoded across `src/alerts/*` and
   `billingCron.js`
