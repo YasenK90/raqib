@@ -17,6 +17,7 @@ CREATE TABLE workspaces (
     email           TEXT NOT NULL UNIQUE,
     logo_url        TEXT,
     whatsapp_number TEXT,                                           -- for emergency alerts
+    locale          TEXT NOT NULL DEFAULT 'en' CHECK (locale IN ('en', 'ar')),  -- notification language
 
     -- Billing state (Tap Payments)
     subscription_status TEXT NOT NULL DEFAULT 'trialing'
@@ -191,7 +192,19 @@ CREATE INDEX idx_audit_workspace ON audit_logs (workspace_id);
 CREATE INDEX idx_audit_created   ON audit_logs (created_at DESC);
 
 -- ============================================================================
--- 9. TRIGGER: Auto-log domain changes
+-- 9. PROFILES — Per-person app preferences
+--    user_id references auth.users.id. No FK, matching the convention used by
+--    workspaces.auth_user_id and memberships.user_id.
+-- ============================================================================
+CREATE TABLE profiles (
+    user_id    UUID PRIMARY KEY,
+    locale     TEXT NOT NULL DEFAULT 'en' CHECK (locale IN ('en', 'ar')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ============================================================================
+-- 10. TRIGGER: Auto-log domain changes
 -- ============================================================================
 CREATE OR REPLACE FUNCTION log_domain_changes()
 RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
@@ -219,7 +232,7 @@ CREATE TRIGGER trg_domain_audit
     FOR EACH ROW EXECUTE FUNCTION log_domain_changes();
 
 -- ============================================================================
--- 10. ROW LEVEL SECURITY
+-- 11. ROW LEVEL SECURITY
 -- ============================================================================
 ALTER TABLE workspaces ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "workspaces_select_member" ON workspaces FOR SELECT
@@ -284,8 +297,17 @@ CREATE POLICY "invitations_insert_admin" ON invitations FOR INSERT
 CREATE POLICY "invitations_delete_admin" ON invitations FOR DELETE
     USING (workspace_id IN (SELECT workspace_id FROM memberships WHERE user_id = (select auth.uid()) AND role IN ('owner', 'admin')));
 
+-- Profiles: a user reads and updates only their own row. No INSERT policy —
+-- rows come from handle_new_user(), which is SECURITY DEFINER and bypasses RLS.
+ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "profiles_select_own" ON profiles FOR SELECT
+    USING (user_id = (select auth.uid()));
+CREATE POLICY "profiles_update_own" ON profiles FOR UPDATE
+    USING (user_id = (select auth.uid()))
+    WITH CHECK (user_id = (select auth.uid()));
+
 -- ============================================================================
--- 11. AUTO-PROVISION WORKSPACE ON SIGNUP
+-- 12. AUTO-PROVISION WORKSPACE ON SIGNUP
 -- ============================================================================
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public
@@ -301,6 +323,7 @@ BEGIN
     'trialing', 'starter', 10, NOW() + INTERVAL '14 days'
   ) RETURNING id INTO new_workspace_id;
   INSERT INTO public.memberships (workspace_id, user_id, role) VALUES (new_workspace_id, NEW.id, 'owner');
+  INSERT INTO public.profiles (user_id) VALUES (NEW.id);
   RETURN NEW;
 END;
 $$;
@@ -310,8 +333,13 @@ CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE PROCEDURE public.handle_new_user();
 
+-- Backfill profiles for users created before this table existed. Idempotent.
+INSERT INTO public.profiles (user_id)
+SELECT id FROM auth.users
+ON CONFLICT (user_id) DO NOTHING;
+
 -- ============================================================================
--- 12. AUTO-UPDATE TIMESTAMPS
+-- 13. AUTO-UPDATE TIMESTAMPS
 -- ============================================================================
 CREATE OR REPLACE FUNCTION update_updated_at()
 RETURNS TRIGGER LANGUAGE plpgsql AS $$
@@ -322,3 +350,4 @@ CREATE TRIGGER trg_workspaces_updated_at  BEFORE UPDATE ON workspaces  FOR EACH 
 CREATE TRIGGER trg_memberships_updated_at BEFORE UPDATE ON memberships FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 CREATE TRIGGER trg_groups_updated_at      BEFORE UPDATE ON groups      FOR EACH ROW EXECUTE FUNCTION update_updated_at();
 CREATE TRIGGER trg_domains_updated_at     BEFORE UPDATE ON domains     FOR EACH ROW EXECUTE FUNCTION update_updated_at();
+CREATE TRIGGER trg_profiles_updated_at    BEFORE UPDATE ON profiles    FOR EACH ROW EXECUTE FUNCTION update_updated_at();

@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const { createUserClient, supabaseAdmin } = require('../config/supabase');
 const { logger } = require('../config/logger');
+const { SUPPORTED_LOCALES, DEFAULT_LOCALE } = require('../i18n');
 
 const log = logger.child({ component: 'auth' });
 
@@ -53,6 +54,24 @@ async function requireAuth(req, res, next) {
         req.user = user;
         req.accessToken = accessToken;
         req.userClient = userClient;   // RLS-scoped client for downstream queries
+
+        // Resolve the actor's UI locale. One indexed PK lookup per authenticated
+        // request — accepted cost, stated plainly. Any failure falls back to
+        // English rather than blocking the request.
+        req.locale = DEFAULT_LOCALE;
+        try {
+            const { data: profile } = await supabaseAdmin
+                .from('profiles')
+                .select('locale')
+                .eq('user_id', user.id)
+                .single();
+            if (profile?.locale && SUPPORTED_LOCALES.includes(profile.locale)) {
+                req.locale = profile.locale;
+            }
+        } catch {
+            /* keep DEFAULT_LOCALE */
+        }
+        res.setHeader('Content-Language', req.locale);
 
         next();
     } catch (err) {

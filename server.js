@@ -6,6 +6,7 @@ require('dotenv').config();
 const express = require('express');
 const sessionConfig = require('./src/config/session');
 const { helmetMiddleware, corsMiddleware } = require('./src/middleware/security');
+const { contentLanguage } = require('./src/middleware/contentLanguage');
 const { logger } = require('./src/config/logger');
 
 const log = logger.child({ component: 'server' });
@@ -47,6 +48,10 @@ app.use(sessionConfig);
 //    Note: billing webhook uses raw body, so mount that BEFORE json parser on its route
 app.use('/api/billing/webhook', express.raw({ type: 'application/json' }));
 app.use(express.json({ limit: '1mb' }));
+
+// 6. Content-Language — stamps the default on every response; requireAuth
+//    overwrites it with the actor's locale once resolved.
+app.use(contentLanguage);
 
 // ============================================================================
 // ROUTES

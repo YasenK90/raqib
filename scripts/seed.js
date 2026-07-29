@@ -128,6 +128,14 @@ async function seed() {
     });
     console.log('  ✓ member@acme.test  (member of Acme Web Studio)');
 
+    // 5b. Locales — one workspace and one user on Arabic so both resolution
+    //     paths are observable in dev without hand-editing rows. Profiles are
+    //     created by the handle_new_user trigger, so these are UPDATEs.
+    console.log('\n── Setting locales…');
+    await admin.from('workspaces').update({ locale: 'ar' }).eq('id', wsNova.id);
+    await admin.from('profiles').update({ locale: 'ar' }).eq('user_id', owners['owner@nova.test'].id);
+    console.log('  ✓ Nova Digital workspace + owner@nova.test on ar');
+
     // 6. Groups
     console.log('\n── Inserting groups…');
     const { data: groups } = await admin.from('groups').insert([
