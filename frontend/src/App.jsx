@@ -1,6 +1,7 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './contexts/AuthContext';
+import { LocaleProvider } from './contexts/LocaleContext';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { Layout } from './components/Layout';
 // Sanctioned additive line (CLAUDE.md v2.2 Principle 2 exception):
@@ -35,42 +36,44 @@ import { AdminIncidents } from './pages/admin/AdminIncidents';
 export default function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
-        <RouteProgress />
-        <Routes>
-          {/* Public Routes */}
-          <Route path="/" element={<Landing />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/signup" element={<Signup />} />
-          <Route path="/forgot-password" element={<ForgotPassword />} />
-          <Route path="/auth/callback" element={<AuthCallback />} />
-          <Route path="/invite" element={<AcceptInvite />} />
+      <LocaleProvider>
+        <BrowserRouter>
+          <RouteProgress />
+          <Routes>
+            {/* Public Routes */}
+            <Route path="/" element={<Landing />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="/signup" element={<Signup />} />
+            <Route path="/forgot-password" element={<ForgotPassword />} />
+            <Route path="/auth/callback" element={<AuthCallback />} />
+            <Route path="/invite" element={<AcceptInvite />} />
 
-          {/* Protected Area */}
-          <Route element={<ProtectedRoute />}>
-            <Route element={<Layout />}>
-              <Route path="/dashboard" element={<Dashboard />} />
-              <Route path="/domains" element={<Domains />} />
-              <Route path="/domains/:id" element={<DomainDetail />} />
-              <Route path="/groups" element={<Groups />} />
-              <Route path="/incidents" element={<Incidents />} />
-              <Route path="/billing" element={<Billing />} />
-              <Route path="/billing/invoices" element={<Invoices />} />
-              <Route path="/settings" element={<Settings />} />
-              <Route path="/team" element={<Team />} />
+            {/* Protected Area */}
+            <Route element={<ProtectedRoute />}>
+              <Route element={<Layout />}>
+                <Route path="/dashboard" element={<Dashboard />} />
+                <Route path="/domains" element={<Domains />} />
+                <Route path="/domains/:id" element={<DomainDetail />} />
+                <Route path="/groups" element={<Groups />} />
+                <Route path="/incidents" element={<Incidents />} />
+                <Route path="/billing" element={<Billing />} />
+                <Route path="/billing/invoices" element={<Invoices />} />
+                <Route path="/settings" element={<Settings />} />
+                <Route path="/team" element={<Team />} />
 
-              {/* Admin Routes */}
-              <Route path="/admin" element={<AdminDashboard />} />
-              <Route path="/admin/workspaces" element={<AdminWorkspaces />} />
-              <Route path="/admin/domains" element={<AdminDomains />} />
-              <Route path="/admin/incidents" element={<AdminIncidents />} />
+                {/* Admin Routes */}
+                <Route path="/admin" element={<AdminDashboard />} />
+                <Route path="/admin/workspaces" element={<AdminWorkspaces />} />
+                <Route path="/admin/domains" element={<AdminDomains />} />
+                <Route path="/admin/incidents" element={<AdminIncidents />} />
+              </Route>
             </Route>
-          </Route>
 
-          {/* Catch-all */}
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
-        </Routes>
-      </BrowserRouter>
+            {/* Catch-all */}
+            <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          </Routes>
+        </BrowserRouter>
+      </LocaleProvider>
     </AuthProvider>
   );
 }

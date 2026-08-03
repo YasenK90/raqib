@@ -1,12 +1,21 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
+import { useLocale } from '../contexts/LocaleContext';
 import { api } from '../lib/api';
 import { PageHeader } from '@/components/ui/page-header';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { toast } from 'sonner';
 
 // DOSSIER CANARY (CLAUDE.md v2.2 Phase 2): validates the full foundation stack —
 // tokens, fonts, shadcn restyles, @/ imports, Layout integration.
@@ -14,16 +23,50 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 
 export const Settings = () => {
   const { workspace, user, refreshProfile } = useAuth();
+  const { locale, setLocale, t } = useLocale();
   const [formData, setFormData] = useState({ name: '', whatsapp_number: '' });
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
+  const [wsLocale, setWsLocale] = useState('en');
+  const [localeSaving, setLocaleSaving] = useState(false);
 
   useEffect(() => {
     setFormData({
       name: workspace?.name || '',
       whatsapp_number: workspace?.whatsapp_number || ''
     });
+    setWsLocale(workspace?.locale || 'en');
   }, [workspace]);
+
+  // Personal UI language. Optimistic in LocaleContext, so the interface
+  // switches immediately and rolls back if the write fails.
+  const handleLocaleChange = async (next) => {
+    try {
+      await setLocale(next);
+      toast.success(t('settings.language.saved'));
+    } catch {
+      toast.error(t('settings.language.failed'));
+    }
+  };
+
+  // Workspace notification language — governs emails and WhatsApp alerts sent
+  // to the workspace address, NOT what this user sees. Deliberately a separate
+  // control: one shared inbox cannot receive two languages.
+  const handleWorkspaceLocaleChange = async (next) => {
+    const previous = wsLocale;
+    setWsLocale(next);
+    setLocaleSaving(true);
+    try {
+      await api.auth.updateWorkspace({ locale: next });
+      await refreshProfile();
+      toast.success(t('settings.language.saved'));
+    } catch {
+      setWsLocale(previous);
+      toast.error(t('settings.language.failed'));
+    } finally {
+      setLocaleSaving(false);
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -112,6 +155,44 @@ export const Settings = () => {
             </Button>
           </CardFooter>
         </form>
+      </Card>
+
+      {/* ── Language preferences ── */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Language</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          {/* User UI locale */}
+          <div className="space-y-2">
+            <Label htmlFor="settings-ui-locale">{t('settings.language.label')}</Label>
+            <Select value={locale} onValueChange={handleLocaleChange}>
+              <SelectTrigger id="settings-ui-locale" className="w-48">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="en">English</SelectItem>
+                <SelectItem value="ar">العربية</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-sm text-muted-foreground">{t('settings.language.help')}</p>
+          </div>
+
+          {/* Workspace notification locale */}
+          <div className="space-y-2">
+            <Label htmlFor="settings-ws-locale">{t('settings.notificationLanguage.label')}</Label>
+            <Select value={wsLocale} onValueChange={handleWorkspaceLocaleChange} disabled={localeSaving}>
+              <SelectTrigger id="settings-ws-locale" className="w-48">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="en">English</SelectItem>
+                <SelectItem value="ar">العربية</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-sm text-muted-foreground">{t('settings.notificationLanguage.help')}</p>
+          </div>
+        </CardContent>
       </Card>
     </div>
   );

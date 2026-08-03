@@ -48,6 +48,7 @@ export const api = {
         me: () => fetchApi('/auth/me'),
         forgotPassword: (email) => fetchApi('/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) }),
         updateWorkspace: (data) => fetchApi('/auth/workspace', { method: 'PATCH', body: JSON.stringify(data) }),
+        updateProfile: (data) => fetchApi('/auth/profile', { method: 'PATCH', body: JSON.stringify(data) }),
         workspaces: () => fetchApi('/auth/workspaces'),
     },
 

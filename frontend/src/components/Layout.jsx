@@ -15,6 +15,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useLocale } from '../contexts/LocaleContext';
 import { api } from '../lib/api';
 import { cn } from '@/lib/utils';
 import { Kicker } from '@/components/ui/kicker';
@@ -36,11 +37,14 @@ import { Toaster } from '@/components/ui/sonner';
 // on active, kicker group labels, mono wordmark + italic serif tagline (BT6 nav),
 // DropdownMenu workspace switcher, Sheet mobile sidebar + blur topbar.
 
+// `key` is a translation key resolved at render time — this array is at module
+// scope so it cannot call useLocale() itself. `name` stays as the fallback for
+// entries not yet translated (spec #3 adds the rest).
 const mainNav = [
   { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
   { name: 'Domains',   path: '/domains',   icon: Globe },
   { name: 'Incidents', path: '/incidents', icon: AlertTriangle },
-  { name: 'Groups',    path: '/groups',    icon: FolderTree },
+  { name: 'Groups',    path: '/groups',    icon: FolderTree, key: 'nav.groups' },
   { name: 'Team',      path: '/team',      icon: UserPlus },
   { name: 'Billing',   path: '/billing',   icon: CreditCard },
   { name: 'Settings',  path: '/settings',  icon: SettingsIcon },
@@ -146,6 +150,7 @@ function TrialBanner() {
 
 function NavItem({ item, onClick }) {
   const ItemIcon = item.icon;
+  const { t } = useLocale();
   return (
     <NavLink
       to={item.path}
@@ -161,7 +166,7 @@ function NavItem({ item, onClick }) {
       }
     >
       <ItemIcon size={16} aria-hidden="true" />
-      {item.name}
+      {item.key ? t(item.key) : item.name}
     </NavLink>
   );
 }

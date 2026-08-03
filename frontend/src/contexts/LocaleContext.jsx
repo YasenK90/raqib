@@ -1,0 +1,128 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { useAuth } from './AuthContext';
+import { api } from '../lib/api';
+import en from '../i18n/catalogs/en';
+import ar from '../i18n/catalogs/ar';
+
+// Mirrors src/i18n/index.js on the backend. No i18n library yet — that choice
+// belongs in spec #3 with the real 133-string workload in hand. What matters
+// here is the CALL SIGNATURE: t('some.key') is the contract, so swapping the
+// implementation later leaves every call site intact.
+const CATALOGS = { en, ar };
+const SUPPORTED_LOCALES = ['en', 'ar'];
+const DEFAULT_LOCALE = 'en';
+const STORAGE_KEY = 'sentinel:locale';
+
+const LocaleContext = createContext(null);
+
+function readCachedLocale() {
+  // Cached so an Arabic user does not see a flash of English while
+  // /auth/me is in flight.
+  try {
+    const cached = localStorage.getItem(STORAGE_KEY);
+    return SUPPORTED_LOCALES.includes(cached) ? cached : DEFAULT_LOCALE;
+  } catch {
+    return DEFAULT_LOCALE;
+  }
+}
+
+export function LocaleProvider({ children }) {
+  const { user, profile } = useAuth();
+  const [locale, setLocaleState] = useState(readCachedLocale);
+
+  // The server profile is authoritative once it arrives — it overrides the
+  // cache, which may be stale if the locale was changed on another device.
+  //
+  // On logout (user goes null) the cache is cleared and we fall back to
+  // English: otherwise an Arabic user's preference would leak to whoever logs
+  // in next on the same browser.
+  useEffect(() => {
+    if (!user) {
+      setLocaleState(DEFAULT_LOCALE);
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+      } catch {
+        /* storage unavailable — in-memory state still correct */
+      }
+      return;
+    }
+
+    const serverLocale = profile?.locale;
+    if (serverLocale && SUPPORTED_LOCALES.includes(serverLocale)) {
+      setLocaleState(serverLocale);
+      try {
+        localStorage.setItem(STORAGE_KEY, serverLocale);
+      } catch {
+        /* storage unavailable — in-memory state still correct */
+      }
+    }
+  }, [user, profile?.locale]);
+
+  const dir = locale === 'ar' ? 'rtl' : 'ltr';
+
+  // dir/lang belong on <html>, not a wrapper div: scrollbar placement, native
+  // form control rendering, and text-selection behaviour all key off the root
+  // element.
+  useEffect(() => {
+    document.documentElement.setAttribute('dir', dir);
+    document.documentElement.setAttribute('lang', locale);
+  }, [dir, locale]);
+
+  const setLocale = useCallback(async (next) => {
+    if (!SUPPORTED_LOCALES.includes(next)) return;
+
+    const previous = locale;
+    // Optimistic: the UI switches immediately, then rolls back if the write
+    // fails. A language toggle that lags a network round-trip feels broken.
+    setLocaleState(next);
+    try {
+      localStorage.setItem(STORAGE_KEY, next);
+    } catch {
+      /* storage unavailable */
+    }
+
+    try {
+      await api.auth.updateProfile({ locale: next });
+    } catch (err) {
+      setLocaleState(previous);
+      try {
+        localStorage.setItem(STORAGE_KEY, previous);
+      } catch {
+        /* storage unavailable */
+      }
+      throw err;
+    }
+  }, [locale]);
+
+  const t = useCallback((key, params = {}) => {
+    const catalog = CATALOGS[locale] || CATALOGS[DEFAULT_LOCALE];
+    let template = catalog[key];
+
+    if (template === undefined && locale !== DEFAULT_LOCALE) {
+      template = CATALOGS[DEFAULT_LOCALE][key];
+    }
+    if (template === undefined) {
+      // Never throw, never return empty: a rendered key is ugly enough to get
+      // noticed and fixed, where a blank is an invisible bug.
+      console.warn(`[i18n] missing translation key: ${key}`);
+      return key;
+    }
+
+    return template.replace(/\{(\w+)\}/g, (match, name) =>
+      params[name] !== undefined ? String(params[name]) : match
+    );
+  }, [locale]);
+
+  const value = useMemo(
+    () => ({ locale, dir, setLocale, t, supportedLocales: SUPPORTED_LOCALES }),
+    [locale, dir, setLocale, t]
+  );
+
+  return <LocaleContext.Provider value={value}>{children}</LocaleContext.Provider>;
+}
+
+export function useLocale() {
+  const ctx = useContext(LocaleContext);
+  if (!ctx) throw new Error('useLocale must be used within a LocaleProvider');
+  return ctx;
+}

@@ -18,6 +18,7 @@ const withTimeout = (promise, ms, fallback) =>
 export const AuthProvider = ({ children }) => {
     const [user, setUser] = useState(null);
     const [workspace, setWorkspace] = useState(null);
+    const [profile, setProfile] = useState(null);
     const [membership, setMembership] = useState(null);
     const [workspaces, setWorkspaces] = useState([]);
     const [isAdmin, setIsAdmin] = useState(false);
@@ -28,6 +29,7 @@ export const AuthProvider = ({ children }) => {
         setUser(data.user);
         const ws = data.workspace || null;
         setWorkspace(ws);
+        setProfile(data.profile || null);
         setMembership(data.membership || null);
         setIsAdmin(data.is_admin || false);
 
@@ -41,6 +43,7 @@ export const AuthProvider = ({ children }) => {
     const clearProfile = () => {
         setUser(null);
         setWorkspace(null);
+        setProfile(null);
         setMembership(null);
         setWorkspaces([]);
         setIsAdmin(false);
@@ -229,6 +232,7 @@ export const AuthProvider = ({ children }) => {
     const value = {
         user,
         workspace,
+        profile,
         membership,
         workspaces,
         isAdmin,
