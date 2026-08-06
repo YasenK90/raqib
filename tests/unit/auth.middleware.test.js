@@ -20,7 +20,10 @@ describe('Auth Middleware', () => {
         };
         res = {
             status: jest.fn().mockReturnThis(),
-            json: jest.fn()
+            json: jest.fn(),
+            // requireAuth stamps Content-Language from the resolved locale.
+            // Real Express responses always have setHeader; the double needs it too.
+            setHeader: jest.fn()
         };
         next = jest.fn();
         jest.clearAllMocks();
