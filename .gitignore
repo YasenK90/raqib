@@ -6,6 +6,9 @@ node_modules/
 .env.local
 .env.production
 
+# Local dev compose override (publishes Redis on loopback for host-run API/worker)
+docker-compose.override.yml
+
 # Build artifacts
 build/
 Release/

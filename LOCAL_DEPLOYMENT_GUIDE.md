@@ -195,14 +195,52 @@ cd frontend && npm install && cd ..
 
 ### Step 2: Start Redis (Required)
 
-You need Redis running locally. Choose one method:
+In hybrid dev mode the API and worker run on your **host** while Redis runs in
+Docker, so Redis must be reachable at `127.0.0.1:6379` (the `REDIS_URL` set in
+Step 3). The `redis` service in `docker-compose.yml` deliberately publishes no
+host port — in full-Docker mode the API and worker share the `sentinel` network
+and reach it at `redis://redis:6379`, so exposing it on the host would be
+needless attack surface.
 
-**Option A: Using Docker (easiest)**
-```bash
-docker run -d --name redis -p 6379:6379 redis:7-alpine redis-server --appendonly yes
+To bridge that gap for local dev, create `docker-compose.override.yml` in the
+repo root. Compose merges it automatically, and it is gitignored so it can never
+reach a deploy:
+
+```yaml
+services:
+  redis:
+    ports:
+      - "127.0.0.1:6379:6379"
 ```
 
-**Option B: Install Redis locally**
+Then start Redis:
+
+```bash
+docker compose up -d redis
+```
+
+Verify it is reachable from the host:
+
+```bash
+docker exec sentinel-redis redis-cli ping   # → PONG  (server is alive)
+ss -ltn | grep 6379                         # → 127.0.0.1:6379  (host can reach it)
+```
+
+Both checks matter: the first only proves Redis is alive *inside* the container,
+the second proves the port is actually published to your host. A container
+reported as `healthy` can still be unreachable — its healthcheck runs internally.
+
+> **Bind to `127.0.0.1`, never `0.0.0.0`.** This Redis has no password, so a
+> `-p 6379:6379` mapping (the unqualified form) would expose it to your entire
+> LAN. Keep the `127.0.0.1:` prefix.
+
+**If you skip this step**, the API and worker log `ECONNREFUSED 127.0.0.1:6379`
+on a ~2s retry loop from `src/config/redis.js` and `src/worker/queue.js`, and
+`GET /health` reports `"redis":"disconnected"` with HTTP 503.
+
+<details>
+<summary>Alternative: install Redis directly on the host</summary>
+
 ```bash
 # Ubuntu/Debian
 sudo apt-get install redis-server
@@ -212,6 +250,12 @@ sudo systemctl start redis
 brew install redis
 brew services start redis
 ```
+
+Set `--maxmemory-policy noeviction` if you tune `maxmemory`; BullMQ requires it,
+otherwise Redis can silently evict queued domain-check jobs under memory
+pressure. The Docker path above already sets this.
+
+</details>
 
 ### Step 3: Configure Environment Variables
 
@@ -423,18 +467,46 @@ docker compose logs -f worker  # Docker
 
 ### Issue: Redis Connection Failed
 
-**Symptoms**: `Error: connect ECONNREFUSED 127.0.0.1:6379`
+**Symptoms**: `Error: connect ECONNREFUSED 127.0.0.1:6379`, repeating every ~2s
+from `component: "redis"` and `Domain check queue error`. `GET /health` returns
+HTTP 503 with `"redis":"disconnected"`.
 
-**Solution**:
+**Most common cause**: Redis is running in Docker but not published to the host,
+so nothing is listening on `127.0.0.1:6379`. The container being `healthy` does
+**not** mean the host can reach it — the healthcheck runs *inside* the container.
+
+**Diagnose** — work outward from the container:
 ```bash
-# Check if Redis is running
-redis-cli ping  # Should return "PONG"
-
-# If not running:
-docker start redis  # If using Docker
-# or
-sudo systemctl start redis  # If installed locally
+docker exec sentinel-redis redis-cli ping   # server alive?      → PONG
+ss -ltn | grep 6379                         # host listener?     → 127.0.0.1:6379
+docker port sentinel-redis                  # published ports?   → 6379/tcp -> 127.0.0.1:6379
 ```
+
+If the first succeeds but the second prints nothing, you are missing the port
+publish — create `docker-compose.override.yml` per Step 2, then:
+
+```bash
+docker compose up -d redis
+```
+
+The API and worker reconnect on their own within seconds (`src/config/redis.js`
+retries with a capped backoff); no restart needed.
+
+**Other causes**:
+```bash
+# Redis genuinely not running
+docker compose up -d redis
+sudo systemctl start redis   # if installed on the host instead
+
+# REDIS_URL points somewhere else — in hybrid dev it must be the host loopback,
+# not the in-network name (redis://redis:6379 only works from inside Compose)
+grep REDIS_URL .env          # → redis://127.0.0.1:6379
+```
+
+**Health check hangs with no response at all** (curl times out, zero bytes):
+that is usually *not* Redis. Check whether the API process is suspended rather
+than running — `ps -o pid,stat,args -p <pid>` showing state `T` means it was
+stopped by job control (a stray Ctrl+Z). Resume it with `kill -CONT <pid>`.
 
 ### Issue: Supabase Connection Failed
 
