@@ -16,7 +16,11 @@ services:
     restart: unless-stopped
     volumes:
       - redis_data:/data
-    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    # noeviction is required by BullMQ: under memory pressure an eviction
+    # policy such as allkeys-lru would silently discard queued domain-check
+    # jobs, so checks would go missing with no error. With noeviction, Redis
+    # instead rejects writes once maxmemory is hit — a loud failure we can see.
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction
     networks:
       - sentinel
     healthcheck:
