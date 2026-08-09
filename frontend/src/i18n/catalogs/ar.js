@@ -1,17 +1,24 @@
-// Arabic UI catalog.
+// Arabic UI catalog — Modern Standard Arabic.
 //
-// Arabic is a convenience locale, not co-primary (see the Positioning section
-// of the spec). A key missing here falls back to English, then to the key
-// itself — so a partial catalog degrades gracefully and Arabic coverage can
-// land incrementally without gating anything.
+// Keys mirror en.js exactly. A missing key falls back to English rather than
+// rendering the raw key (see t() in ../index.js), so a partial translation
+// degrades to a bilingual UI instead of a broken one.
 //
-// TYPOGRAPHY WARNING (spec #3 owns the fix): the dossier design language
-// applies `uppercase` + `tracking-[0.25em]` to nav items, kickers, buttons and
-// table headers. Arabic has no uppercase (the utility is a no-op) and
-// letterspacing SEVERS Arabic letter joining, rendering words as disconnected
-// glyphs. Native readers read that as broken text, not styling. Until spec #3
-// defines an Arabic typographic register, expect these labels to look wrong.
+// CONVENTIONS
+// • Register: MSA, formal but not stiff — this is an operations console, and
+//   operators read it under time pressure.
+// • Imperatives are second-person masculine singular (احفظ, ألغِ), the
+//   conventional neutral form for Arabic UI copy.
+// • Latin technical tokens stay Latin: SSL, WhatsApp, PDF, URL. Transliterating
+//   these ("إس إس إل") helps nobody — operators know them in Latin, and they
+//   also appear that way in certificate errors and vendor dashboards.
+// • Digits stay Western (0-9), matching the mono data cells and the numbers in
+//   the API payloads operators cross-reference.
+//
+// REVIEW markers flag choices a native security reviewer should settle. They
+// are genuine terminology forks, not filler — each names the alternative.
 export default {
+  // ── Navigation ──────────────────────────────────────────────────────
   'nav.dashboard': 'لوحة التحكم',
   'nav.domains': 'النطاقات',
   'nav.incidents': 'الحوادث',
@@ -19,12 +26,228 @@ export default {
   'nav.team': 'الفريق',
   'nav.billing': 'الفواتير',
   'nav.settings': 'الإعدادات',
+  'nav.section.monitor': 'المراقبة',
+  'nav.section.admin': 'الإدارة',
+  'nav.openMenu': 'فتح القائمة',
+  'nav.signOut': 'تسجيل الخروج',
 
+  // ── Shared vocabulary ───────────────────────────────────────────────
+  'common.save': 'حفظ',
+  'common.saveChanges': 'حفظ التغييرات',
+  'common.cancel': 'إلغاء',
+  'common.delete': 'حذف',
+  'common.edit': 'تعديل',
+  'common.view': 'عرض',
+  'common.done': 'تم',
+  'common.close': 'إغلاق',
+  'common.search': 'بحث',
+  'common.loading': 'جارٍ التحميل',
+  'common.error': 'خطأ',
+  'common.success': 'تم بنجاح',
+  'common.failed': 'فشل',
+  'common.status': 'الحالة',
+  'common.type': 'النوع',
+  'common.plan': 'الخطة',
+  'common.actions': 'الإجراءات',
+  'common.optional': 'اختياري',
+  'common.yes': 'نعم',
+  'common.no': 'لا',
+  'common.email': 'البريد الإلكتروني',
+  'common.password': 'كلمة المرور',
+  'common.phone': 'الهاتف',
+  'common.notes': 'ملاحظات',
+  'common.previousPage': 'الصفحة السابقة',
+  'common.nextPage': 'الصفحة التالية',
+  'common.fetchFailed': 'فشل تحميل البيانات',
+
+  // ── Auth ────────────────────────────────────────────────────────────
+  'auth.signIn': 'تسجيل الدخول',
+  'auth.welcomeBack': 'مرحبًا بعودتك',
+  'auth.signInSubtitle': 'سجّل الدخول لإدارة النطاقات التي تراقبها',
+  'auth.kicker.secureAccess': 'دخول آمن',
+  'auth.createAccount': 'إنشاء حساب',
+  'auth.createYourAccount': 'أنشئ حسابك',
+  'auth.signupSubtitle': 'ابدأ بمراقبة نطاقات عملائك',
+  'auth.workEmail': 'بريد العمل الإلكتروني',
+  'auth.workspaceName': 'اسم مساحة العمل',
+  'auth.passwordHint': 'يجب أن تتكون من 8 أحرف على الأقل',
+  'auth.forgotPassword': 'إعادة تعيين كلمة المرور',
+  'auth.kicker.recovery': 'الاستعادة',
+  'auth.linkSent': 'تم إرسال الرابط',
+  'auth.authenticating': 'جارٍ التحقق',
+  'auth.goToLogin': 'الانتقال إلى تسجيل الدخول',
+  'auth.goToDashboard': 'الانتقال إلى لوحة التحكم',
+  // Placeholders stay Latin — they are literal input examples.
+  'auth.placeholder.email': 'you@company.com',
+  'auth.placeholder.workspace': 'Acme Web Solutions',
+  'auth.placeholder.contactEmail': 'hello@acme.com',
+
+  // ── Invitations ─────────────────────────────────────────────────────
+  'auth.invite.title': 'دعوة',
+  'auth.invite.invalidLink': 'رابط الدعوة غير صالح',
+  'auth.invite.invalid': 'رابط غير صالح',
+  'auth.invite.accepting': 'جارٍ القبول',
+  'auth.invite.accepted': 'تم القبول',
+  'auth.invite.joining': 'جارٍ الانضمام إلى مساحة العمل',
+  'auth.invite.welcome': 'مرحبًا بك في الفريق',
+  'auth.invite.failed': 'فشلت الدعوة',
+
+  // ── Settings ────────────────────────────────────────────────────────
+  'settings.title': 'الإعدادات',
+  'settings.kicker': 'مساحة العمل',
+  'settings.profileInformation': 'معلومات الحساب',
+  'settings.workspaceName': 'اسم مساحة العمل',
+  'settings.adminEmail': 'بريد المسؤول الإلكتروني',
+  'settings.adminEmailHelp':
+    'مرتبط بحساب الدخول. لتغييره استخدم مزوّد المصادقة الخاص بك.',
+  'settings.whatsappNumber': 'رقم تنبيهات WhatsApp',
+  'settings.whatsappHelp':
+    'الرقم الذي يستقبل تنبيهات الحوادث عبر WhatsApp. استخدم الصيغة الدولية.',
+  'settings.placeholder.workspace': 'اسم مساحة العمل',
+  'settings.placeholder.whatsapp': 'مثال: +966501234567',
   'settings.language.label': 'لغة العرض',
   'settings.language.help': 'تغيّر لغة الواجهة لحسابك فقط.',
-  'settings.notificationLanguage.label': 'لغة التنبيهات',
+  'settings.notificationLanguage.label': 'لغة الإشعارات',
   'settings.notificationLanguage.help':
-    'لغة رسائل البريد وتنبيهات واتساب المُرسلة لمساحة العمل هذه. تبقى تقارير PDF بالإنجليزية.',
+    'لغة رسائل الحوادث عبر البريد وWhatsApp لمساحة العمل هذه. تبقى تقارير PDF بالإنجليزية.',
   'settings.language.saved': 'تم تحديث اللغة.',
-  'settings.language.failed': 'تعذّر تحديث اللغة.',
+  'settings.language.failed': 'فشل تحديث اللغة.',
+  // Language names appear in their own language, as is conventional in
+  // language pickers — an Arabic reader looking for English scans for
+  // "English", not "الإنجليزية".
+  'settings.language.english': 'English',
+  'settings.language.arabic': 'العربية',
+
+  // ── Domains ─────────────────────────────────────────────────────────
+  'domains.title': 'النطاقات',
+  'domains.kicker': 'الأسطول',
+  'domains.add': 'إضافة نطاق',
+  'domains.delete': 'حذف النطاق',
+  'domains.websiteUrl': 'رابط الموقع',
+  'domains.group': 'المجموعة',
+  'domains.noGroup': 'بدون مجموعة',
+  'domains.lastChecked': 'آخر فحص',
+  'domains.checkNow': 'افحص الآن',
+  'domains.checkQueued': 'تمت إضافة الفحص إلى القائمة',
+  'domains.backToDomains': 'العودة إلى النطاقات',
+  'domains.overview': 'نظرة عامة',
+  'domains.statusOverview': 'نظرة عامة على الحالة',
+  // REVIEW: 'خط الأساس' is the literal calque for "baseline". Alternative:
+  // 'النسخة المرجعية' (reference copy), which describes the stored snapshot
+  // more concretely for a non-specialist.
+  'domains.baseline': 'خط الأساس',
+  'domains.sslCertificate': 'شهادة SSL',
+  'domains.incidentHistory': 'سجل الحوادث',
+  'domains.settings': 'إعدادات النطاق',
+  'domains.placeholder.url': 'https://example.com',
+  'domains.unit.one': 'نطاق',
+  'domains.unit.other': 'نطاقات',
+
+  // ── Domain status ───────────────────────────────────────────────────
+  'domains.status.online': 'متصل',
+  'domains.status.offline': 'غير متصل',
+  // REVIEW: defacement is the product's core concept and the hardest term.
+  // 'مُشوَّه' = visually disfigured, the closest single-word rendering and
+  // what security press uses. Alternatives: 'تم اختراقه' (was breached —
+  // accurate but broader, implies more than page defacement), or
+  // 'تم تشويه الصفحة' (the page was defaced — clearer, but too long for a
+  // status badge). Same fork drives incidents.type.defacement below.
+  'domains.status.defaced': 'مُشوَّه',
+  'domains.status.paused': 'موقوف',
+  'domains.status.pending': 'قيد الانتظار',
+  'domains.status.sslWarning': 'تحذير SSL',
+  'domains.status.all': 'جميع الحالات',
+  'domains.status.filter': 'تصفية بالحالة',
+
+  // ── Incidents ───────────────────────────────────────────────────────
+  'incidents.title': 'سجل الحوادث',
+  'incidents.kicker': 'الإشارات',
+  'incidents.severity': 'الخطورة',
+  'incidents.allSeverities': 'جميع مستويات الخطورة',
+  'incidents.allTypes': 'جميع الأنواع',
+  'incidents.unit.one': 'حادث',
+  'incidents.unit.other': 'حوادث',
+  // Placeholders keep Latin braces; only the connecting word is translated.
+  'incidents.countOf': '{shown} من {total}',
+
+  'incidents.severity.critical': 'حرج',
+  'incidents.severity.high': 'مرتفع',
+  'incidents.severity.medium': 'متوسط',
+  'incidents.severity.low': 'منخفض',
+
+  // REVIEW: see domains.status.defaced — keep both renderings consistent.
+  'incidents.type.defacement': 'تشويه',
+  'incidents.type.downtime': 'انقطاع',
+  'incidents.type.sslExpiry': 'انتهاء شهادة SSL',
+  'incidents.type.sslWarning': 'تحذير SSL',
+
+  // ── Groups ──────────────────────────────────────────────────────────
+  'groups.title': 'المجموعات',
+  'groups.add': 'إضافة مجموعة',
+  'groups.delete': 'حذف المجموعة',
+  'groups.name': 'اسم المجموعة',
+  'groups.contactEmail': 'بريد التواصل الإلكتروني',
+  'groups.save': 'حفظ المجموعة',
+  'groups.placeholder.notes': 'ملاحظات داخلية عن هذه المجموعة…',
+
+  // ── Team ────────────────────────────────────────────────────────────
+  'team.title': 'الفريق',
+  'team.kicker': 'المشغّلون',
+  'team.invite': 'دعوة عضو إلى الفريق',
+  'team.inviteLink': 'رابط الدعوة',
+  'team.invitationCreated': 'تم إنشاء الدعوة',
+  'team.expired': 'منتهية الصلاحية',
+  'team.role': 'الدور',
+  'team.placeholder.email': 'colleague@example.com',
+  'team.member.one': 'عضو',
+  'team.member.other': 'أعضاء',
+
+  // ── Billing ─────────────────────────────────────────────────────────
+  'billing.title': 'الفواتير والخطط',
+  'billing.kicker': 'الفواتير',
+  'billing.currentPlan': 'الخطة الحالية',
+  'billing.invoiceHistory': 'سجل الفواتير',
+  'billing.viewAllInvoices': 'عرض جميع الفواتير',
+  'billing.whatChanges': 'ما الذي سيتغيّر',
+  'billing.whatsappEnabled': 'تنبيهات WhatsApp مُفعّلة',
+  'billing.whatsappDisabled': 'سيتم تعطيل تنبيهات WhatsApp',
+  'billing.pdfEnabled': 'التقارير الأسبوعية بصيغة PDF مُفعّلة',
+  'billing.pdfDisabled': 'سيتم تعطيل التقارير الأسبوعية بصيغة PDF',
+
+  // Plan names are product SKUs — left Latin so they match the invoice,
+  // the pricing page, and anything support says on a call.
+  'billing.plan.starter': 'Starter',
+  'billing.plan.professional': 'Professional',
+  'billing.plan.enterprise': 'Enterprise',
+  'billing.status.active': 'نشطة',
+  'billing.status.trialing': 'فترة تجريبية',
+  'billing.status.pastDue': 'متأخرة السداد',
+  'billing.status.canceled': 'ملغاة',
+
+  // ── Invoices ────────────────────────────────────────────────────────
+  'invoices.title': 'سجل الفواتير',
+  'invoices.kicker': 'الفواتير',
+
+  // ── Dashboard ───────────────────────────────────────────────────────
+  'dashboard.title': 'لوحة التحكم',
+  'dashboard.kicker': 'نظرة عامة',
+  'dashboard.incidentActivity': 'نشاط الحوادث',
+  'dashboard.recentAlerts': 'أحدث التنبيهات',
+  'dashboard.domainStatusMap': 'خريطة حالة النطاقات',
+  'dashboard.chartPeriod': 'الفترة الزمنية للمخطط',
+
+  // ── Admin ───────────────────────────────────────────────────────────
+  'admin.overview': 'نظرة عامة للإدارة',
+  'admin.allDomains': 'جميع النطاقات',
+  'admin.allIncidents': 'جميع الحوادث',
+  'admin.allWorkspaces': 'جميع مساحات العمل',
+  'admin.domainStatus': 'حالة النطاقات',
+  'admin.planDistribution': 'توزيع الخطط',
+
+  // ── Empty states ────────────────────────────────────────────────────
+  'empty.domains': 'لا توجد نطاقات مراقبة بعد',
+  'empty.incidents': 'لا توجد حوادث',
+  'empty.groups': 'لا توجد مجموعات بعد',
+  'empty.invoices': 'لا توجد فواتير بعد',
+  'empty.team': 'لا يوجد أعضاء في الفريق بعد',
 };
