@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
+import { useLocale } from '../contexts/LocaleContext';
 import { AuthShell } from '@/components/ui/auth-shell';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,6 +14,7 @@ import { Reveal } from '@/components/ui/reveal';
 // Logic preserved verbatim from ForgotPassword.jsx.legacy (api.auth.forgotPassword).
 
 export const ForgotPassword = () => {
+  const { t } = useLocale();
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
@@ -26,7 +28,7 @@ export const ForgotPassword = () => {
       await api.auth.forgotPassword(email);
       setSent(true);
     } catch (err) {
-      setError(err.message || 'Failed to send reset link');
+      setError(err.message || t('auth.sendResetFailed'));
     } finally {
       setIsLoading(false);
     }
@@ -36,25 +38,39 @@ export const ForgotPassword = () => {
     <AuthShell variant="centered">
       <Reveal className="space-y-6">
         <div className="space-y-2">
-          <Kicker rule={false}>Recovery</Kicker>
-          <h2 className="font-display text-3xl font-medium text-foreground">Reset your password</h2>
+          <Kicker rule={false}>{t('auth.kicker.recovery')}</Kicker>
+          <h2 className="font-display text-3xl font-medium text-foreground">{t('auth.forgotPassword')}</h2>
           <p className="text-sm text-muted-foreground">
-            We'll email you a link to reset your password.
+            {t('auth.forgotPasswordSub')}
           </p>
         </div>
 
         {sent ? (
           <div className="space-y-4">
             <Alert variant="success">
-              <AlertTitle>Link sent</AlertTitle>
+              <AlertTitle>{t('auth.linkSent')}</AlertTitle>
               <AlertDescription>
-                If an account exists for <strong className="mx-1 text-foreground">{email}</strong>,
-                you will receive a password reset link. Check your inbox and spam folder.
+                {t('auth.resetSentTo', { email: '\u2063' })
+                  .split('\u2063')
+                  .flatMap((part, i) =>
+                    i === 0
+                      ? [part]
+                      : [
+                          <strong
+                            key="email"
+                            dir="ltr"
+                            className="mx-1 inline-block text-foreground"
+                          >
+                            {email}
+                          </strong>,
+                          part,
+                        ]
+                  )}
               </AlertDescription>
             </Alert>
             <Link to="/login" className="block no-underline">
               <Button size="lg" className="w-full">
-                Back to sign in
+                {t('auth.backToSignIn')}
               </Button>
             </Link>
           </div>
@@ -62,17 +78,17 @@ export const ForgotPassword = () => {
           <form onSubmit={handleSubmit} className="space-y-4">
             {error && (
               <Alert variant="destructive">
-                <AlertTitle>Error</AlertTitle>
+                <AlertTitle>{t('common.error')}</AlertTitle>
                 <AlertDescription>{error}</AlertDescription>
               </Alert>
             )}
             <div className="space-y-2">
-              <Label htmlFor="forgot-email">Email address</Label>
+              <Label htmlFor="forgot-email">{t('common.email')}</Label>
               <Input
                 id="forgot-email"
                 type="email"
                 className="font-sans"
-                placeholder="you@company.com"
+                placeholder={t('auth.placeholder.email')}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
@@ -80,14 +96,14 @@ export const ForgotPassword = () => {
               />
             </div>
             <Button type="submit" size="lg" className="w-full" disabled={isLoading}>
-              {isLoading ? 'Sending…' : 'Send reset link'}
+              {isLoading ? t('auth.sending') : t('auth.sendResetLink')}
             </Button>
           </form>
         )}
 
         <p className="text-center text-sm text-muted-foreground">
           <Link to="/login" className="font-medium text-primary hover:text-foreground">
-            Back to sign in
+            {t('auth.backToSignIn')}
           </Link>
         </p>
       </Reveal>

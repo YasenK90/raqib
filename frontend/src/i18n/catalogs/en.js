@@ -78,6 +78,21 @@ export default {
   'auth.hero.headlineB': 'under constant watch.',
   'auth.hero.sub':
     "Real-time defacement detection, uptime monitoring, and SSL tracking — for one site or a thousand, whether they're yours, your clients', or your institution's.",
+  'auth.kicker.enlist': 'Enlist',
+  'auth.signupHero.headlineA': 'Launch your',
+  'auth.signupHero.headlineB': 'monitoring operation.',
+  'auth.signupHero.sub':
+    'Most defacements are discovered days after they happen. Be the one who catches them in minutes, not days.',
+  'auth.passwordTooShort': 'Password must be at least 8 characters long.',
+  'auth.sendResetFailed': 'Failed to send reset link',
+  'auth.resetSentTo':
+    'If an account exists for {email}, you will receive a password reset link. Check your inbox and spam folder.',
+  'auth.completingSignIn': 'Completing sign in',
+  'auth.authFailed': 'Authentication failed',
+  'auth.authTimedOut': 'Authentication timed out. Please try signing in again.',
+  'auth.authFailedRetry': 'Authentication failed. Please try again.',
+  'auth.redirectingToLogin': 'Redirecting to login…',
+  'auth.forgotPasswordSub': "We'll email you a link to reset your password.",
   'auth.sendResetLink': 'Send reset link',
   'auth.sending': 'Sending…',
   'auth.resetLinkSentBody':

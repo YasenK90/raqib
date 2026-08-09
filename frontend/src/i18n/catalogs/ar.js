@@ -85,6 +85,23 @@ export default {
   'auth.hero.headlineB': 'تحت مراقبة مستمرة.',
   'auth.hero.sub':
     'كشف فوري للتشويه، ومراقبة للتوافر، وتتبّع لشهادات SSL — لموقع واحد أو لألف، سواء كانت مواقعك أو مواقع عملائك أو مواقع مؤسستك.',
+  'auth.kicker.enlist': 'انضم',
+  'auth.signupHero.headlineA': 'ابدأ تشغيل',
+  'auth.signupHero.headlineB': 'منظومة المراقبة الخاصة بك.',
+  'auth.signupHero.sub':
+    'تُكتشف معظم عمليات التشويه بعد أيام من حدوثها. كن من يكتشفها في دقائق، لا في أيام.',
+  'auth.passwordTooShort': 'يجب أن تتكون كلمة المرور من 8 أحرف على الأقل.',
+  'auth.sendResetFailed': 'فشل إرسال رابط الإعادة',
+  // {email} is user data and renders LTR inside the Arabic sentence; the
+  // element carries dir="ltr" so the bidi algorithm keeps its dots in place.
+  'auth.resetSentTo':
+    'إذا كان هناك حساب مرتبط بـ {email}، فستصلك رسالة تحتوي على رابط إعادة تعيين كلمة المرور. تحقّق من بريدك ومن مجلد الرسائل غير المرغوب فيها.',
+  'auth.completingSignIn': 'جارٍ إكمال تسجيل الدخول',
+  'auth.authFailed': 'فشل التحقق',
+  'auth.authTimedOut': 'انتهت مهلة التحقق. يُرجى محاولة تسجيل الدخول مرة أخرى.',
+  'auth.authFailedRetry': 'فشل التحقق. يُرجى المحاولة مرة أخرى.',
+  'auth.redirectingToLogin': 'جارٍ التحويل إلى تسجيل الدخول…',
+  'auth.forgotPasswordSub': 'سنرسل إليك رابطًا لإعادة تعيين كلمة المرور.',
   'auth.sendResetLink': 'إرسال رابط الإعادة',
   'auth.sending': 'جارٍ الإرسال…',
   'auth.resetLinkSentBody':

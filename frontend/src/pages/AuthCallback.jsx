@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
+import { useLocale } from '../contexts/LocaleContext';
 import { AuthShell } from '@/components/ui/auth-shell';
 import { Kicker } from '@/components/ui/kicker';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -11,9 +12,17 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
  * UI: centered AuthShell with mono AUTHENTICATING kicker + Skeleton states.
  */
 export const AuthCallback = () => {
+    const { t } = useLocale();
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
     const [error, setError] = useState(null);
+
+    // The OAuth exchange below must run exactly once. Adding `t` to the
+    // effect's deps would re-run it whenever the locale changes, replaying a
+    // one-shot code exchange — so the effect reads translations through a ref
+    // that always holds the current t().
+    const tRef = useRef(t);
+    tRef.current = t;
 
     useEffect(() => {
         let timeout;
@@ -53,12 +62,12 @@ export const AuthCallback = () => {
                 // Timeout fallback — if nothing happens in 10s, redirect to login
                 timeout = setTimeout(() => {
                     sub.unsubscribe();
-                    setError('Authentication timed out. Please try signing in again.');
+                    setError(tRef.current('auth.authTimedOut'));
                     setTimeout(() => navigate('/login', { replace: true }), 2000);
                 }, 10000);
             } catch (err) {
                 console.error('OAuth callback error:', err);
-                setError(err.message || 'Authentication failed. Please try again.');
+                setError(err.message || tRef.current('auth.authFailedRetry'));
                 setTimeout(() => navigate('/login', { replace: true }), 2000);
             }
         };
@@ -88,15 +97,15 @@ export const AuthCallback = () => {
         <AuthShell variant="centered">
             <div className="space-y-6">
                 <div className="space-y-2">
-                    <Kicker rule={false}>Authenticating</Kicker>
+                    <Kicker rule={false}>{t('auth.authenticating')}</Kicker>
                     <h2 className="font-display text-3xl font-medium text-foreground">
-                        {error ? 'Authentication failed' : 'Completing sign in'}
+                        {error ? t('auth.authFailed') : t('auth.completingSignIn')}
                     </h2>
                 </div>
                 {error ? (
                     <Alert variant="destructive">
-                        <AlertTitle>Error</AlertTitle>
-                        <AlertDescription>{error} Redirecting to login…</AlertDescription>
+                        <AlertTitle>{t('common.error')}</AlertTitle>
+                        <AlertDescription>{error} {t('auth.redirectingToLogin')}</AlertDescription>
                     </Alert>
                 ) : (
                     <div className="space-y-3" aria-busy="true">

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { useLocale } from '../contexts/LocaleContext';
 import { AuthShell } from '@/components/ui/auth-shell';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -31,6 +32,7 @@ export const Signup = () => {
   const [isLoading, setIsLoading] = useState(false);
 
   const { signup, loginWithGoogle } = useAuth();
+  const { t } = useLocale();
   const navigate = useNavigate();
 
   const redirectTo = searchParams.get('redirect') || '/dashboard';
@@ -39,14 +41,14 @@ export const Signup = () => {
     e.preventDefault();
     setError('');
     if (password.length < 8) {
-      return setError('Password must be at least 8 characters long.');
+      return setError(t('auth.passwordTooShort'));
     }
     setIsLoading(true);
     try {
       await signup(email, password, workspaceName);
       navigate(redirectTo);
     } catch (err) {
-      setError(err.message || 'Failed to create account');
+      setError(err.message || t('auth.signupFailed'));
     } finally {
       setIsLoading(false);
     }
@@ -58,7 +60,7 @@ export const Signup = () => {
     try {
       await loginWithGoogle();
     } catch (err) {
-      setError(err.message || 'Failed to sign in with Google');
+      setError(err.message || t('auth.googleFailed'));
       setIsLoading(false);
     }
   };
@@ -66,38 +68,38 @@ export const Signup = () => {
   return (
     <AuthShell
       variant="split"
-      kicker="Enlist"
+      kicker={t('auth.kicker.enlist')}
       headline={
         <>
-          Launch your
+          {t('auth.signupHero.headlineA')}
           <br />
-          monitoring operation.
+          {t('auth.signupHero.headlineB')}
         </>
       }
-      sub="Most defacements are discovered days after they happen. Be the one who catches them in minutes, not days."
+      sub={t('auth.signupHero.sub')}
     >
       <Reveal className="space-y-6">
         <div className="space-y-2">
-          <Kicker rule={false}>Create account</Kicker>
-          <h2 className="font-display text-3xl font-medium text-foreground">Create your account</h2>
-          <p className="text-sm text-muted-foreground">Start monitoring domains for your clients</p>
+          <Kicker rule={false}>{t('auth.createAccount')}</Kicker>
+          <h2 className="font-display text-3xl font-medium text-foreground">{t('auth.createYourAccount')}</h2>
+          <p className="text-sm text-muted-foreground">{t('auth.signupSubtitle')}</p>
         </div>
 
         {error && (
           <Alert variant="destructive">
-            <AlertTitle>Error</AlertTitle>
+            <AlertTitle>{t('common.error')}</AlertTitle>
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="signup-workspace">Workspace name</Label>
+            <Label htmlFor="signup-workspace">{t('auth.workspaceName')}</Label>
             <Input
               id="signup-workspace"
               type="text"
               className="font-sans"
-              placeholder="Acme Web Solutions"
+              placeholder={t('auth.placeholder.workspace')}
               value={workspaceName}
               onChange={(e) => setWorkspaceName(e.target.value)}
               required
@@ -105,12 +107,12 @@ export const Signup = () => {
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="signup-email">Work email</Label>
+            <Label htmlFor="signup-email">{t('auth.workEmail')}</Label>
             <Input
               id="signup-email"
               type="email"
               className="font-sans"
-              placeholder="hello@acme.com"
+              placeholder={t('auth.placeholder.contactEmail')}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
@@ -119,7 +121,7 @@ export const Signup = () => {
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="signup-password">Password</Label>
+            <Label htmlFor="signup-password">{t('common.password')}</Label>
             <Input
               id="signup-password"
               type="password"
@@ -130,7 +132,7 @@ export const Signup = () => {
               minLength={8}
               autoComplete="new-password"
             />
-            <p className="text-sm text-muted-foreground">Must be at least 8 characters</p>
+            <p className="text-sm text-muted-foreground">{t('auth.passwordHint')}</p>
           </div>
 
           <Button
@@ -141,14 +143,14 @@ export const Signup = () => {
             className="w-full"
             disabled={isLoading}
           >
-            {isLoading ? 'Creating account…' : 'Create account'}
+            {isLoading ? t('auth.signingUp') : t('auth.createAccount')}
           </Button>
         </form>
 
         <div className="flex items-center gap-4">
           <div className="h-px flex-1 bg-border" />
           <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-muted-foreground">
-            or
+            {t('auth.or')}
           </span>
           <div className="h-px flex-1 bg-border" />
         </div>
@@ -163,13 +165,13 @@ export const Signup = () => {
           disabled={isLoading}
         >
           <GoogleIcon />
-          Continue with Google
+          {t('auth.continueWithGoogle')}
         </Button>
 
         <p className="text-center text-sm text-muted-foreground">
-          Already have an account?{' '}
+          {t('auth.haveAccount')}{' '}
           <Link to="/login" className="font-medium text-primary hover:text-foreground">
-            Sign in
+            {t('auth.signIn')}
           </Link>
         </p>
       </Reveal>
