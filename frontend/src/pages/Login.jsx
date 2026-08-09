@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { useLocale } from '../contexts/LocaleContext';
 import { AuthShell } from '@/components/ui/auth-shell';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -32,12 +33,13 @@ export const Login = () => {
 
   useEffect(() => {
     if (searchParams.get('reset') === 'success') {
-      setSuccess('Your password has been reset. You can sign in with your new password.');
+      setSuccess(t('auth.passwordResetDone'));
       setSearchParams({}, { replace: true });
     }
   }, [searchParams, setSearchParams]);
 
   const { login, loginWithGoogle } = useAuth();
+  const { t } = useLocale();
   const navigate = useNavigate();
 
   const redirectTo = searchParams.get('redirect') || '/dashboard';
@@ -50,7 +52,7 @@ export const Login = () => {
       await login(email, password);
       navigate(redirectTo);
     } catch (err) {
-      setError(err.message || 'Failed to sign in');
+      setError(err.message || t('auth.signInFailed'));
     } finally {
       setIsLoading(false);
     }
@@ -62,7 +64,7 @@ export const Login = () => {
     try {
       await loginWithGoogle();
     } catch (err) {
-      setError(err.message || 'Failed to sign in with Google');
+      setError(err.message || t('auth.googleFailed'));
       setIsLoading(false);
     }
   };
@@ -70,44 +72,44 @@ export const Login = () => {
   return (
     <AuthShell
       variant="split"
-      kicker="Secure access"
+      kicker={t('auth.kicker.secureAccess')}
       headline={
         <>
-          Every site you run,
+          {t('auth.hero.headlineA')}
           <br />
-          under constant watch.
+          {t('auth.hero.headlineB')}
         </>
       }
-      sub="Real-time defacement detection, uptime monitoring, and SSL tracking — for one site or a thousand, whether they're yours, your clients', or your institution's."
+      sub={t('auth.hero.sub')}
     >
       <Reveal className="space-y-6">
         <div className="space-y-2">
-          <Kicker rule={false}>Sign in</Kicker>
-          <h2 className="font-display text-3xl font-medium text-foreground">Welcome back</h2>
-          <p className="text-sm text-muted-foreground">Sign in to manage your monitored domains</p>
+          <Kicker rule={false}>{t('auth.signIn')}</Kicker>
+          <h2 className="font-display text-3xl font-medium text-foreground">{t('auth.welcomeBack')}</h2>
+          <p className="text-sm text-muted-foreground">{t('auth.signInSubtitle')}</p>
         </div>
 
         {success && (
           <Alert variant="success">
-            <AlertTitle>Success</AlertTitle>
+            <AlertTitle>{t('common.success')}</AlertTitle>
             <AlertDescription>{success}</AlertDescription>
           </Alert>
         )}
         {error && (
           <Alert variant="destructive">
-            <AlertTitle>Error</AlertTitle>
+            <AlertTitle>{t('common.error')}</AlertTitle>
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="login-email">Email address</Label>
+            <Label htmlFor="login-email">{t('common.email')}</Label>
             <Input
               id="login-email"
               type="email"
               className="font-sans"
-              placeholder="you@company.com"
+              placeholder={t('auth.placeholder.email')}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
@@ -117,12 +119,12 @@ export const Login = () => {
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <Label htmlFor="login-password">Password</Label>
+              <Label htmlFor="login-password">{t('common.password')}</Label>
               <Link
                 to="/forgot-password"
                 className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-button) text-status-info hover:text-foreground"
               >
-                Forgot password?
+                {t('auth.forgotPasswordLink')}
               </Link>
             </div>
             <Input
@@ -144,14 +146,14 @@ export const Login = () => {
             className="w-full"
             disabled={isLoading}
           >
-            {isLoading ? 'Signing in…' : 'Sign in'}
+            {isLoading ? t('auth.signingIn') : t('auth.signIn')}
           </Button>
         </form>
 
         <div className="flex items-center gap-4">
           <div className="h-px flex-1 bg-border" />
           <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-muted-foreground">
-            or
+            {t('auth.or')}
           </span>
           <div className="h-px flex-1 bg-border" />
         </div>
@@ -166,13 +168,13 @@ export const Login = () => {
           disabled={isLoading}
         >
           <GoogleIcon />
-          Continue with Google
+          {t('auth.continueWithGoogle')}
         </Button>
 
         <p className="text-center text-sm text-muted-foreground">
-          Don't have an account?{' '}
+          {t('auth.noAccount')}{' '}
           <Link to="/signup" className="font-medium text-primary hover:text-foreground">
-            Sign up
+            {t('auth.signUp')}
           </Link>
         </p>
       </Reveal>

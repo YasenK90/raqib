@@ -78,9 +78,9 @@ export const Settings = () => {
         whatsapp_number: formData.whatsapp_number || undefined
       });
       await refreshProfile();
-      setMessage({ type: 'success', text: 'Settings saved.' });
+      setMessage({ type: 'success', text: t('settings.saved') });
     } catch (err) {
-      setMessage({ type: 'danger', text: err.message || 'Failed to save settings.' });
+      setMessage({ type: 'danger', text: err.message || t('settings.saveFailed') });
     } finally {
       setSaving(false);
     }
@@ -89,31 +89,31 @@ export const Settings = () => {
   return (
     <div className="max-w-2xl space-y-6">
       <PageHeader
-        kicker="Workspace"
-        title="Settings"
-        sub="Manage your workspace profile and alert configurations."
+        kicker={t('settings.kicker')}
+        title={t('settings.title')}
+        sub={t('settings.subtitle')}
       />
 
       <Card>
         <form onSubmit={handleSubmit}>
           <CardHeader>
-            <CardTitle>Profile Information</CardTitle>
+            <CardTitle>{t('settings.profileInformation')}</CardTitle>
           </CardHeader>
 
           <CardContent className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="settings-name">Workspace Name</Label>
+              <Label htmlFor="settings-name">{t('settings.workspaceName')}</Label>
               <Input
                 id="settings-name"
                 type="text"
                 value={formData.name}
                 onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                placeholder="Your workspace name"
+                placeholder={t('settings.placeholder.workspace')}
               />
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="settings-email">Admin Email</Label>
+              <Label htmlFor="settings-email">{t('settings.adminEmail')}</Label>
               <Input
                 id="settings-email"
                 type="email"
@@ -123,27 +123,29 @@ export const Settings = () => {
                 disabled
               />
               <p className="text-sm text-muted-foreground">
-                Bound to your login. Change email via your auth provider if needed.
+                {t('settings.adminEmailHelp')}
               </p>
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="settings-whatsapp">WhatsApp Alert Number</Label>
+              <Label htmlFor="settings-whatsapp">{t('settings.whatsappNumber')}</Label>
               <Input
                 id="settings-whatsapp"
                 type="text"
                 value={formData.whatsapp_number}
                 onChange={(e) => setFormData({ ...formData, whatsapp_number: e.target.value })}
-                placeholder="e.g. +966501234567"
+                placeholder={t('settings.placeholder.whatsapp')}
               />
               <p className="text-sm text-muted-foreground">
-                Number to receive incident alerts via WhatsApp. Use international format.
+                {t('settings.whatsappHelp')}
               </p>
             </div>
 
             {message.text && (
               <Alert variant={message.type === 'success' ? 'success' : 'destructive'}>
-                <AlertTitle>{message.type === 'success' ? 'Saved' : 'Error'}</AlertTitle>
+                <AlertTitle>
+                  {message.type === 'success' ? t('common.saved') : t('common.error')}
+                </AlertTitle>
                 <AlertDescription>{message.text}</AlertDescription>
               </Alert>
             )}
@@ -151,7 +153,7 @@ export const Settings = () => {
 
           <CardFooter>
             <Button type="submit" disabled={saving}>
-              {saving ? 'Saving…' : 'Save changes'}
+              {saving ? t('common.saving') : t('common.saveChanges')}
             </Button>
           </CardFooter>
         </form>
@@ -160,7 +162,7 @@ export const Settings = () => {
       {/* ── Language preferences ── */}
       <Card>
         <CardHeader>
-          <CardTitle>Language</CardTitle>
+          <CardTitle>{t('common.language')}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-6">
           {/* User UI locale */}

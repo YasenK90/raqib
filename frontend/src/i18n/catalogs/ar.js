@@ -56,12 +56,40 @@ export default {
   'common.password': 'كلمة المرور',
   'common.phone': 'الهاتف',
   'common.notes': 'ملاحظات',
+  'common.saved': 'تم الحفظ',
+  'common.saving': 'جارٍ الحفظ…',
+  'common.language': 'اللغة',
   'common.previousPage': 'الصفحة السابقة',
   'common.nextPage': 'الصفحة التالية',
   'common.fetchFailed': 'فشل تحميل البيانات',
 
   // ── Auth ────────────────────────────────────────────────────────────
   'auth.signIn': 'تسجيل الدخول',
+  'auth.signingIn': 'جارٍ تسجيل الدخول…',
+  'auth.signUp': 'إنشاء حساب',
+  'auth.signingUp': 'جارٍ إنشاء الحساب…',
+  'auth.forgotPasswordLink': 'نسيت كلمة المرور؟',
+  'auth.continueWithGoogle': 'المتابعة باستخدام Google',
+  'auth.or': 'أو',
+  'auth.noAccount': 'ليس لديك حساب؟',
+  'auth.haveAccount': 'لديك حساب بالفعل؟',
+  'auth.signInFailed': 'فشل تسجيل الدخول',
+  'auth.googleFailed': 'فشل تسجيل الدخول باستخدام Google',
+  'auth.signupFailed': 'فشل إنشاء الحساب',
+  'auth.passwordResetDone':
+    'تم إعادة تعيين كلمة المرور. يمكنك تسجيل الدخول باستخدام كلمة المرور الجديدة.',
+  // Hero headline splits across two lines in the layout, so it is two keys.
+  // Arabic reads right-to-left but the line order is unchanged — first key
+  // is still the first line.
+  'auth.hero.headlineA': 'كل موقع تديره،',
+  'auth.hero.headlineB': 'تحت مراقبة مستمرة.',
+  'auth.hero.sub':
+    'كشف فوري للتشويه، ومراقبة للتوافر، وتتبّع لشهادات SSL — لموقع واحد أو لألف، سواء كانت مواقعك أو مواقع عملائك أو مواقع مؤسستك.',
+  'auth.sendResetLink': 'إرسال رابط الإعادة',
+  'auth.sending': 'جارٍ الإرسال…',
+  'auth.resetLinkSentBody':
+    'تحقّق من بريدك الإلكتروني للحصول على رابط إعادة تعيين كلمة المرور. تنتهي صلاحيته بعد ساعة.',
+  'auth.backToSignIn': 'العودة إلى تسجيل الدخول',
   'auth.welcomeBack': 'مرحبًا بعودتك',
   'auth.signInSubtitle': 'سجّل الدخول لإدارة النطاقات التي تراقبها',
   'auth.kicker.secureAccess': 'دخول آمن',
@@ -110,6 +138,9 @@ export default {
   'settings.notificationLanguage.label': 'لغة الإشعارات',
   'settings.notificationLanguage.help':
     'لغة رسائل الحوادث عبر البريد وWhatsApp لمساحة العمل هذه. تبقى تقارير PDF بالإنجليزية.',
+  'settings.saved': 'تم حفظ الإعدادات.',
+  'settings.saveFailed': 'فشل حفظ الإعدادات.',
+  'settings.subtitle': 'إدارة ملف مساحة العمل وإعدادات التنبيهات.',
   'settings.language.saved': 'تم تحديث اللغة.',
   'settings.language.failed': 'فشل تحديث اللغة.',
   // Language names appear in their own language, as is conventional in
