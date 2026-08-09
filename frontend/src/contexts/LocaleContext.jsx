@@ -113,9 +113,18 @@ export function LocaleProvider({ children }) {
     );
   }, [locale]);
 
+  // Arabic has six plural forms, but the five counted strings in this UI
+  // ("3 of 12 incidents", "1 domain") only ever need the unmarked form in
+  // Arabic, and Arabic does not inflect these the way English does. Full
+  // CLDR plural rules for five call sites would be dead weight.
+  const plural = useCallback(
+    (count, { one, other }) => (locale === 'en' && count === 1 ? one : other),
+    [locale]
+  );
+
   const value = useMemo(
-    () => ({ locale, dir, setLocale, t, supportedLocales: SUPPORTED_LOCALES }),
-    [locale, dir, setLocale, t]
+    () => ({ locale, dir, setLocale, t, plural, supportedLocales: SUPPORTED_LOCALES }),
+    [locale, dir, setLocale, t, plural]
   );
 
   return <LocaleContext.Provider value={value}>{children}</LocaleContext.Provider>;
