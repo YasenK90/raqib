@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils"
 const Kicker = ({ children, className, rule = true, ...props }) => (
   <p
     className={cn(
-      "flex items-center gap-4 font-mono text-[0.6875rem] font-semibold uppercase tracking-[0.25em] text-primary",
+      "flex items-center gap-4 font-mono text-[0.6875rem] font-semibold uppercase tracking-(--tracking-kicker) text-primary",
       className
     )}
     {...props}

@@ -92,7 +92,7 @@ export function AcceptInvite() {
                 </Button>
               </Link>
             </div>
-            <p className="font-mono text-[0.6875rem] uppercase tracking-[0.12em] text-muted-foreground">
+            <p className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-button) text-muted-foreground">
               Use the email the invitation was sent to
             </p>
           </CardContent>

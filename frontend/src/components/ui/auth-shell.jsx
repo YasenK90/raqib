@@ -21,7 +21,7 @@ function BrandMark({ className }) {
         <Shield className="h-4 w-4 text-primary" aria-hidden="true" />
       </div>
       <div>
-        <p className="font-mono text-[0.6875rem] font-semibold uppercase tracking-[0.25em] text-foreground">
+        <p className="font-mono text-[0.6875rem] font-semibold uppercase tracking-(--tracking-kicker) text-foreground">
           Sentinel
         </p>
         <p className="font-display text-sm italic leading-tight text-muted-foreground">

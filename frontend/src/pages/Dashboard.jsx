@@ -66,7 +66,7 @@ function ActivityTooltip({ active, payload, label }) {
   if (!active || !payload?.length) return null;
   return (
     <div className="border border-border bg-popover px-3 py-2">
-      <p className="font-mono text-[0.6875rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+      <p className="font-mono text-[0.6875rem] font-semibold uppercase tracking-(--tracking-header) text-muted-foreground">
         {label}
       </p>
       <p className="font-mono text-sm text-foreground">
@@ -242,7 +242,7 @@ export const Dashboard = () => {
                 </div>
               ) : (
                 <div className="flex h-[280px] items-center justify-center">
-                  <p className="font-mono text-[0.6875rem] uppercase tracking-[0.2em] text-muted-foreground">
+                  <p className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-muted-foreground">
                     No incident data in range
                   </p>
                 </div>
@@ -254,7 +254,7 @@ export const Dashboard = () => {
           <Card className="relative flex flex-col">
             <span
               aria-hidden="true"
-              className="absolute right-4 top-6 hidden font-mono text-[0.6875rem] font-semibold uppercase tracking-[0.2em] text-primary/60 [writing-mode:vertical-lr] rotate-180 xl:block"
+              className="absolute right-4 top-6 hidden font-mono text-[0.6875rem] font-semibold uppercase tracking-(--tracking-header) text-primary/60 [writing-mode:vertical-lr] rotate-180 xl:block"
             >
               Live feed
             </span>
@@ -302,7 +302,7 @@ export const Dashboard = () => {
                   </ul>
                 </ScrollArea>
               ) : (
-                <p className="flex h-[280px] items-center justify-center font-mono text-[0.6875rem] uppercase tracking-[0.2em] text-muted-foreground">
+                <p className="flex h-[280px] items-center justify-center font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-muted-foreground">
                   No recent incidents
                 </p>
               )}
@@ -347,7 +347,7 @@ export const Dashboard = () => {
             </DossierGrid>
           ) : (
             <div className="border border-border bg-card p-8 text-center">
-              <p className="font-mono text-[0.6875rem] uppercase tracking-[0.2em] text-muted-foreground">
+              <p className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-muted-foreground">
                 No domains enrolled — add your first domain to begin surveillance
               </p>
               <Link to="/domains" className="mt-4 inline-block no-underline">

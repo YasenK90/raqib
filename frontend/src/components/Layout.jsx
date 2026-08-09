@@ -64,7 +64,7 @@ function BrandBlock() {
         <Shield className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
       </div>
       <div className="min-w-0">
-        <p className="font-mono text-[0.6875rem] font-semibold uppercase tracking-[0.25em] text-foreground">
+        <p className="font-mono text-[0.6875rem] font-semibold uppercase tracking-(--tracking-kicker) text-foreground">
           Sentinel
         </p>
         <p className="truncate font-display text-sm italic leading-tight text-muted-foreground">
@@ -86,14 +86,14 @@ function WorkspaceSwitcher({ workspace, workspaces, onSwitch }) {
           <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[2px] bg-primary font-mono text-[0.6875rem] font-bold text-primary-foreground">
             {initial}
           </div>
-          <span className="flex-1 truncate font-mono text-[0.6875rem] font-medium uppercase tracking-[0.12em] text-foreground">
+          <span className="flex-1 truncate font-mono text-[0.6875rem] font-medium uppercase tracking-(--tracking-button) text-foreground">
             {workspace?.name || 'Workspace'}
           </span>
           <ChevronDown className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-56">
-        <DropdownMenuLabel className="font-mono text-[0.6875rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+        <DropdownMenuLabel className="font-mono text-[0.6875rem] font-semibold uppercase tracking-(--tracking-header) text-muted-foreground">
           Current workspace
         </DropdownMenuLabel>
         <div className="flex items-center gap-2 px-2 py-1.5">
@@ -158,7 +158,7 @@ function NavItem({ item, onClick }) {
       onClick={onClick}
       className={({ isActive }) =>
         cn(
-          'relative flex items-center gap-3 rounded-[2px] px-3 py-2 font-mono text-[0.6875rem] font-medium uppercase tracking-[0.12em] no-underline transition-colors',
+          'relative flex items-center gap-3 rounded-[2px] px-3 py-2 font-mono text-[0.6875rem] font-medium uppercase tracking-(--tracking-button) no-underline transition-colors',
           isActive
             ? 'text-primary before:absolute before:inset-y-1 before:start-0 before:w-[2px] before:bg-primary'
             : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'
@@ -213,7 +213,7 @@ function Sidebar({ onClose }) {
       <div className="shrink-0 border-t border-border p-3">
         <button
           onClick={handleLogout}
-          className="flex w-full items-center gap-3 rounded-[2px] bg-transparent px-3 py-2 font-mono text-[0.6875rem] font-medium uppercase tracking-[0.12em] text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex w-full items-center gap-3 rounded-[2px] bg-transparent px-3 py-2 font-mono text-[0.6875rem] font-medium uppercase tracking-(--tracking-button) text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <LogOut size={16} aria-hidden="true" />
           Sign out

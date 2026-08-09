@@ -110,7 +110,7 @@ function PlanCell({ plan, currentTier, subscriptionStatus, cancelAtPeriodEnd, on
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Icon className={cn('h-4 w-4', isFeatured ? 'text-primary' : 'text-muted-foreground')} aria-hidden="true" />
-          <h3 className="font-mono text-[0.6875rem] font-semibold uppercase tracking-[0.2em] text-foreground">
+          <h3 className="font-mono text-[0.6875rem] font-semibold uppercase tracking-(--tracking-header) text-foreground">
             {plan.label}
           </h3>
         </div>
@@ -122,7 +122,7 @@ function PlanCell({ plan, currentTier, subscriptionStatus, cancelAtPeriodEnd, on
           {plan.price === 0 ? 'Free' : `$${plan.price}`}
         </span>
         {plan.price > 0 && (
-          <span className="font-mono text-[0.6875rem] uppercase tracking-[0.12em] text-muted-foreground">
+          <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-button) text-muted-foreground">
             /mo
           </span>
         )}
@@ -336,22 +336,22 @@ export const Billing = () => {
         <CardContent className="p-5">
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
             <div className="flex items-center gap-2.5">
-              <span className="font-mono text-[0.6875rem] uppercase tracking-[0.15em] text-muted-foreground">Plan</span>
+              <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">Plan</span>
               <span className="text-sm font-medium capitalize text-foreground">{currentTier}</span>
             </div>
             <div className="flex items-center gap-2.5">
-              <span className="font-mono text-[0.6875rem] uppercase tracking-[0.15em] text-muted-foreground">Status</span>
+              <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">Status</span>
               <Badge variant={statusBadge.variant}>{statusBadge.label}</Badge>
             </div>
             <div className="flex items-center gap-2.5">
-              <span className="font-mono text-[0.6875rem] uppercase tracking-[0.15em] text-muted-foreground">Domains</span>
+              <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">Domains</span>
               <span className="font-mono text-sm font-medium text-foreground">
                 {billing?.max_domains || workspace?.max_domains}
               </span>
             </div>
             {periodEnd && (
               <div className="flex items-center gap-2.5">
-                <span className="font-mono text-[0.6875rem] uppercase tracking-[0.15em] text-muted-foreground">
+                <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
                   {cancelAtPeriodEnd ? 'Cancels on' : 'Renews on'}
                 </span>
                 <span className="font-mono text-sm font-medium text-foreground">{periodEnd}</span>

@@ -147,7 +147,7 @@ export const Signup = () => {
 
         <div className="flex items-center gap-4">
           <div className="h-px flex-1 bg-border" />
-          <span className="font-mono text-[0.6875rem] uppercase tracking-[0.2em] text-muted-foreground">
+          <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-muted-foreground">
             or
           </span>
           <div className="h-px flex-1 bg-border" />

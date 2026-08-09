@@ -54,6 +54,18 @@
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   --font-display: 'Cormorant Garamond', 'Georgia', serif;
 
+  /* ── Typographic register ──────────────────────────────
+     The dossier look leans on wide letterspacing + uppercase mono. Neither
+     survives translation to Arabic: letterspacing severs the cursive joins
+     between letters, and Arabic has no letter case, so text-transform is a
+     no-op that only signals "untranslated" when it appears to fail. These
+     four variables exist so [dir="rtl"] below can zero them in one place —
+     never hardcode tracking-[…em] in a component. */
+  --tracking-kicker: 0.25em;
+  --tracking-header: 0.2em;
+  --tracking-badge: 0.15em;
+  --tracking-button: 0.12em;
+
   /* ── Shape ─────────────────────────────────────────── */
   --radius: 0.125rem;                    /* 2px — effectively sharp */
 }
@@ -116,6 +128,36 @@
     70%  { width: 82% }
     100% { width: 100% }
   }
+}
+
+/* ═══════════════════════════════════════════════════════
+   ARABIC TYPOGRAPHIC REGISTER
+   ═══════════════════════════════════════════════════════ */
+
+/* Zeroing the four tracking variables at the [dir="rtl"] root reaches every
+   descendant that spends them, so the dossier register keeps its wide mono
+   labels in English and quietly drops them in Arabic. Uppercasing is switched
+   off for the same reason: Arabic is caseless, so it never rendered — but a
+   stray Latin product name inside an Arabic string would still get shouted. */
+[dir="rtl"] {
+  --tracking-kicker: 0;
+  --tracking-header: 0;
+  --tracking-badge: 0;
+  --tracking-button: 0;
+}
+
+[dir="rtl"] .font-mono,
+[dir="rtl"] [class*="uppercase"] {
+  text-transform: none;
+}
+
+/* Cormorant Garamond has no Arabic coverage, so a serif page title would fall
+   through to an arbitrary system fallback and clash with the body text. Arabic
+   display type uses the sans stack at a heavier weight instead — the size
+   hierarchy carries the emphasis that the serif carries in English. */
+[dir="rtl"] .font-display {
+  font-family: var(--font-sans);
+  font-weight: 600;
 }
 
 /* ═══════════════════════════════════════════════════════

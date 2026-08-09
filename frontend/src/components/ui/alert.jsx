@@ -40,7 +40,7 @@ Alert.displayName = "Alert"
 const AlertTitle = React.forwardRef(({ className, ...props }, ref) => (
   <h5
     ref={ref}
-    className={cn("mb-1 font-mono text-[0.6875rem] font-semibold uppercase tracking-[0.15em] leading-none", className)}
+    className={cn("mb-1 font-mono text-[0.6875rem] font-semibold uppercase tracking-(--tracking-badge) leading-none", className)}
     {...props} />
 ))
 AlertTitle.displayName = "AlertTitle"

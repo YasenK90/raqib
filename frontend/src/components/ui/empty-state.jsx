@@ -18,7 +18,7 @@ const EmptyState = ({ icon: Icon, title, message, actionLabel, onAction, classNa
     )}
     <h3 className="font-display text-2xl font-medium text-foreground">{title}</h3>
     {message && (
-      <p className="max-w-md font-mono text-[0.6875rem] uppercase tracking-[0.15em] text-muted-foreground">
+      <p className="max-w-md font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
         {message}
       </p>
     )}

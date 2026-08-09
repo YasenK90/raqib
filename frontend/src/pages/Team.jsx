@@ -268,7 +268,7 @@ export function Team() {
               </div>
               <div>
                 <p className="text-sm font-medium text-foreground">{workspace?.name || 'Workspace'}</p>
-                <p className="font-mono text-[0.6875rem] uppercase tracking-[0.12em] text-muted-foreground">
+                <p className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-button) text-muted-foreground">
                   {userRole}
                 </p>
               </div>
@@ -299,7 +299,7 @@ export function Team() {
           <CardContent className="p-0">
             {pendingInvites.length === 0 ? (
               <div className="px-6 py-8 text-center">
-                <p className="font-mono text-[0.6875rem] uppercase tracking-[0.15em] text-muted-foreground">
+                <p className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
                   No pending invitations
                 </p>
                 <p className="mt-1 text-sm text-muted-foreground">

@@ -120,7 +120,7 @@ export const Login = () => {
               <Label htmlFor="login-password">Password</Label>
               <Link
                 to="/forgot-password"
-                className="font-mono text-[0.6875rem] uppercase tracking-[0.12em] text-status-info hover:text-foreground"
+                className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-button) text-status-info hover:text-foreground"
               >
                 Forgot password?
               </Link>
@@ -150,7 +150,7 @@ export const Login = () => {
 
         <div className="flex items-center gap-4">
           <div className="h-px flex-1 bg-border" />
-          <span className="font-mono text-[0.6875rem] uppercase tracking-[0.2em] text-muted-foreground">
+          <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-muted-foreground">
             or
           </span>
           <div className="h-px flex-1 bg-border" />

@@ -61,7 +61,7 @@ export const AdminDomains = () => {
     return (
       <Card>
         <CardContent className="p-8 text-center">
-          <p className="font-mono text-[0.6875rem] uppercase tracking-[0.2em] text-status-down">
+          <p className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-status-down">
             Access denied
           </p>
         </CardContent>
@@ -156,7 +156,7 @@ export const AdminDomains = () => {
             </SelectContent>
           </Select>
         </div>
-        <p className="ms-auto font-mono text-[0.6875rem] uppercase tracking-[0.15em] text-muted-foreground">
+        <p className="ms-auto font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
           Showing {domains.length} of {pagination?.total || 0} domains
         </p>
       </div>
@@ -185,7 +185,7 @@ export const AdminDomains = () => {
           >
             Previous
           </Button>
-          <span className="font-mono text-[0.6875rem] uppercase tracking-[0.15em] text-muted-foreground">
+          <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
             Page {pagination.page} of {pagination.totalPages}
           </span>
           <Button

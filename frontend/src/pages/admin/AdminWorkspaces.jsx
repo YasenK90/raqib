@@ -77,7 +77,7 @@ export const AdminWorkspaces = () => {
     return (
       <Card>
         <CardContent className="p-8 text-center">
-          <p className="font-mono text-[0.6875rem] uppercase tracking-[0.2em] text-status-down">
+          <p className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-status-down">
             Access denied
           </p>
         </CardContent>

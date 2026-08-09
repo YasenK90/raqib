@@ -29,7 +29,7 @@ const Toaster = ({
         classNames: {
           toast:
             "group toast rounded-none border border-border border-s-2 group-[.toaster]:bg-popover group-[.toaster]:text-foreground group-[.toaster]:shadow-none group-[.toaster]:font-mono",
-          title: "group-[.toast]:font-mono group-[.toast]:text-[0.6875rem] group-[.toast]:font-semibold group-[.toast]:uppercase group-[.toast]:tracking-[0.15em]",
+          title: "group-[.toast]:font-mono group-[.toast]:text-[0.6875rem] group-[.toast]:font-semibold group-[.toast]:uppercase group-[.toast]:tracking-(--tracking-badge)",
           description: "group-[.toast]:text-muted-foreground group-[.toast]:font-sans group-[.toast]:normal-case group-[.toast]:tracking-normal",
           actionButton:
             "group-[.toast]:bg-primary group-[.toast]:text-primary-foreground group-[.toast]:rounded-[2px] group-[.toast]:font-mono group-[.toast]:uppercase",

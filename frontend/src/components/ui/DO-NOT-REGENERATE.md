@@ -11,16 +11,32 @@ The CLI will silently clobber the dossier restyle.
 New components may be added via the CLI — then immediately restyle them per
 `CLAUDE.md` §4 and add them to this list.
 
+**NEVER hardcode `tracking-[…em]`.** Letterspacing severs the cursive joins
+between Arabic letters, turning words into disconnected glyphs. All four
+dossier tracking values live as CSS variables in `index.css` so the
+`[dir="rtl"]` block can zero them in one place:
+
+| Use | Variable |
+|---|---|
+| Kickers, section labels | `tracking-(--tracking-kicker)` |
+| Table headers | `tracking-(--tracking-header)` |
+| Badges, chips | `tracking-(--tracking-badge)` |
+| Buttons, tabs, nav | `tracking-(--tracking-button)` |
+
+Note the parentheses: `tracking-(--var)` is Tailwind v4 syntax. The v3 form
+`tracking-[var(--x)]` compiles to nothing and fails silently.
+`src/test/typography.test.js` enforces this.
+
 ## Restyled files and their deviations from stock shadcn
 
 | File | Dossier deviations |
 |---|---|
-| `button.jsx` | base: `rounded-[2px] font-mono text-[0.6875rem] font-semibold uppercase tracking-[0.12em] transition-all duration-300`; default: gold + `border-primary/80` + hover glow `shadow-[0_4px_24px_var(--gold-dim)]`; new `magnetic` variant (ctaPulse pseudo-element); outline = BT6 btn-g; link = status-info, non-uppercase; lg = `px-9 py-[17px]` |
+| `button.jsx` | base: `rounded-[2px] font-mono text-[0.6875rem] font-semibold uppercase tracking-(--tracking-button) transition-all duration-300`; default: gold + `border-primary/80` + hover glow `shadow-[0_4px_24px_var(--gold-dim)]`; new `magnetic` variant (ctaPulse pseudo-element); outline = BT6 btn-g; link = status-info, non-uppercase; lg = `px-9 py-[17px]` |
 | `card.jsx` | `rounded-none border-border shadow-none` + cva `variant="dossier"` (gold gradient top rule via border-image) + CardTitle = `font-display text-2xl font-medium` |
 | `badge.jsx` | base: sharp 2px, mono 11px uppercase; new variants `success`/`warning`/`info`/`down`/`pending` (text + 60%-alpha border + 10%-alpha fill, never solid except destructive) |
 | `input.jsx` | `rounded-[2px]`, `font-mono text-sm`, `focus-visible:ring-2 ring-offset-0` |
 | `textarea.jsx` | `rounded-[2px]`, `font-sans text-sm`, `focus-visible:ring-2 ring-offset-0` |
-| `table.jsx` | TableHead = kicker-style mono 11px uppercase `tracking-[0.2em]`; rows `border-border`, hover `bg-accent/60`, selected `bg-[hsl(var(--royal-fill))]` |
+| `table.jsx` | TableHead = kicker-style mono 11px uppercase `tracking-(--tracking-header)`; rows `border-border`, hover `bg-accent/60`, selected `bg-[hsl(var(--royal-fill))]` |
 | `tabs.jsx` | underline-tab pattern: transparent list + bottom border; active trigger = gold text + `shadow-[inset_0_-2px_0_var(--color-primary)]`; triggers mono uppercase 11px |
 | `dialog.jsx` | `rounded-none border-border bg-popover shadow-none`; DialogTitle = `font-display text-2xl font-medium`; close button `rounded-[2px]` |
 | `sheet.jsx` | `border-border bg-popover shadow-none`; side-variant borders; SheetTitle = `font-display text-2xl font-medium`; close `rounded-[2px]` |

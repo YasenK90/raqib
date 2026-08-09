@@ -118,7 +118,7 @@ export function Invoices() {
             href={inv.receipt_url}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 font-mono text-[0.6875rem] uppercase tracking-[0.12em] text-status-info no-underline hover:text-foreground"
+            className="inline-flex items-center gap-1.5 font-mono text-[0.6875rem] uppercase tracking-(--tracking-button) text-status-info no-underline hover:text-foreground"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             Receipt
@@ -171,7 +171,7 @@ export function Invoices() {
       {/* Pagination */}
       {pagination.pages > 1 && (
         <div className="flex items-center justify-between border border-border bg-card px-5 py-3">
-          <p className="font-mono text-[0.6875rem] uppercase tracking-[0.15em] text-muted-foreground">
+          <p className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
             Page {pagination.page} of {pagination.pages}
           </p>
           <div className="flex items-center gap-1.5">

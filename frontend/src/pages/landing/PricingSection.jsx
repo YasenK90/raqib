@@ -73,7 +73,7 @@ export function PricingSection() {
               >
                 <div className="flex items-center gap-2">
                   <Icon className="h-5 w-5 text-primary" aria-hidden="true" />
-                  <p className="font-mono text-[0.6875rem] font-semibold uppercase tracking-[0.15em] text-foreground">
+                  <p className="font-mono text-[0.6875rem] font-semibold uppercase tracking-(--tracking-badge) text-foreground">
                     {plan.label}
                   </p>
                 </div>

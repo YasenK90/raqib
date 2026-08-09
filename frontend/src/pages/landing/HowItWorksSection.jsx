@@ -36,7 +36,7 @@ export function HowItWorksSection() {
           {STEPS.map(({ num, label, body }) => (
             <DossierCell key={num}>
               <p className="font-mono text-3xl font-semibold text-primary">{num}</p>
-              <p className="mt-4 font-mono text-[0.6875rem] font-semibold uppercase tracking-[0.15em] text-foreground">
+              <p className="mt-4 font-mono text-[0.6875rem] font-semibold uppercase tracking-(--tracking-badge) text-foreground">
                 {label}
               </p>
               <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{body}</p>

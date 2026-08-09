@@ -60,7 +60,7 @@ function UptimeTooltip({ active, payload, label }) {
   if (!active || !payload?.length) return null;
   return (
     <div className="border border-border bg-popover px-3 py-2">
-      <p className="font-mono text-[0.6875rem] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
+      <p className="font-mono text-[0.6875rem] font-semibold uppercase tracking-(--tracking-header) text-muted-foreground">
         {label}
       </p>
       <p className="font-mono text-sm text-foreground">{payload[0].value}% uptime</p>
@@ -168,7 +168,7 @@ export const DomainDetail = () => {
       <div className="mx-auto max-w-6xl">
         <Card>
           <CardContent className="p-8 text-center">
-            <p className="py-4 font-mono text-[0.6875rem] uppercase tracking-[0.2em] text-muted-foreground">
+            <p className="py-4 font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-muted-foreground">
               Domain not found
             </p>
             <Link to="/domains">
@@ -190,7 +190,7 @@ export const DomainDetail = () => {
       <div className="space-y-4">
         <Link
           to="/domains"
-          className="inline-flex items-center gap-1.5 font-mono text-[0.6875rem] uppercase tracking-[0.12em] text-status-info no-underline hover:text-foreground"
+          className="inline-flex items-center gap-1.5 font-mono text-[0.6875rem] uppercase tracking-(--tracking-button) text-status-info no-underline hover:text-foreground"
         >
           <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
           Back to domains
@@ -295,7 +295,7 @@ export const DomainDetail = () => {
                   </div>
                 ) : (
                   <div className="flex h-[240px] items-center justify-center">
-                    <p className="font-mono text-[0.6875rem] uppercase tracking-[0.2em] text-muted-foreground">
+                    <p className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-muted-foreground">
                       No uptime data available yet
                     </p>
                   </div>
@@ -334,7 +334,7 @@ export const DomainDetail = () => {
                       )],
                     ].map(([label, value]) => (
                       <div key={label} className="flex items-center justify-between text-sm">
-                        <dt className="font-mono text-[0.6875rem] uppercase tracking-[0.15em] text-muted-foreground">
+                        <dt className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
                           {label}
                         </dt>
                         <dd>{value}</dd>
@@ -355,7 +355,7 @@ export const DomainDetail = () => {
                   {domain.ssl_expiry_at ? (
                     <dl className="space-y-3.5">
                       <div className="flex items-center justify-between text-sm">
-                        <dt className="font-mono text-[0.6875rem] uppercase tracking-[0.15em] text-muted-foreground">
+                        <dt className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
                           Expires on
                         </dt>
                         <dd className="font-mono text-foreground">
@@ -363,7 +363,7 @@ export const DomainDetail = () => {
                         </dd>
                       </div>
                       <div className="flex items-center justify-between text-sm">
-                        <dt className="font-mono text-[0.6875rem] uppercase tracking-[0.15em] text-muted-foreground">
+                        <dt className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
                           Days remaining
                         </dt>
                         <dd>
@@ -374,7 +374,7 @@ export const DomainDetail = () => {
                       </div>
                     </dl>
                   ) : (
-                    <p className="py-2 text-center font-mono text-[0.6875rem] uppercase tracking-[0.2em] text-muted-foreground">
+                    <p className="py-2 text-center font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-muted-foreground">
                       No SSL data available yet
                     </p>
                   )}
@@ -406,7 +406,7 @@ export const DomainDetail = () => {
                         </a>
                       )}
                       <div className="flex items-center justify-between text-sm">
-                        <span className="font-mono text-[0.6875rem] uppercase tracking-[0.15em] text-muted-foreground">
+                        <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
                           Hash
                         </span>
                         <span className="max-w-[140px] truncate font-mono text-[0.75rem] text-muted-foreground" title={baseline.hash}>
@@ -414,7 +414,7 @@ export const DomainDetail = () => {
                         </span>
                       </div>
                       <div className="flex items-center justify-between text-sm">
-                        <span className="font-mono text-[0.6875rem] uppercase tracking-[0.15em] text-muted-foreground">
+                        <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
                           Captured
                         </span>
                         <span className="font-mono text-foreground">
@@ -433,7 +433,7 @@ export const DomainDetail = () => {
                           {resetLoading ? 'Resetting…' : 'Reset baseline'}
                         </Button>
                       ) : (
-                        <p className="text-center font-mono text-[0.6875rem] uppercase tracking-[0.12em] text-muted-foreground">
+                        <p className="text-center font-mono text-[0.6875rem] uppercase tracking-(--tracking-button) text-muted-foreground">
                           Only owners and admins can reset baselines
                         </p>
                       )}
@@ -504,7 +504,7 @@ export const DomainDetail = () => {
                   ))}
                 </div>
               ) : (
-                <p className="py-6 text-center font-mono text-[0.6875rem] uppercase tracking-[0.2em] text-muted-foreground">
+                <p className="py-6 text-center font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-muted-foreground">
                   No incidents recorded yet
                 </p>
               )}
@@ -521,13 +521,13 @@ export const DomainDetail = () => {
             <CardContent>
               <dl className="space-y-3.5">
                 <div className="flex items-center justify-between text-sm">
-                  <dt className="font-mono text-[0.6875rem] uppercase tracking-[0.15em] text-muted-foreground">
+                  <dt className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
                     Check interval
                   </dt>
                   <dd className="font-mono text-foreground">{domain.check_interval / 60} minutes</dd>
                 </div>
                 <div className="flex items-center justify-between text-sm">
-                  <dt className="font-mono text-[0.6875rem] uppercase tracking-[0.15em] text-muted-foreground">
+                  <dt className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
                     Monitoring
                   </dt>
                   <dd>

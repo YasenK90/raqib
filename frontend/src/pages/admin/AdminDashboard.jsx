@@ -124,7 +124,7 @@ export const AdminDashboard = () => {
                     >
                       <span className="flex items-center gap-2">
                         <StatusDot status={statusDotVariant(status)} />
-                        <span className="font-mono text-[0.6875rem] uppercase tracking-[0.15em] text-foreground">
+                        <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-foreground">
                           {status.replace('_', ' ')}
                         </span>
                       </span>
@@ -132,7 +132,7 @@ export const AdminDashboard = () => {
                     </div>
                   ))}
                   {Object.keys(stats.statusCounts || {}).length === 0 && (
-                    <p className="py-3 text-center font-mono text-[0.6875rem] uppercase tracking-[0.2em] text-muted-foreground">
+                    <p className="py-3 text-center font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-muted-foreground">
                       No domains enrolled
                     </p>
                   )}
@@ -157,7 +157,7 @@ export const AdminDashboard = () => {
                     >
                       <span className="flex items-center gap-2">
                         <ShieldCheck className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                        <span className="font-mono text-[0.6875rem] uppercase tracking-[0.15em] text-foreground">
+                        <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-foreground">
                           {plan}
                         </span>
                       </span>

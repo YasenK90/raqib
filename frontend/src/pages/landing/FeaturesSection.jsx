@@ -44,7 +44,7 @@ export function FeaturesSection() {
             return (
               <DossierCell key={feature.label}>
                 <Icon className="h-5 w-5 text-primary" aria-hidden="true" />
-                <p className="mt-4 font-mono text-[0.6875rem] font-semibold uppercase tracking-[0.15em] text-foreground">
+                <p className="mt-4 font-mono text-[0.6875rem] font-semibold uppercase tracking-(--tracking-badge) text-foreground">
                   {feature.label}
                 </p>
                 <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{feature.body}</p>

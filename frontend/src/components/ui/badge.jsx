@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils"
 // status variants (success/warning/info) = text + border with ~40%-alpha subtle fill
 // (BT6 --ws pattern) — never solid fills except destructive
 const badgeVariants = cva(
-  "inline-flex items-center rounded-[2px] border px-2.5 py-0.5 font-mono text-[0.6875rem] font-semibold uppercase tracking-[0.15em] transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background",
+  "inline-flex items-center rounded-[2px] border px-2.5 py-0.5 font-mono text-[0.6875rem] font-semibold uppercase tracking-(--tracking-badge) transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background",
   {
     variants: {
       variant: {

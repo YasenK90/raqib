@@ -16,7 +16,7 @@ const StatCard = ({ label, value, trend, trendValue, className, ...props }) => {
 
   return (
     <div className={cn("space-y-3", className)} {...props}>
-      <p className="font-mono text-[0.6875rem] font-semibold uppercase tracking-[0.25em] text-muted-foreground">
+      <p className="font-mono text-[0.6875rem] font-semibold uppercase tracking-(--tracking-kicker) text-muted-foreground">
         {label}
       </p>
       <div className="flex items-baseline gap-3">
