@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Download, Receipt } from 'lucide-react';
 import { api } from '../lib/api';
+import { useLocale } from '../contexts/LocaleContext';
 import { PageHeader } from '@/components/ui/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -12,10 +13,10 @@ import { Skeleton } from '@/components/ui/skeleton';
 // Invoices.jsx.legacy (api.billing.invoices with pagination).
 
 const STATUS_MAP = {
-  paid:    { variant: 'success', label: 'Paid' },
-  pending: { variant: 'warning', label: 'Pending' },
-  void:    { variant: 'pending', label: 'Void' },
-  failed:  { variant: 'down',    label: 'Failed' },
+  paid:    { variant: 'success', key: 'invoices.status.paid' },
+  pending: { variant: 'warning', key: 'invoices.status.pending' },
+  void:    { variant: 'pending', key: 'invoices.status.void' },
+  failed:  { variant: 'down',    key: 'invoices.status.failed' },
 };
 
 function formatInvoiceNumber(id, createdAt) {
@@ -38,6 +39,7 @@ function formatAmount(amount, currency = 'USD') {
 const LIMIT = 15;
 
 export function Invoices() {
+  const { t } = useLocale();
   const [invoices, setInvoices] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
   const [loading, setLoading] = useState(true);
@@ -51,7 +53,7 @@ export function Invoices() {
       setInvoices(res.invoices || []);
       setPagination(res.pagination || { page, pages: 1, total: 0 });
     } catch {
-      setError('Failed to load invoices.');
+      setError(t('invoices.loadFailed'));
     } finally {
       setLoading(false);
     }
@@ -67,7 +69,7 @@ export function Invoices() {
   const columns = [
     {
       key: 'date',
-      header: 'Date',
+      header: t('invoices.date'),
       render: (inv) => (
         <span className="whitespace-nowrap font-mono text-[0.8rem] text-muted-foreground">
           {new Date(inv.paid_at || inv.created_at).toLocaleDateString('en-US', {
@@ -78,7 +80,7 @@ export function Invoices() {
     },
     {
       key: 'invoice',
-      header: 'Invoice',
+      header: t('invoices.invoice'),
       render: (inv) => (
         <span className="whitespace-nowrap font-mono text-[0.8rem] text-muted-foreground">
           {formatInvoiceNumber(inv.id, inv.created_at)}
@@ -87,12 +89,12 @@ export function Invoices() {
     },
     {
       key: 'description',
-      header: 'Description',
+      header: t('invoices.description'),
       render: (inv) => <span className="text-foreground">{inv.description}</span>,
     },
     {
       key: 'amount',
-      header: 'Amount',
+      header: t('invoices.amount'),
       className: 'text-end',
       render: (inv) => (
         <span className="whitespace-nowrap font-mono text-[0.8rem] font-medium text-foreground">
@@ -102,10 +104,10 @@ export function Invoices() {
     },
     {
       key: 'status',
-      header: 'Status',
+      header: t('common.status'),
       render: (inv) => {
-        const s = STATUS_MAP[inv.status] || { variant: 'pending', label: inv.status || 'Unknown' };
-        return <Badge variant={s.variant}>{s.label}</Badge>;
+        const s = STATUS_MAP[inv.status] || { variant: 'pending', key: 'invoices.status.unknown' };
+        return <Badge variant={s.variant}>{t(s.key)}</Badge>;
       },
     },
     {
@@ -121,7 +123,7 @@ export function Invoices() {
             className="inline-flex items-center gap-1.5 font-mono text-[0.6875rem] uppercase tracking-(--tracking-button) text-status-info no-underline hover:text-foreground"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            Receipt
+            {t('invoices.receipt')}
           </a>
         ) : (
           <span className="font-mono text-[0.6875rem] text-muted-foreground">—</span>
@@ -142,14 +144,14 @@ export function Invoices() {
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <PageHeader
-        kicker="Billing"
-        title="Invoice history"
-        sub="View and download your past invoices."
+        kicker={t('invoices.kicker')}
+        title={t('invoices.title')}
+        sub={t('invoices.subtitle')}
         action={
           <Link to="/billing" className="no-underline">
             <Button variant="secondary" size="sm">
               <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              Back to billing
+              {t('invoices.backToBilling')}
             </Button>
           </Link>
         }
@@ -163,8 +165,8 @@ export function Invoices() {
         rowKey="id"
         emptyState={{
           icon: Receipt,
-          title: 'No invoices yet',
-          message: 'Invoices will appear here after your first payment',
+          title: t('empty.invoices'),
+          message: t('invoices.emptyMessage'),
         }}
       />
 
@@ -180,7 +182,7 @@ export function Invoices() {
               size="icon"
               onClick={() => goToPage(pagination.page - 1)}
               disabled={pagination.page <= 1}
-              aria-label="Previous page"
+              aria-label={t('common.previousPage')}
             >
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </Button>
@@ -202,7 +204,7 @@ export function Invoices() {
                     variant={p === pagination.page ? 'default' : 'ghost'}
                     size="icon"
                     onClick={() => goToPage(p)}
-                    aria-label={`Page ${p}`}
+                    aria-label={t('invoices.page', { n: p })}
                     aria-current={p === pagination.page ? 'page' : undefined}
                   >
                     {p}
@@ -214,7 +216,7 @@ export function Invoices() {
               size="icon"
               onClick={() => goToPage(pagination.page + 1)}
               disabled={pagination.page >= pagination.pages}
-              aria-label="Next page"
+              aria-label={t('common.nextPage')}
             >
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </Button>

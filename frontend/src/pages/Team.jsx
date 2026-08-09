@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Check, Clipboard, Mail, Plus, Users } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../lib/api';
+import { useLocale } from '../contexts/LocaleContext';
 import { PageHeader } from '@/components/ui/page-header';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -32,13 +33,14 @@ import { toast } from 'sonner';
 // Team.jsx.legacy (api.invites.list/create/revoke).
 
 const ROLE_BADGE = {
-  owner:  { variant: 'default', label: 'Owner' },
-  admin:  { variant: 'warning', label: 'Admin' },
-  member: { variant: 'secondary', label: 'Member' },
+  owner:  { variant: 'default',   key: 'team.role.owner' },
+  admin:  { variant: 'warning',   key: 'team.role.admin' },
+  member: { variant: 'secondary', key: 'team.role.member' },
 };
 
 /* ── Invite dialog ── */
 function InviteDialog({ open, onClose, workspaceId, userRole, onInvited }) {
+  const { t } = useLocale();
   const [email, setEmail] = useState('');
   const [role, setRole] = useState('member');
   const [loading, setLoading] = useState(false);
@@ -56,7 +58,7 @@ function InviteDialog({ open, onClose, workspaceId, userRole, onInvited }) {
       setInviteUrl(res.invitation.invite_url);
       onInvited();
     } catch (err) {
-      setError(err.message || 'Failed to create invitation.');
+      setError(err.message || t('team.createFailed'));
     } finally {
       setLoading(false);
     }
@@ -92,25 +94,25 @@ function InviteDialog({ open, onClose, workspaceId, userRole, onInvited }) {
     <Dialog open={open} onOpenChange={(v) => !v && handleClose()}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Invite team member</DialogTitle>
+          <DialogTitle>{t('team.invite')}</DialogTitle>
           <DialogDescription>
-            Send an invitation link to add someone to your workspace.
+            {t('team.inviteDialogDescription')}
           </DialogDescription>
         </DialogHeader>
 
         {inviteUrl ? (
           <div className="space-y-4">
             <Alert variant="success">
-              <AlertTitle>Invitation created</AlertTitle>
+              <AlertTitle>{t('team.invitationCreated')}</AlertTitle>
               <AlertDescription>For {email}</AlertDescription>
             </Alert>
             <div className="space-y-2">
-              <Label>Invite link</Label>
+              <Label>{t('team.inviteLink')}</Label>
               <div className="flex gap-2">
                 <Input readOnly value={inviteUrl} className="truncate" />
                 <Button variant={copied ? 'default' : 'secondary'} onClick={handleCopy}>
                   {copied ? <Check aria-hidden="true" /> : <Clipboard aria-hidden="true" />}
-                  {copied ? 'Copied' : 'Copy'}
+                  {copied ? t('team.copied') : t('team.copy')}
                 </Button>
               </div>
               <p className="text-sm text-muted-foreground">
@@ -118,13 +120,13 @@ function InviteDialog({ open, onClose, workspaceId, userRole, onInvited }) {
               </p>
             </div>
             <DialogFooter>
-              <Button variant="secondary" onClick={handleClose}>Done</Button>
+              <Button variant="secondary" onClick={handleClose}>{t('common.done')}</Button>
             </DialogFooter>
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-2">
-              <Label htmlFor="invite-email">Email address</Label>
+              <Label htmlFor="invite-email">{t('common.email')}</Label>
               <Input
                 id="invite-email"
                 type="email"
@@ -132,11 +134,11 @@ function InviteDialog({ open, onClose, workspaceId, userRole, onInvited }) {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="colleague@example.com"
+                placeholder={t('team.placeholder.email')}
               />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="invite-role">Role</Label>
+              <Label htmlFor="invite-role">{t('team.role')}</Label>
               <Select value={role} onValueChange={setRole}>
                 <SelectTrigger id="invite-role">
                   <SelectValue />
@@ -151,17 +153,17 @@ function InviteDialog({ open, onClose, workspaceId, userRole, onInvited }) {
             </div>
             {error && (
               <Alert variant="destructive">
-                <AlertTitle>Error</AlertTitle>
+                <AlertTitle>{t('common.error')}</AlertTitle>
                 <AlertDescription>{error}</AlertDescription>
               </Alert>
             )}
             <DialogFooter>
               <Button variant="secondary" type="button" onClick={handleClose} disabled={loading}>
-                Cancel
+                {t('common.cancel')}
               </Button>
               <Button type="submit" disabled={loading}>
                 <Mail aria-hidden="true" />
-                {loading ? 'Creating…' : 'Create invite'}
+                {loading ? t('team.creating') : t('team.createInvite')}
               </Button>
             </DialogFooter>
           </form>
@@ -174,6 +176,7 @@ function InviteDialog({ open, onClose, workspaceId, userRole, onInvited }) {
 /* ── Team page ── */
 export function Team() {
   const { workspace, membership } = useAuth();
+  const { t } = useLocale();
 
   const [invitations, setInvitations] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -195,11 +198,11 @@ export function Team() {
       const res = await api.invites.list(workspaceId);
       setInvitations(res.invitations || []);
     } catch {
-      setError('Failed to load invitations.');
+      setError(t('team.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, [workspaceId, canManage]);
+  }, [workspaceId, canManage, t]);
 
   useEffect(() => { fetchInvitations(); }, [fetchInvitations]);
 
@@ -208,9 +211,9 @@ export function Team() {
     try {
       await api.invites.revoke(workspaceId, inviteId);
       setInvitations(prev => prev.filter(i => i.id !== inviteId));
-      toast.success('Invitation revoked');
+      toast.success(t('team.revoked'));
     } catch (err) {
-      setError(err.message || 'Failed to revoke invitation.');
+      setError(err.message || t('team.revokeFailed'));
     } finally {
       setRevoking(null);
     }
@@ -232,14 +235,14 @@ export function Team() {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <PageHeader
-        kicker="Team"
-        title="Team"
-        sub="Manage your workspace members and invitations."
+        kicker={t('team.kicker')}
+        title={t('team.title')}
+        sub={t('team.subtitle')}
         action={
           canManage && (
             <Button onClick={() => setModalOpen(true)}>
               <Plus aria-hidden="true" />
-              Invite member
+              {t('team.inviteMember')}
             </Button>
           )
         }
@@ -247,7 +250,7 @@ export function Team() {
 
       {error && (
         <Alert variant="destructive">
-          <AlertTitle>Error</AlertTitle>
+          <AlertTitle>{t('common.error')}</AlertTitle>
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
@@ -257,7 +260,7 @@ export function Team() {
         <CardHeader>
           <div className="flex items-center gap-2">
             <Users className="h-4 w-4 text-primary" aria-hidden="true" />
-            <CardTitle>Your membership</CardTitle>
+            <CardTitle>{t('team.yourMembership')}</CardTitle>
           </div>
         </CardHeader>
         <CardContent>
@@ -274,7 +277,7 @@ export function Team() {
               </div>
             </div>
             <Badge variant={ROLE_BADGE[userRole]?.variant || 'secondary'}>
-              {ROLE_BADGE[userRole]?.label || userRole}
+              {ROLE_BADGE[userRole] ? t(ROLE_BADGE[userRole].key) : userRole}
             </Badge>
           </div>
         </CardContent>
@@ -287,7 +290,7 @@ export function Team() {
             <div className="flex items-center gap-2">
               <Mail className="h-4 w-4 text-primary" aria-hidden="true" />
               <CardTitle>
-                Pending invitations
+                {t('team.pendingInvitations')}
                 {pendingInvites.length > 0 && (
                   <span className="ms-2 font-mono text-sm font-normal text-muted-foreground">
                     ({pendingInvites.length})
@@ -300,10 +303,10 @@ export function Team() {
             {pendingInvites.length === 0 ? (
               <div className="px-6 py-8 text-center">
                 <p className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
-                  No pending invitations
+                  {t('team.noPendingInvitations')}
                 </p>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Invite team members to collaborate on your workspace.
+                  {t('team.invitePrompt')}
                 </p>
               </div>
             ) : (
@@ -334,7 +337,7 @@ export function Team() {
                         disabled={revoking === invite.id}
                         className="hover:text-destructive"
                       >
-                        {revoking === invite.id ? 'Revoking…' : 'Revoke'}
+                        {revoking === invite.id ? t('team.revoking') : t('team.revoke')}
                       </Button>
                     </div>
                   </DossierRow>
@@ -350,7 +353,7 @@ export function Team() {
         <Card>
           <CardHeader>
             <CardTitle className="text-muted-foreground">
-              Expired invitations
+              {t('team.expiredInvitations')}
               <span className="ms-2 font-mono text-sm font-normal">({expiredInvites.length})</span>
             </CardTitle>
           </CardHeader>
@@ -369,7 +372,7 @@ export function Team() {
                       </p>
                     </div>
                   </div>
-                  <Badge variant="pending">Expired</Badge>
+                  <Badge variant="pending">{t('team.expired')}</Badge>
                 </div>
               ))}
             </div>
@@ -382,7 +385,7 @@ export function Team() {
         <Card>
           <CardContent className="p-6 text-center">
             <p className="text-sm text-muted-foreground">
-              Only workspace owners and admins can manage team invitations.
+              {t('team.ownersOnly')}
             </p>
           </CardContent>
         </Card>

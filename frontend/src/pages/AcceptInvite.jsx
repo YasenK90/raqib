@@ -3,6 +3,7 @@ import { useSearchParams, Link, useNavigate } from 'react-router-dom';
 import { CheckCircle2, XCircle } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../lib/api';
+import { useLocale } from '../contexts/LocaleContext';
 import { AuthShell } from '@/components/ui/auth-shell';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -16,6 +17,7 @@ export function AcceptInvite() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user, refreshProfile } = useAuth();
+  const { t } = useLocale();
 
   const token = searchParams.get('token');
 
@@ -28,14 +30,14 @@ export function AcceptInvite() {
     try {
       const res = await api.invites.accept(token);
       setStatus('success');
-      setMessage(res.message || 'You have joined the workspace.');
+      setMessage(res.message || t('auth.invite.joined'));
       // Refresh profile to pick up new membership
       await refreshProfile();
     } catch (err) {
       setStatus('error');
-      setMessage(err.message || 'Failed to accept invitation.');
+      setMessage(err.message || t('auth.invite.acceptFailed'));
     }
-  }, [token, refreshProfile]);
+  }, [token, refreshProfile, t]);
 
   // If user is logged in and we have a token, accept automatically
   useEffect(() => {
@@ -52,13 +54,13 @@ export function AcceptInvite() {
         <Card>
           <CardContent className="space-y-4 p-6 text-center">
             <XCircle className="mx-auto h-10 w-10 text-destructive" aria-hidden="true" />
-            <Kicker rule={false}>Invalid link</Kicker>
-            <h1 className="font-display text-2xl font-medium text-foreground">Invalid Invite Link</h1>
+            <Kicker rule={false}>{t('auth.invite.invalid')}</Kicker>
+            <h1 className="font-display text-2xl font-medium text-foreground">{t('auth.invite.invalidLink')}</h1>
             <p role="alert" className="text-sm text-muted-foreground">
               This invitation link is missing a token. Please ask the workspace owner for a new link.
             </p>
             <Link to="/login">
-              <Button variant="secondary">Go to login</Button>
+              <Button variant="secondary">{t('auth.goToLogin')}</Button>
             </Link>
           </CardContent>
         </Card>
@@ -72,9 +74,9 @@ export function AcceptInvite() {
       <AuthShell variant="centered">
         <Card>
           <CardContent className="space-y-4 p-6 text-center">
-            <Kicker rule={false}>Invitation</Kicker>
+            <Kicker rule={false}>{t('auth.invite.title')}</Kicker>
             <h1 className="font-display text-2xl font-medium text-foreground">
-              You've been invited
+              {t('auth.invite.invited')}
             </h1>
             <p className="text-sm leading-relaxed text-muted-foreground">
               Someone invited you to join their workspace on Sentinel.
@@ -83,17 +85,17 @@ export function AcceptInvite() {
             <div className="space-y-3 pt-2">
               <Link to={`/login?redirect=${encodeURIComponent(`/invite?token=${token}`)}`} className="block no-underline">
                 <Button size="lg" className="w-full">
-                  Sign in to accept
+                  {t('auth.invite.signInToAccept')}
                 </Button>
               </Link>
               <Link to={`/signup?redirect=${encodeURIComponent(`/invite?token=${token}`)}`} className="block no-underline">
                 <Button variant="secondary" size="lg" className="w-full">
-                  Create an account
+                  {t('auth.invite.createAnAccount')}
                 </Button>
               </Link>
             </div>
             <p className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-button) text-muted-foreground">
-              Use the email the invitation was sent to
+              {t('auth.invite.useInvitedEmail')}
             </p>
           </CardContent>
         </Card>
@@ -107,8 +109,8 @@ export function AcceptInvite() {
       <AuthShell variant="centered">
         <Card>
           <CardContent className="space-y-4 p-6 text-center" aria-busy="true">
-            <Kicker rule={false}>Accepting</Kicker>
-            <h1 className="font-display text-2xl font-medium text-foreground">Joining workspace</h1>
+            <Kicker rule={false}>{t('auth.invite.accepting')}</Kicker>
+            <h1 className="font-display text-2xl font-medium text-foreground">{t('auth.invite.joining')}</h1>
             <div className="space-y-3 pt-2">
               <Skeleton className="h-4 w-3/4" />
               <Skeleton className="h-4 w-1/2" />
@@ -126,11 +128,11 @@ export function AcceptInvite() {
         <Card>
           <CardContent className="space-y-4 p-6 text-center">
             <CheckCircle2 className="mx-auto h-10 w-10 text-status-healthy" aria-hidden="true" />
-            <Kicker rule={false}>Accepted</Kicker>
-            <h1 className="font-display text-2xl font-medium text-foreground">Welcome to the team</h1>
+            <Kicker rule={false}>{t('auth.invite.accepted')}</Kicker>
+            <h1 className="font-display text-2xl font-medium text-foreground">{t('auth.invite.welcome')}</h1>
             <p className="text-sm text-muted-foreground">{message}</p>
             <Button size="lg" onClick={() => navigate('/dashboard')}>
-              Go to dashboard
+              {t('auth.goToDashboard')}
             </Button>
           </CardContent>
         </Card>
@@ -144,15 +146,15 @@ export function AcceptInvite() {
       <Card>
         <CardContent className="space-y-4 p-6 text-center">
           <XCircle className="mx-auto h-10 w-10 text-destructive" aria-hidden="true" />
-          <Kicker rule={false}>Failed</Kicker>
-          <h1 className="font-display text-2xl font-medium text-foreground">Invitation failed</h1>
+          <Kicker rule={false}>{t('common.failed')}</Kicker>
+          <h1 className="font-display text-2xl font-medium text-foreground">{t('auth.invite.failed')}</h1>
           <p role="alert" className="text-sm text-muted-foreground">{message}</p>
           <div className="flex justify-center gap-3 pt-2">
             <Button variant="secondary" onClick={() => { setStatus('idle'); }}>
-              Try again
+              {t('auth.invite.tryAgain')}
             </Button>
             <Link to="/dashboard">
-              <Button>Go to dashboard</Button>
+              <Button>{t('auth.goToDashboard')}</Button>
             </Link>
           </div>
         </CardContent>
