@@ -50,9 +50,12 @@
   --royal-fill: 219 100% 18%;            /* #00215E */
 
   /* ── Typography ────────────────────────────────────── */
-  --font-sans: 'Inter', system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
-  --font-display: 'Cormorant Garamond', 'Georgia', serif;
+  /* Arabic sits last in every stack: Latin codepoints resolve to Inter,
+     JetBrains Mono and Cormorant first, and only the glyphs those lack —
+     the Arabic block — fall through to IBM Plex Sans Arabic. */
+  --font-sans: 'Inter', 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'IBM Plex Sans Arabic', ui-monospace, monospace;
+  --font-display: 'Cormorant Garamond', 'IBM Plex Sans Arabic', 'Georgia', serif;
 
   /* ── Typographic register ──────────────────────────────
      The dossier look leans on wide letterspacing + uppercase mono. Neither

@@ -15,6 +15,13 @@ import '@fontsource/cormorant-garamond/500.css'
 import '@fontsource/cormorant-garamond/600.css'
 import '@fontsource/cormorant-garamond/500-italic.css'
 import '@fontsource/cormorant-garamond/600-italic.css'
+// Arabic. Inter, JetBrains Mono and Cormorant carry no Arabic glyphs, so
+// without this the whole RTL UI falls through to an arbitrary system face.
+// Weights mirror the Latin sans scale (400/500/600) since the [dir="rtl"]
+// rules in index.css route both --font-sans and --font-display here.
+import '@fontsource/ibm-plex-sans-arabic/400.css'
+import '@fontsource/ibm-plex-sans-arabic/500.css'
+import '@fontsource/ibm-plex-sans-arabic/600.css'
 
 import './index.css'
 
