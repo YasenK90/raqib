@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Trash2, Mail, Phone, FolderTree } from 'lucide-react';
 import { api } from '../lib/api';
+import { useLocale } from '../contexts/LocaleContext';
 import { PageHeader } from '@/components/ui/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -25,6 +26,7 @@ import { toast } from 'sonner';
 // Groups.jsx (formerly Clients.jsx) — api.groups.list/create/delete.
 
 export const Groups = () => {
+  const { t } = useLocale();
   const [groups, setGroups] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -40,7 +42,7 @@ export const Groups = () => {
       setGroups(data.groups || []);
     } catch (err) {
       console.error(err);
-      setError('Failed to load groups.');
+      setError(t('groups.loadFailed'));
     } finally {
       setLoading(false);
     }
@@ -55,7 +57,7 @@ export const Groups = () => {
       await api.groups.create(formData);
       setIsAddOpen(false);
       setFormData({ name: '', contact_email: '', contact_phone: '', notes: '' });
-      toast.success('Group added', { description: formData.name });
+      toast.success(t('groups.added'), { description: formData.name });
       fetchGroups();
     } catch (err) {
       setFormError(err.message || 'Failed to add group');
@@ -67,29 +69,29 @@ export const Groups = () => {
     try {
       await api.groups.delete(id);
       setGroups(groups.filter(g => g.id !== id));
-      toast.success('Group deleted');
+      toast.success(t('groups.deleted'));
     } catch {
-      toast.error('Failed to delete group');
+      toast.error(t('groups.deleteFailed'));
     }
   };
 
   return (
     <div className="space-y-6">
       <PageHeader
-        kicker="Groups"
-        title="Groups"
-        sub="Organize domains by client, department, or environment. Entirely optional."
+        kicker={t('groups.title')}
+        title={t('groups.title')}
+        sub={t('groups.subtitle')}
         action={
           <Button onClick={() => setIsAddOpen(true)}>
             <Plus aria-hidden="true" />
-            Add group
+            {t('groups.add')}
           </Button>
         }
       />
 
       {error && (
         <Alert variant="destructive">
-          <AlertTitle>Fetch failed</AlertTitle>
+          <AlertTitle>{t('common.fetchFailed')}</AlertTitle>
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
@@ -107,8 +109,8 @@ export const Groups = () => {
       ) : groups.length === 0 ? (
         <EmptyState
           icon={FolderTree}
-          title="No groups yet"
-          message="Groups are optional — add one to organize domains by client, department, or environment"
+          title={t('empty.groups')}
+          message={t('groups.emptyMessage')}
           actionLabel="Add group"
           onAction={() => setIsAddOpen(true)}
         />
@@ -120,7 +122,7 @@ export const Groups = () => {
                 variant="ghost"
                 size="icon"
                 onClick={() => handleDelete(group.id)}
-                aria-label="Delete group"
+                aria-label={t('groups.delete')}
                 className="absolute right-3 top-3 opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
               >
                 <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -161,20 +163,20 @@ export const Groups = () => {
       <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Add group</DialogTitle>
+            <DialogTitle>{t('groups.add')}</DialogTitle>
             <DialogDescription>
-              Name a group to organize related domains. Contact details are optional.
+              {t('groups.addDialogDescription')}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleSubmit} className="space-y-4">
             {formError && (
               <Alert variant="destructive">
-                <AlertTitle>Error</AlertTitle>
+                <AlertTitle>{t('common.error')}</AlertTitle>
                 <AlertDescription>{formError}</AlertDescription>
               </Alert>
             )}
             <div className="space-y-2">
-              <Label htmlFor="group-name">Group name</Label>
+              <Label htmlFor="group-name">{t('groups.name')}</Label>
               <Input
                 id="group-name"
                 className="font-sans"
@@ -185,40 +187,40 @@ export const Groups = () => {
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
-                <Label htmlFor="group-email">Contact email</Label>
+                <Label htmlFor="group-email">{t('groups.contactEmail')}</Label>
                 <Input
                   type="email"
                   id="group-email"
                   className="font-sans"
-                  placeholder="Optional"
+                  placeholder={t('common.optional')}
                   value={formData.contact_email}
                   onChange={(e) => setFormData({ ...formData, contact_email: e.target.value })}
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="group-phone">Phone</Label>
+                <Label htmlFor="group-phone">{t('common.phone')}</Label>
                 <Input
                   id="group-phone"
-                  placeholder="Optional"
+                  placeholder={t('common.optional')}
                   value={formData.contact_phone}
                   onChange={(e) => setFormData({ ...formData, contact_phone: e.target.value })}
                 />
               </div>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="group-notes">Notes</Label>
+              <Label htmlFor="group-notes">{t('common.notes')}</Label>
               <Textarea
                 id="group-notes"
                 value={formData.notes}
                 onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                placeholder="Internal notes about this group…"
+                placeholder={t('groups.placeholder.notes')}
               />
             </div>
             <DialogFooter>
               <Button variant="secondary" type="button" onClick={() => setIsAddOpen(false)}>
-                Cancel
+                {t('common.cancel')}
               </Button>
-              <Button type="submit">Save group</Button>
+              <Button type="submit">{t('groups.save')}</Button>
             </DialogFooter>
           </form>
         </DialogContent>

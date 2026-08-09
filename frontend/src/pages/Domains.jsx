@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, Trash2, Globe } from 'lucide-react';
 import { api } from '../lib/api';
+import { useLocale } from '../contexts/LocaleContext';
 import { PageHeader } from '@/components/ui/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -35,18 +36,21 @@ import { toast } from 'sonner';
 // map it back to null on submit.
 const NO_GROUP = '__none__';
 
+// Module scope, so it cannot call the t() hook. It returns a translation key
+// and the caller resolves it at render — same pattern as the sidebar nav.
 function statusBadge(status) {
   const map = {
-    healthy:     { label: 'Online',      variant: 'success' },
-    down:        { label: 'Offline',     variant: 'down' },
-    defaced:     { label: 'Defaced',     variant: 'down' },
-    ssl_warning: { label: 'SSL Warning', variant: 'warning' },
-    pending:     { label: 'Pending',     variant: 'pending' },
+    healthy:     { key: 'domains.status.online',     variant: 'success' },
+    down:        { key: 'domains.status.offline',    variant: 'down' },
+    defaced:     { key: 'domains.status.defaced',    variant: 'down' },
+    ssl_warning: { key: 'domains.status.sslWarning', variant: 'warning' },
+    pending:     { key: 'domains.status.pending',    variant: 'pending' },
   };
   return map[status] || map.pending;
 }
 
 export const Domains = () => {
+  const { t, plural } = useLocale();
   const [domains, setDomains] = useState([]);
   const [groups, setGroups] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -68,7 +72,7 @@ export const Domains = () => {
       setGroups(groupsData.groups || []);
     } catch (err) {
       console.error('Failed to load domains', err);
-      setError('Failed to load domains.');
+      setError(t('domains.loadFailed'));
     } finally {
       setLoading(false);
     }
@@ -87,7 +91,7 @@ export const Domains = () => {
       setIsAddOpen(false);
       setNewUrl('');
       setNewGroupId('');
-      toast.success('Domain enrolled', { description: newUrl });
+      toast.success(t('domains.enrolled'), { description: newUrl });
       fetchData();
     } catch (err) {
       setAddError(err.message || 'Failed to add domain');
@@ -99,45 +103,45 @@ export const Domains = () => {
     try {
       await api.domains.delete(id);
       setDomains(domains.filter(d => d.id !== id));
-      toast.success('Domain deleted');
+      toast.success(t('domains.deleted'));
     } catch {
-      toast.error('Failed to delete domain');
+      toast.error(t('domains.deleteFailed'));
     }
   };
 
   const columns = [
     {
       key: 'url',
-      header: 'URL',
+      header: t('domains.url'),
       render: (domain) => (
         <div className="flex items-center gap-2.5 font-medium text-foreground">
           <StatusDot status={domain.last_status || 'unknown'} />
           <span className="font-mono text-[0.8rem]">{domain.url}</span>
-          {!domain.is_active && <Badge variant="pending">Paused</Badge>}
+          {!domain.is_active && <Badge variant="pending">{t('domains.status.paused')}</Badge>}
         </div>
       ),
     },
     {
       key: 'group',
-      header: 'Group',
+      header: t('domains.group'),
       render: (domain) => (
         <span className="text-muted-foreground">{domain.group?.name || '—'}</span>
       ),
     },
     {
       key: 'status',
-      header: 'Status',
+      header: t('common.status'),
       render: (domain) => {
-        const { label, variant } = statusBadge(domain.last_status);
-        return <Badge variant={variant}>{label}</Badge>;
+        const { key, variant } = statusBadge(domain.last_status);
+        return <Badge variant={variant}>{t(key)}</Badge>;
       },
     },
     {
       key: 'last_checked_at',
-      header: 'Last checked',
+      header: t('domains.lastChecked'),
       render: (domain) => (
         <span className="whitespace-nowrap font-mono text-[0.8rem] text-muted-foreground">
-          {domain.last_checked_at ? new Date(domain.last_checked_at).toLocaleString() : 'Never'}
+          {domain.last_checked_at ? new Date(domain.last_checked_at).toLocaleString() : t('domains.never')}
         </span>
       ),
     },
@@ -148,13 +152,13 @@ export const Domains = () => {
       render: (domain) => (
         <div className="flex items-center justify-end gap-2">
           <Link to={`/domains/${domain.id}`} className="no-underline">
-            <Button variant="secondary" size="sm">View</Button>
+            <Button variant="secondary" size="sm">{t('common.view')}</Button>
           </Link>
           <Button
             variant="ghost"
             size="icon"
             onClick={() => handleDelete(domain.id)}
-            aria-label="Delete domain"
+            aria-label={t('domains.delete')}
             className="hover:text-destructive"
           >
             <Trash2 className="h-4 w-4" aria-hidden="true" />
@@ -167,19 +171,20 @@ export const Domains = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        kicker="Fleet"
-        title="Domains"
-        sub="Manage the websites you are monitoring."
+        kicker={t('domains.kicker')}
+        title={t('domains.title')}
+        sub={t('domains.subtitle')}
         action={
           <div className="flex items-center gap-3">
             {!loading && domains.length > 0 && (
               <Badge variant="secondary">
-                {domains.length} domain{domains.length !== 1 ? 's' : ''}
+                {domains.length}{' '}
+                {plural(domains.length, { one: t('domains.unit.one'), other: t('domains.unit.other') })}
               </Badge>
             )}
             <Button onClick={() => setIsAddOpen(true)}>
               <Plus aria-hidden="true" />
-              Add domain
+              {t('domains.add')}
             </Button>
           </div>
         }
@@ -193,9 +198,9 @@ export const Domains = () => {
         rowKey="id"
         emptyState={{
           icon: Globe,
-          title: 'No domains monitored yet',
-          message: 'Start monitoring your first website',
-          actionLabel: 'Add your first domain',
+          title: t('empty.domains'),
+          message: t('domains.emptyMessage'),
+          actionLabel: t('domains.addFirst'),
           onAction: () => setIsAddOpen(true),
         }}
       />
@@ -204,26 +209,26 @@ export const Domains = () => {
       <Dialog open={isAddOpen} onOpenChange={setIsAddOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Add domain</DialogTitle>
+            <DialogTitle>{t('domains.add')}</DialogTitle>
             <DialogDescription>
-              Enroll a website for defacement, uptime, and SSL surveillance.
+              {t('domains.addDialogDescription')}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleAddDomain} className="space-y-4">
             {addError && (
               <Alert variant="destructive">
-                <AlertTitle>Error</AlertTitle>
+                <AlertTitle>{t('common.error')}</AlertTitle>
                 <AlertDescription>{addError}</AlertDescription>
               </Alert>
             )}
             <div className="space-y-2">
-              <Label htmlFor="add-domain-group">Group (optional)</Label>
+              <Label htmlFor="add-domain-group">{t('domains.groupOptional')}</Label>
               <Select value={newGroupId} onValueChange={setNewGroupId}>
                 <SelectTrigger id="add-domain-group">
-                  <SelectValue placeholder="No group" />
+                  <SelectValue placeholder={t('domains.noGroup')} />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={NO_GROUP}>No group</SelectItem>
+                  <SelectItem value={NO_GROUP}>{t('domains.noGroup')}</SelectItem>
                   {groups.map((g) => (
                     <SelectItem key={g.id} value={g.id}>{g.name}</SelectItem>
                   ))}
@@ -231,11 +236,11 @@ export const Domains = () => {
               </Select>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="add-domain-url">Website URL</Label>
+              <Label htmlFor="add-domain-url">{t('domains.websiteUrl')}</Label>
               <Input
                 type="url"
                 id="add-domain-url"
-                placeholder="https://example.com"
+                placeholder={t('domains.placeholder.url')}
                 value={newUrl}
                 onChange={(e) => setNewUrl(e.target.value)}
                 required
@@ -243,10 +248,10 @@ export const Domains = () => {
             </div>
             <DialogFooter>
               <Button variant="secondary" type="button" onClick={() => setIsAddOpen(false)}>
-                Cancel
+                {t('common.cancel')}
               </Button>
               <Button type="submit">
-                Add domain
+                {t('domains.add')}
               </Button>
             </DialogFooter>
           </form>

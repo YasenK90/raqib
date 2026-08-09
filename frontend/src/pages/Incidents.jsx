@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2 } from 'lucide-react';
 import { api } from '../lib/api';
+import { useLocale } from '../contexts/LocaleContext';
 import { PageHeader } from '@/components/ui/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -18,6 +19,21 @@ import {
 // DOSSIER REGISTER (CLAUDE.md v2.2 Phase 5). Logic preserved verbatim from
 // Incidents.jsx.legacy (api.incidents.list with filters + pagination).
 
+// API enum values are not display copy. These maps live at module scope
+// beside the variant maps; callers resolve the key with t() at render.
+const SEVERITY_KEY = {
+  critical: 'incidents.severity.critical',
+  high: 'incidents.severity.high',
+  medium: 'incidents.severity.medium',
+  low: 'incidents.severity.low',
+};
+const TYPE_KEY = {
+  defacement: 'incidents.type.defacement',
+  downtime: 'incidents.type.downtime',
+  ssl_expiry: 'incidents.type.sslExpiry',
+  ssl_warning: 'incidents.type.sslWarning',
+};
+
 function severityVariant(sev) {
   const map = { critical: 'down', high: 'down', medium: 'warning', low: 'info' };
   return map[sev] || 'pending';
@@ -29,6 +45,7 @@ function typeVariant(type) {
 }
 
 export const Incidents = () => {
+  const { t, plural } = useLocale();
   const [incidents, setIncidents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -49,7 +66,7 @@ export const Incidents = () => {
       setPagination(data.pagination);
     } catch {
       console.error('Failed to load incidents');
-      setError('Failed to load incidents.');
+      setError(t('incidents.loadFailed'));
     } finally {
       setLoading(false);
     }
@@ -60,7 +77,7 @@ export const Incidents = () => {
   const columns = [
     {
       key: 'created_at',
-      header: 'Timestamp',
+      header: t('incidents.timestamp'),
       render: (inc) => (
         <span className="whitespace-nowrap font-mono text-[0.8rem] text-muted-foreground">
           {new Date(inc.created_at).toLocaleString()}
@@ -69,7 +86,7 @@ export const Incidents = () => {
     },
     {
       key: 'domain',
-      header: 'Domain',
+      header: t('incidents.domain'),
       render: (inc) => (
         <Link
           to={`/domains/${inc.domain.id}`}
@@ -81,21 +98,21 @@ export const Incidents = () => {
     },
     {
       key: 'type',
-      header: 'Type',
-      render: (inc) => <Badge variant={typeVariant(inc.type)}>{inc.type.replace('_', ' ')}</Badge>,
+      header: t('common.type'),
+      render: (inc) => <Badge variant={typeVariant(inc.type)}>{t(TYPE_KEY[inc.type] ?? 'common.type')}</Badge>,
     },
     {
       key: 'severity',
-      header: 'Severity',
-      render: (inc) => <Badge variant={severityVariant(inc.severity)}>{inc.severity}</Badge>,
+      header: t('incidents.severity'),
+      render: (inc) => <Badge variant={severityVariant(inc.severity)}>{t(SEVERITY_KEY[inc.severity] ?? 'incidents.severity')}</Badge>,
     },
     {
       key: 'details',
-      header: 'Details',
+      header: t('incidents.details'),
       render: (inc) => (
         <span className="block max-w-[220px] truncate text-muted-foreground">
-          {inc.type === 'defacement' && `Variance: ${inc.details.variance?.toFixed(1)}%`}
-          {inc.type === 'downtime' && `Status: ${inc.details.status_code || 'Timeout'}`}
+          {inc.type === 'defacement' && t('incidents.variance', { value: inc.details.variance?.toFixed(1) })}
+          {inc.type === 'downtime' && t('incidents.statusCode', { code: inc.details.status_code || t('incidents.timeout') })}
           {inc.type.includes('ssl') && inc.details.message}
         </span>
       ),
@@ -105,9 +122,9 @@ export const Incidents = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        kicker="Signals"
-        title="Incident log"
-        sub="Comprehensive history of all automated alerts across monitored domains."
+        kicker={t('incidents.kicker')}
+        title={t('incidents.title')}
+        sub={t('incidents.subtitle')}
       />
 
       {/* Filters */}
@@ -119,37 +136,38 @@ export const Incidents = () => {
             onValueChange={(v) => setFilters({ ...filters, type: v === 'all' ? '' : v, page: 1 })}
           >
             <SelectTrigger id="filter-type" className="w-[180px]">
-              <SelectValue placeholder="All types" />
+              <SelectValue placeholder={t('incidents.allTypes')} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All types</SelectItem>
-              <SelectItem value="defacement">Defacement</SelectItem>
-              <SelectItem value="downtime">Downtime</SelectItem>
-              <SelectItem value="ssl_expiry">SSL expiry</SelectItem>
-              <SelectItem value="ssl_warning">SSL warning</SelectItem>
+              <SelectItem value="all">{t('incidents.allTypes')}</SelectItem>
+              <SelectItem value="defacement">{t('incidents.type.defacement')}</SelectItem>
+              <SelectItem value="downtime">{t('incidents.type.downtime')}</SelectItem>
+              <SelectItem value="ssl_expiry">{t('incidents.type.sslExpiry')}</SelectItem>
+              <SelectItem value="ssl_warning">{t('incidents.type.sslWarning')}</SelectItem>
             </SelectContent>
           </Select>
         </div>
         <div className="space-y-2">
-          <Label htmlFor="filter-severity">Severity</Label>
+          <Label htmlFor="filter-severity">{t('incidents.severity')}</Label>
           <Select
             value={filters.severity || 'all'}
             onValueChange={(v) => setFilters({ ...filters, severity: v === 'all' ? '' : v, page: 1 })}
           >
             <SelectTrigger id="filter-severity" className="w-[180px]">
-              <SelectValue placeholder="All severities" />
+              <SelectValue placeholder={t('incidents.allSeverities')} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All severities</SelectItem>
-              <SelectItem value="critical">Critical</SelectItem>
-              <SelectItem value="high">High</SelectItem>
-              <SelectItem value="medium">Medium</SelectItem>
-              <SelectItem value="low">Low</SelectItem>
+              <SelectItem value="all">{t('incidents.allSeverities')}</SelectItem>
+              <SelectItem value="critical">{t('incidents.severity.critical')}</SelectItem>
+              <SelectItem value="high">{t('incidents.severity.high')}</SelectItem>
+              <SelectItem value="medium">{t('incidents.severity.medium')}</SelectItem>
+              <SelectItem value="low">{t('incidents.severity.low')}</SelectItem>
             </SelectContent>
           </Select>
         </div>
         <p className="ms-auto font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
-          Showing {incidents.length} of {pagination?.total || 0} incidents
+          {t('incidents.showing')} {t('incidents.countOf', { shown: incidents.length, total: pagination?.total || 0 })}{' '}
+          {plural(pagination?.total || 0, { one: t('incidents.unit.one'), other: t('incidents.unit.other') })}
         </p>
       </div>
 
@@ -161,8 +179,8 @@ export const Incidents = () => {
         rowKey="id"
         emptyState={{
           icon: CheckCircle2,
-          title: 'No incidents found',
-          message: 'No incidents match the selected filters',
+          title: t('empty.incidents'),
+          message: t('incidents.emptyMessage'),
         }}
       />
 
@@ -175,7 +193,7 @@ export const Incidents = () => {
             disabled={pagination.page <= 1}
             onClick={() => setFilters((f) => ({ ...f, page: f.page - 1 }))}
           >
-            Previous
+            {t('common.previousPage')}
           </Button>
           <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
             Page {pagination.page} of {pagination.totalPages}
@@ -186,7 +204,7 @@ export const Incidents = () => {
             disabled={pagination.page >= pagination.totalPages}
             onClick={() => setFilters((f) => ({ ...f, page: f.page + 1 }))}
           >
-            Next
+            {t('common.nextPage')}
           </Button>
         </div>
       )}
