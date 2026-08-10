@@ -480,4 +480,21 @@ export default {
   'common.active': 'Active',
   'common.previous': 'Previous',
   'common.next': 'Next',
+
+  // ── Batch 6 (layout shell) ─────────────────────────────────────────
+  'nav.overview': 'Overview',
+  'nav.workspaces': 'Workspaces',
+  'nav.allDomains': 'All domains',
+  'nav.allIncidents': 'All incidents',
+  'nav.tagline': 'The defacement watch',
+  'nav.currentWorkspace': 'Current workspace',
+  'nav.workspaceFallback': 'Workspace',
+  'billing.upgradeNow': 'Upgrade now',
+  'billing.trialExpiresToday': 'Trial expires today',
+  'billing.trialDaysLeft': 'Trial — {n} {unit} left',
+  'billing.day.one': 'day',
+  'billing.day.other': 'days',
+  'billing.trialUpgradePrompt': '{msg} — upgrade to keep monitoring your sites.',
+  'common.critical': 'Critical',
+  'common.notice': 'Notice',
 };

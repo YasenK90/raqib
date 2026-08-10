@@ -37,27 +37,29 @@ import { Toaster } from '@/components/ui/sonner';
 // on active, kicker group labels, mono wordmark + italic serif tagline (BT6 nav),
 // DropdownMenu workspace switcher, Sheet mobile sidebar + blur topbar.
 
-// `key` is a translation key resolved at render time — this array is at module
-// scope so it cannot call useLocale() itself. `name` stays as the fallback for
-// entries not yet translated (spec #3 adds the rest).
+// These arrays are at module scope and so cannot call useLocale(); each entry
+// carries a translation key that NavItem resolves at render. `name` is gone —
+// a hardcoded fallback would silently ship English past a missing key, where a
+// visible key name gets noticed and fixed.
 const mainNav = [
-  { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
-  { name: 'Domains',   path: '/domains',   icon: Globe },
-  { name: 'Incidents', path: '/incidents', icon: AlertTriangle },
-  { name: 'Groups',    path: '/groups',    icon: FolderTree, key: 'nav.groups' },
-  { name: 'Team',      path: '/team',      icon: UserPlus },
-  { name: 'Billing',   path: '/billing',   icon: CreditCard },
-  { name: 'Settings',  path: '/settings',  icon: SettingsIcon },
+  { key: 'nav.dashboard', path: '/dashboard', icon: LayoutDashboard },
+  { key: 'nav.domains',   path: '/domains',   icon: Globe },
+  { key: 'nav.incidents', path: '/incidents', icon: AlertTriangle },
+  { key: 'nav.groups',    path: '/groups',    icon: FolderTree },
+  { key: 'nav.team',      path: '/team',      icon: UserPlus },
+  { key: 'nav.billing',   path: '/billing',   icon: CreditCard },
+  { key: 'nav.settings',  path: '/settings',  icon: SettingsIcon },
 ];
 
 const adminNav = [
-  { name: 'Overview',      path: '/admin',           icon: Shield },
-  { name: 'Workspaces',    path: '/admin/workspaces',  icon: Building2 },
-  { name: 'All Domains',   path: '/admin/domains',   icon: Globe },
-  { name: 'All Incidents', path: '/admin/incidents', icon: AlertTriangle },
+  { key: 'nav.overview',     path: '/admin',            icon: Shield },
+  { key: 'nav.workspaces',   path: '/admin/workspaces', icon: Building2 },
+  { key: 'nav.allDomains',   path: '/admin/domains',    icon: Globe },
+  { key: 'nav.allIncidents', path: '/admin/incidents',  icon: AlertTriangle },
 ];
 
 function BrandBlock() {
+  const { t } = useLocale();
   return (
     <Link to="/dashboard" className="flex items-center gap-3 px-1 no-underline">
       <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[2px] border border-primary/60 bg-primary/10">
@@ -68,7 +70,7 @@ function BrandBlock() {
           Sentinel
         </p>
         <p className="truncate font-display text-sm italic leading-tight text-muted-foreground">
-          The defacement watch
+          {t('nav.tagline')}
         </p>
       </div>
     </Link>
@@ -76,6 +78,7 @@ function BrandBlock() {
 }
 
 function WorkspaceSwitcher({ workspace, workspaces, onSwitch }) {
+  const { t } = useLocale();
   const initial = workspace?.name?.charAt(0)?.toUpperCase() || 'W';
   const others = (workspaces || []).filter((w) => w.id !== workspace?.id);
 
@@ -87,14 +90,14 @@ function WorkspaceSwitcher({ workspace, workspaces, onSwitch }) {
             {initial}
           </div>
           <span className="flex-1 truncate font-mono text-[0.6875rem] font-medium uppercase tracking-(--tracking-button) text-foreground">
-            {workspace?.name || 'Workspace'}
+            {workspace?.name || t('nav.workspaceFallback')}
           </span>
           <ChevronDown className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-56">
         <DropdownMenuLabel className="font-mono text-[0.6875rem] font-semibold uppercase tracking-(--tracking-header) text-muted-foreground">
-          Current workspace
+          {t('nav.currentWorkspace')}
         </DropdownMenuLabel>
         <div className="flex items-center gap-2 px-2 py-1.5">
           <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[2px] bg-primary font-mono text-[0.6875rem] font-bold text-primary-foreground">
@@ -126,6 +129,7 @@ function WorkspaceSwitcher({ workspace, workspaces, onSwitch }) {
 }
 
 function TrialBanner() {
+  const { t, plural } = useLocale();
   const [billing, setBilling] = useState(null);
   useEffect(() => { api.billing.current().then(setBilling).catch(() => {}); }, []);
   if (!billing || billing.billing_status !== 'trialing') return null;
@@ -134,14 +138,20 @@ function TrialBanner() {
   const daysLeft = trialEnd ? Math.max(0, Math.ceil((trialEnd - Date.now()) / 86400000)) : null;
   if (daysLeft === null) return null;
   const urgent = daysLeft <= 3;
-  const msg = daysLeft === 0 ? 'Trial expires today' : `Trial — ${daysLeft} day${daysLeft !== 1 ? 's' : ''} left`;
+  const msg =
+    daysLeft === 0
+      ? t('billing.trialExpiresToday')
+      : t('billing.trialDaysLeft', {
+          n: daysLeft,
+          unit: plural(daysLeft, { one: t('billing.day.one'), other: t('billing.day.other') }),
+        });
   return (
     <Alert variant={urgent ? 'destructive' : 'warning'} className="rounded-none border-x-0 border-t-0">
-      <AlertTitle>{urgent ? 'Critical' : 'Notice'}</AlertTitle>
+      <AlertTitle>{urgent ? t('common.critical') : t('common.notice')}</AlertTitle>
       <AlertDescription>
-        {msg} — upgrade to keep monitoring your sites.{' '}
+        {t('billing.trialUpgradePrompt', { msg })}{' '}
         <Link to="/billing" className="font-medium text-foreground underline underline-offset-2">
-          Upgrade now
+          {t('billing.upgradeNow')}
         </Link>
       </AlertDescription>
     </Alert>
@@ -166,13 +176,14 @@ function NavItem({ item, onClick }) {
       }
     >
       <ItemIcon size={16} aria-hidden="true" />
-      {item.key ? t(item.key) : item.name}
+      {t(item.key)}
     </NavLink>
   );
 }
 
 function Sidebar({ onClose }) {
   const { workspace, workspaces, isAdmin, logout, switchWorkspace } = useAuth();
+  const { t } = useLocale();
   const navigate = useNavigate();
   const handleLogout = async () => { await logout(); navigate('/login'); };
 
@@ -190,7 +201,7 @@ function Sidebar({ onClose }) {
 
       {/* Main nav */}
       <nav className="flex-1 overflow-y-auto px-3 pb-3">
-        <Kicker className="mb-2 px-1">Monitor</Kicker>
+        <Kicker className="mb-2 px-1">{t('nav.section.monitor')}</Kicker>
         <div className="flex flex-col gap-0.5">
           {mainNav.map((item) => (
             <NavItem key={item.path} item={item} onClick={onClose} />
@@ -199,7 +210,7 @@ function Sidebar({ onClose }) {
 
         {isAdmin && (
           <div className="mt-6">
-            <Kicker className="mb-2 px-1">Admin</Kicker>
+            <Kicker className="mb-2 px-1">{t('nav.section.admin')}</Kicker>
             <div className="flex flex-col gap-0.5">
               {adminNav.map((item) => (
                 <NavItem key={item.path} item={item} onClick={onClose} />
@@ -216,7 +227,7 @@ function Sidebar({ onClose }) {
           className="flex w-full items-center gap-3 rounded-[2px] bg-transparent px-3 py-2 font-mono text-[0.6875rem] font-medium uppercase tracking-(--tracking-button) text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <LogOut size={16} aria-hidden="true" />
-          Sign out
+          {t('nav.signOut')}
         </button>
       </div>
     </div>
@@ -225,6 +236,7 @@ function Sidebar({ onClose }) {
 
 export function Layout() {
   const { user } = useAuth();
+  const { t } = useLocale();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
@@ -240,7 +252,7 @@ export function Layout() {
         <div className="sticky top-0 z-40 flex h-14 shrink-0 items-center gap-3 border-b border-border bg-background/95 px-4 backdrop-blur-xl backdrop-saturate-[1.2] lg:hidden">
           <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
             <SheetTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="Open menu">
+              <Button variant="ghost" size="icon" aria-label={t('nav.openMenu')}>
                 <Menu className="h-4 w-4" aria-hidden="true" />
               </Button>
             </SheetTrigger>

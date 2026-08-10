@@ -504,4 +504,21 @@ export default {
   'common.active': 'نشط',
   'common.previous': 'السابق',
   'common.next': 'التالي',
+
+  // ── Batch 6 (layout shell) ─────────────────────────────────────────
+  'nav.overview': 'نظرة عامة',
+  'nav.workspaces': 'مساحات العمل',
+  'nav.allDomains': 'جميع النطاقات',
+  'nav.allIncidents': 'جميع الحوادث',
+  'nav.tagline': 'حرس مواجهة التشويه',
+  'nav.currentWorkspace': 'مساحة العمل الحالية',
+  'nav.workspaceFallback': 'مساحة العمل',
+  'billing.upgradeNow': 'الترقية الآن',
+  'billing.trialExpiresToday': 'تنتهي الفترة التجريبية اليوم',
+  'billing.trialDaysLeft': 'الفترة التجريبية — {n} {unit} متبقية',
+  'billing.day.one': 'يوم',
+  'billing.day.other': 'أيام',
+  'billing.trialUpgradePrompt': '{msg} — قم بالترقية لمواصلة مراقبة مواقعك.',
+  'common.critical': 'حرج',
+  'common.notice': 'تنبيه',
 };
