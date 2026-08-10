@@ -23,9 +23,12 @@ dossier tracking values live as CSS variables in `index.css` so the
 | Badges, chips | `tracking-(--tracking-badge)` |
 | Buttons, tabs, nav | `tracking-(--tracking-button)` |
 
-Note the parentheses: `tracking-(--var)` is Tailwind v4 syntax. The v3 form
-`tracking-[var(--x)]` compiles to nothing and fails silently.
-`src/test/typography.test.js` enforces this.
+Use the Tailwind v4 parenthesis form, `tracking-(--var)`. The older
+`tracking-[var(--x)]` also compiles — both emit `letter-spacing:var(--x)`,
+verified against a real build — but the parenthesis form is the v4 idiom and is
+what the rest of this directory uses, so keep it consistent.
+`src/test/i18n-policy.test.js` enforces that every tracking utility resolves to
+one of the four variables above.
 
 ## Restyled files and their deviations from stock shadcn
 

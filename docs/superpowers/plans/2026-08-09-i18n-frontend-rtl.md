@@ -10,7 +10,7 @@
 
 ## Global Constraints
 
-- **Tailwind v4 CSS-variable syntax is `tracking-(--var)`, with parentheses.** The v3 form `tracking-[var(--x)]` does not work. Verified by compiling a probe against this repo.
+- **Use the Tailwind v4 CSS-variable syntax `tracking-(--var)`.** *(Corrected 2026-08-10: this constraint originally claimed the older `tracking-[var(--x)]` form "does not work". That was asserted without testing and is wrong — both forms compile to `letter-spacing:var(--x)`, verified by building each against this repo and inspecting the emitted selectors. The parenthesis form is still the one to use, for v4 idiom and consistency, but the older form is not a silent failure.)*
 - **Tailwind v4 minifies attribute selectors in the production build.** `[dir="rtl"]{--x:0}` is emitted, but greping `dist/` for the literal source text (with quotes and spaces) finds nothing and looks like the rule was stripped. Verify emitted CSS by grepping for the *declaration* (`tracking-kicker:0`), never the selector. Confirmed against a real build — all four probe rules survived.
 - **Never letterspace Arabic.** Letterspacing severs Arabic letter joining; words render as disconnected glyphs that native readers see as broken text. This is the single most important rule in this plan.
 - **`uppercase` is a no-op in Arabic** and must be neutralised under `[dir="rtl"]`.
