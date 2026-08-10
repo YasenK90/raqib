@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2 } from 'lucide-react';
 import { api } from '../lib/api';
@@ -52,7 +52,7 @@ export const Incidents = () => {
   const [filters, setFilters] = useState({ type: '', severity: '', page: 1 });
   const [pagination, setPagination] = useState(null);
 
-  const fetchIncidents = async () => {
+  const fetchIncidents = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
@@ -70,9 +70,9 @@ export const Incidents = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [filters, t]);
 
-  useEffect(() => { fetchIncidents(); }, [filters]);
+  useEffect(() => { fetchIncidents(); }, [fetchIncidents]);
 
   const columns = [
     {

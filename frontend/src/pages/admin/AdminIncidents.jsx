@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { api } from '../../lib/api';
@@ -39,7 +39,7 @@ export const AdminIncidents = () => {
   const [pagination, setPagination] = useState(null);
   const [filters, setFilters] = useState({ page: 1, type: '', severity: '' });
 
-  const fetchIncidents = async () => {
+  const fetchIncidents = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
@@ -55,9 +55,9 @@ export const AdminIncidents = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [filters, t]);
 
-  useEffect(() => { fetchIncidents(); }, [filters]);
+  useEffect(() => { fetchIncidents(); }, [fetchIncidents]);
 
   if (!isAdmin) {
     return (

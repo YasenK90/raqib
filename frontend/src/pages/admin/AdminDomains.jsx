@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { Globe } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { api } from '../../lib/api';
@@ -40,7 +40,7 @@ export const AdminDomains = () => {
   const [pagination, setPagination] = useState(null);
   const [filters, setFilters] = useState({ page: 1, status: '' });
 
-  const fetchDomains = async () => {
+  const fetchDomains = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
@@ -55,9 +55,9 @@ export const AdminDomains = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [filters, t]);
 
-  useEffect(() => { fetchDomains(); }, [filters]);
+  useEffect(() => { fetchDomains(); }, [fetchDomains]);
 
   if (!isAdmin) {
     return (

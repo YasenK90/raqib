@@ -35,4 +35,13 @@ export default defineConfig([
       'react-refresh/only-export-components': 'off',
     },
   },
+  {
+    // Build config runs in Node, not the browser: process.env and node:* are
+    // legitimate here. Without this the shared browser-globals block reports
+    // `process` as undefined in vite.config.js.
+    files: ['*.config.js'],
+    languageOptions: {
+      globals: globals.node,
+    },
+  },
 ])

@@ -31,16 +31,19 @@ export const Login = () => {
   const [success, setSuccess] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
+  const { login, loginWithGoogle } = useAuth();
+  const { t } = useLocale();
+  const navigate = useNavigate();
+
+  // Declared after useLocale on purpose: `t` is in this effect's dep array,
+  // which is evaluated during render, so reading it before the const
+  // initialises would throw.
   useEffect(() => {
     if (searchParams.get('reset') === 'success') {
       setSuccess(t('auth.passwordResetDone'));
       setSearchParams({}, { replace: true });
     }
-  }, [searchParams, setSearchParams]);
-
-  const { login, loginWithGoogle } = useAuth();
-  const { t } = useLocale();
-  const navigate = useNavigate();
+  }, [searchParams, setSearchParams, t]);
 
   const redirectTo = searchParams.get('redirect') || '/dashboard';
 

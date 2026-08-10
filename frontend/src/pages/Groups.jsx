@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { Plus, Trash2, Mail, Phone, FolderTree } from 'lucide-react';
 import { api } from '../lib/api';
 import { useLocale } from '../contexts/LocaleContext';
@@ -34,7 +34,7 @@ export const Groups = () => {
   const [formData, setFormData] = useState({ name: '', contact_email: '', contact_phone: '', notes: '' });
   const [formError, setFormError] = useState('');
 
-  const fetchGroups = async () => {
+  const fetchGroups = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
@@ -46,9 +46,9 @@ export const Groups = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [t]);
 
-  useEffect(() => { fetchGroups(); }, []);
+  useEffect(() => { fetchGroups(); }, [fetchGroups]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

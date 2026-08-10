@@ -40,8 +40,7 @@ one of the four variables above.
 | `input.jsx` | `rounded-[2px]`, `font-mono text-sm`, `focus-visible:ring-2 ring-offset-0` |
 | `textarea.jsx` | `rounded-[2px]`, `font-sans text-sm`, `focus-visible:ring-2 ring-offset-0` |
 | `table.jsx` | TableHead = kicker-style mono 11px uppercase `tracking-(--tracking-header)`; rows `border-border`, hover `bg-accent/60`, selected `bg-[hsl(var(--royal-fill))]` |
-| `tabs.jsx` | underline-tab pattern: transparent list + bottom border; active trigger = gold text + `shadow-[inset_0_-2px_0_var(--color-primary)]`; triggers mono uppercase 11px |
-| `dialog.jsx` | `rounded-none border-border bg-popover shadow-none`; DialogTitle = `font-display text-2xl font-medium`; close button `rounded-[2px]` |
+| `tabs.jsx` | underline-tab pattern: transparent list + bottom border; active trigger = gold text + `shadow-[inset_0_-2px_0_var(--color-primary)]`; triggers mono uppercase 11px || `dialog.jsx` | `rounded-none border-border bg-popover shadow-none`; DialogTitle = `font-display text-2xl font-medium`; close button `rounded-[2px]` |
 | `sheet.jsx` | `border-border bg-popover shadow-none`; side-variant borders; SheetTitle = `font-display text-2xl font-medium`; close `rounded-[2px]` |
 | `alert.jsx` | `rounded-none border border-l-2`, variants default/destructive/warning/success/info keyed by 2px left rule; AlertTitle mono uppercase 11px |
 | `toggle.jsx` | `rounded-none`, mono uppercase 11px; `data-[state=on]:bg-primary` gold on-state |
@@ -61,3 +60,8 @@ one of the four variables above.
 1. `npx shadcn add <name>`
 2. Apply `CLAUDE.md` §4 policy: sharp radius (`rounded-none` for surfaces, `rounded-[2px]` for interactive), no elevation shadows, mono for labels/headers, gold focus rings (`ring-2`), token-only colors.
 3. Append a row to the table above.
+4. Export only components from the `.jsx` file. `react-refresh/only-export-components`
+   flags a component file that also exports a cva variants object or a hook, and
+   the rule is right — a non-component export defeats HMR for the whole module.
+   If another file needs the variants, put them in a sibling `*-variants.js`
+   (see `toggle-variants.js`); if nothing else needs them, just don't export them.

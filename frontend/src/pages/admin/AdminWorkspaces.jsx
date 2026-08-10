@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { Building2 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { api } from '../../lib/api';
@@ -36,7 +36,7 @@ export const AdminWorkspaces = () => {
   const [editData, setEditData] = useState({});
   const [saving, setSaving] = useState(false);
 
-  const fetchWorkspaces = async () => {
+  const fetchWorkspaces = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
@@ -48,9 +48,9 @@ export const AdminWorkspaces = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [t]);
 
-  useEffect(() => { fetchWorkspaces(); }, []);
+  useEffect(() => { fetchWorkspaces(); }, [fetchWorkspaces]);
 
   const startEditing = (workspace) => {
     setEditingId(workspace.id);

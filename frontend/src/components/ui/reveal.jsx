@@ -58,4 +58,4 @@ const Reveal = ({ children, className, delay = 0, ...props }) => {
   )
 }
 
-export { Reveal, useReveal }
+export { Reveal }

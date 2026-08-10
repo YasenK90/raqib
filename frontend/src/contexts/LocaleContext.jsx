@@ -28,37 +28,39 @@ function readCachedLocale() {
 
 export function LocaleProvider({ children }) {
   const { user, profile } = useAuth();
-  const [locale, setLocaleState] = useState(readCachedLocale);
 
-  // The server profile is authoritative once it arrives — it overrides the
-  // cache, which may be stale if the locale was changed on another device.
-  //
-  // On logout (user goes null) the cache is cleared and we fall back to
-  // English: otherwise an Arabic user's preference would leak to whoever logs
-  // in next on the same browser.
-  useEffect(() => {
-    if (!user) {
-      setLocaleState(DEFAULT_LOCALE);
-      try {
-        localStorage.removeItem(STORAGE_KEY);
-      } catch {
-        /* storage unavailable — in-memory state still correct */
-      }
-      return;
-    }
+  // Read once at mount via a lazy state initialiser. This is a first-paint
+  // fallback so an Arabic user does not see a flash of English while /auth/me
+  // is in flight — not a source of truth, so it is never updated. (State
+  // rather than a ref: this config forbids reading refs during render, which
+  // is the right call — a ref read during render is not reactive.)
+  const [cachedLocale] = useState(readCachedLocale);
 
-    const serverLocale = profile?.locale;
-    if (serverLocale && SUPPORTED_LOCALES.includes(serverLocale)) {
-      setLocaleState(serverLocale);
-      try {
-        localStorage.setItem(STORAGE_KEY, serverLocale);
-      } catch {
-        /* storage unavailable — in-memory state still correct */
-      }
-    }
-  }, [user, profile?.locale]);
+  // A locale the user picked in this session. It outlives the request because
+  // updateProfile does not refresh AuthContext, so profile.locale stays stale
+  // until the next /auth/me. `basedOn` records the server value it was chosen
+  // against, which is how a change from another device still wins: once the
+  // server reports something different, the override no longer applies.
+  const [override, setOverride] = useState(null);
+
+  const serverLocale =
+    user && SUPPORTED_LOCALES.includes(profile?.locale) ? profile.locale : null;
+
+  // Derived, not synced. Resolving during render rather than in an effect
+  // avoids a second render pass on every locale change, and means logout
+  // (user -> null) falls back to English without an effect having to run.
+  let locale;
+  if (!user) {
+    locale = DEFAULT_LOCALE;
+  } else if (override && override.basedOn === serverLocale) {
+    locale = override.value;
+  } else {
+    locale = serverLocale ?? cachedLocale;
+  }
 
   const dir = locale === 'ar' ? 'rtl' : 'ltr';
+
+  // Effects below only push state outward to things React does not own.
 
   // dir/lang belong on <html>, not a wrapper div: scrollbar placement, native
   // form control rendering, and text-selection behaviour all key off the root
@@ -68,31 +70,35 @@ export function LocaleProvider({ children }) {
     document.documentElement.setAttribute('lang', locale);
   }, [dir, locale]);
 
-  const setLocale = useCallback(async (next) => {
-    if (!SUPPORTED_LOCALES.includes(next)) return;
-
-    const previous = locale;
-    // Optimistic: the UI switches immediately, then rolls back if the write
-    // fails. A language toggle that lags a network round-trip feels broken.
-    setLocaleState(next);
+  // On logout the cache is cleared, otherwise an Arabic user's preference would
+  // leak to whoever logs in next on the same browser.
+  useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, next);
+      if (user) localStorage.setItem(STORAGE_KEY, locale);
+      else localStorage.removeItem(STORAGE_KEY);
     } catch {
-      /* storage unavailable */
+      /* storage unavailable — in-memory state is still correct */
     }
+  }, [user, locale]);
 
-    try {
-      await api.auth.updateProfile({ locale: next });
-    } catch (err) {
-      setLocaleState(previous);
+  const setLocale = useCallback(
+    async (next) => {
+      if (!SUPPORTED_LOCALES.includes(next)) return;
+
+      // Optimistic: the UI switches immediately and rolls back if the write
+      // fails. A language toggle that lags a network round-trip feels broken.
+      const restore = override;
+      setOverride({ value: next, basedOn: serverLocale });
+
       try {
-        localStorage.setItem(STORAGE_KEY, previous);
-      } catch {
-        /* storage unavailable */
+        await api.auth.updateProfile({ locale: next });
+      } catch (err) {
+        setOverride(restore);
+        throw err;
       }
-      throw err;
-    }
-  }, [locale]);
+    },
+    [override, serverLocale]
+  );
 
   const t = useCallback((key, params = {}) => {
     const catalog = CATALOGS[locale] || CATALOGS[DEFAULT_LOCALE];

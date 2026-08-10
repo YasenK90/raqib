@@ -2,13 +2,6 @@ import { Shield } from "lucide-react";
 import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
 
-// Copied verbatim from auth-shell.jsx (do NOT import from that file — keep it untouched).
-export const glowBg =
-  "bg-[radial-gradient(ellipse_55%_50%_at_65%_35%,var(--gold-wash),transparent),radial-gradient(ellipse_40%_60%_at_15%_80%,var(--steel-wash),transparent)]";
-
-export const secFade =
-  "before:pointer-events-none before:absolute before:inset-x-0 before:bottom-0 before:h-[120px] before:bg-gradient-to-b before:from-transparent before:to-background";
-
 export function BrandMark({ className, to }) {
   const inner = (
     <div className={cn("flex items-center gap-3", className)}>

@@ -57,7 +57,7 @@ export function Invoices() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => { fetchInvoices(); }, [fetchInvoices]);
 

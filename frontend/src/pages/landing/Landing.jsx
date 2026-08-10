@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import { glowBg, secFade } from "./landing-shared";
+import { glowBg, secFade } from "./landing-tokens";
 import { LandingNav } from "./LandingNav";
 import { HeroSection } from "./HeroSection";
 import { FeaturesSection } from "./FeaturesSection";
