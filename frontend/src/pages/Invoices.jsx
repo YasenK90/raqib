@@ -150,7 +150,7 @@ export function Invoices() {
         action={
           <Link to="/billing" className="no-underline">
             <Button variant="secondary" size="sm">
-              <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <ChevronLeft className="icon-directional h-3.5 w-3.5" aria-hidden="true" />
               {t('invoices.backToBilling')}
             </Button>
           </Link>
@@ -184,7 +184,7 @@ export function Invoices() {
               disabled={pagination.page <= 1}
               aria-label={t('common.previousPage')}
             >
-              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+              <ChevronLeft className="icon-directional h-4 w-4" aria-hidden="true" />
             </Button>
             {Array.from({ length: pagination.pages }, (_, i) => i + 1)
               .filter((p) => p === 1 || p === pagination.pages || Math.abs(p - pagination.page) <= 1)
@@ -218,7 +218,7 @@ export function Invoices() {
               disabled={pagination.page >= pagination.pages}
               aria-label={t('common.nextPage')}
             >
-              <ChevronRight className="h-4 w-4" aria-hidden="true" />
+              <ChevronRight className="icon-directional h-4 w-4" aria-hidden="true" />
             </Button>
           </div>
         </div>

@@ -158,6 +158,13 @@
    through to an arbitrary system fallback and clash with the body text. Arabic
    display type uses the sans stack at a heavier weight instead — the size
    hierarchy carries the emphasis that the serif carries in English. */
+/* Chevrons and arrows encode forward/back, which mirrors in RTL. Applied
+   opt-in per icon: symbolic glyphs (globe, shield, gear) must NOT flip, and
+   neither must magnitude icons like TrendingUp — up is up in every script. */
+[dir="rtl"] .icon-directional {
+  transform: scaleX(-1);
+}
+
 [dir="rtl"] .font-display {
   font-family: var(--font-sans);
   font-weight: 600;

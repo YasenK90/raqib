@@ -5,12 +5,13 @@ import { Kicker } from "@/components/ui/kicker"
 // Used by PageHeader (every protected page) and Dashboard sections.
 // `as` sets the heading level (default "h1") so pages with multiple sections can keep a
 // single h1 and use h2 for subordinate sections (a11y heading hierarchy).
-const SectionHeading = ({ kicker, title, sub, className, titleClassName, as, ...props }) => {
+const SectionHeading = ({ kicker, title, sub, className, titleClassName, titleDir, as, ...props }) => {
   const Heading = as || "h1";
   return (
     <div className={cn("space-y-4", className)} {...props}>
       {kicker && <Kicker>{kicker}</Kicker>}
       <Heading
+        dir={titleDir}
         className={cn(
           "font-display text-4xl font-medium text-foreground md:text-5xl",
           titleClassName

@@ -92,7 +92,7 @@ export const Incidents = () => {
           to={`/domains/${inc.domain.id}`}
           className="font-mono text-[0.8rem] font-medium text-status-info no-underline hover:text-foreground"
         >
-          {inc.domain.url}
+          <span dir="ltr" className="inline-block text-start">{inc.domain.url}</span>
         </Link>
       ),
     },

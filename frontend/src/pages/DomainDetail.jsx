@@ -195,13 +195,14 @@ export const DomainDetail = () => {
           to="/domains"
           className="inline-flex items-center gap-1.5 font-mono text-[0.6875rem] uppercase tracking-(--tracking-button) text-status-info no-underline hover:text-foreground"
         >
-          <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          <ChevronLeft className="icon-directional h-3.5 w-3.5" aria-hidden="true" />
           {t('domains.backToDomains')}
         </Link>
         <PageHeader
           kicker={t('domains.kickerDetail')}
           title={domain.url}
-          titleClassName="break-all font-mono text-2xl md:text-3xl"
+          titleDir="ltr"
+          titleClassName="break-all text-start font-mono text-2xl md:text-3xl"
           sub={domain.group?.name ? t('domains.groupLabel', { name: domain.group.name }) : undefined}
           action={
             <div className="flex items-center gap-2">
@@ -211,7 +212,7 @@ export const DomainDetail = () => {
               </Badge>
               <Button onClick={handleCheck} disabled={checkLoading}>
                 <RefreshCw aria-hidden="true" className={checkLoading ? 'animate-spin' : ''} />
-                {checkLoading ? 'Checking…' : 'Check now'}
+                {checkLoading ? t('domains.checking') : t('domains.checkNow')}
               </Button>
               <a href={domain.url} target="_blank" rel="noreferrer" className="no-underline">
                 <Button variant="secondary">
@@ -414,7 +415,7 @@ export const DomainDetail = () => {
                         <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
                           {t('domains.hash')}
                         </span>
-                        <span className="max-w-[140px] truncate font-mono text-[0.75rem] text-muted-foreground" title={baseline.hash}>
+                        <span dir="ltr" className="max-w-[140px] truncate text-start font-mono text-[0.75rem] text-muted-foreground" title={baseline.hash}>
                           {baseline.hash}
                         </span>
                       </div>

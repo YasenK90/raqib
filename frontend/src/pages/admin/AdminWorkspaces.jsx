@@ -97,7 +97,7 @@ export const AdminWorkspaces = () => {
       key: 'email',
       header: t('common.email'),
       render: (workspace) => (
-        <span className="font-mono text-[0.8rem] text-muted-foreground">{workspace.email}</span>
+        <span dir="ltr" className="inline-block text-start font-mono text-[0.8rem] text-muted-foreground">{workspace.email}</span>
       ),
     },
     {

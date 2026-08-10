@@ -521,4 +521,5 @@ export default {
   'billing.trialUpgradePrompt': '{msg} — قم بالترقية لمواصلة مراقبة مواقعك.',
   'common.critical': 'حرج',
   'common.notice': 'تنبيه',
+  'domains.checking': 'جارٍ الفحص…',
 };

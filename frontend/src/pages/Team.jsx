@@ -319,7 +319,7 @@ export function Team() {
                       </div>
                       <div className="min-w-0">
                         <p className="truncate font-mono text-[0.8rem] font-medium text-foreground">
-                          {invite.email}
+                          <span dir="ltr" className="inline-block text-start">{invite.email}</span>
                         </p>
                         <p className="font-mono text-[0.6875rem] text-muted-foreground">
                           Expires {new Date(invite.expires_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
@@ -366,7 +366,7 @@ export function Team() {
                       {invite.email.charAt(0).toUpperCase()}
                     </div>
                     <div className="min-w-0">
-                      <p className="truncate font-mono text-[0.8rem] text-muted-foreground">{invite.email}</p>
+                      <p dir="ltr" className="truncate text-start font-mono text-[0.8rem] text-muted-foreground">{invite.email}</p>
                       <p className="font-mono text-[0.6875rem] text-muted-foreground">
                         Expired {new Date(invite.expires_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
                       </p>

@@ -497,4 +497,5 @@ export default {
   'billing.trialUpgradePrompt': '{msg} — upgrade to keep monitoring your sites.',
   'common.critical': 'Critical',
   'common.notice': 'Notice',
+  'domains.checking': 'Checking…',
 };

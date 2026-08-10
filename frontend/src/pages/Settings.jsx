@@ -117,7 +117,8 @@ export const Settings = () => {
               <Input
                 id="settings-email"
                 type="email"
-                className="cursor-not-allowed font-sans"
+                dir="ltr"
+                className="cursor-not-allowed text-start font-sans"
                 value={user?.email || ''}
                 readOnly
                 disabled

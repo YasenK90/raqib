@@ -78,7 +78,7 @@ export const AdminDomains = () => {
       render: (domain) => (
         <div className="flex items-center gap-2 font-medium text-foreground">
           <StatusDot status={domain.last_status || 'unknown'} />
-          <span className="font-mono text-[0.8rem]">{domain.url}</span>
+          <span dir="ltr" className="inline-block text-start font-mono text-[0.8rem]">{domain.url}</span>
         </div>
       ),
     },

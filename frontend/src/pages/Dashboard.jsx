@@ -303,7 +303,8 @@ export const Dashboard = () => {
                           </div>
                           <Link
                             to={`/domains/${inc.domain?.id}`}
-                            className="block truncate text-sm text-status-info no-underline hover:text-foreground"
+                            dir="ltr"
+                            className="block truncate text-start text-sm text-status-info no-underline hover:text-foreground"
                           >
                             {inc.domain?.url}
                           </Link>
@@ -346,7 +347,7 @@ export const Dashboard = () => {
                 <DossierCell key={d.id} to={`/domains/${d.id}`} className="space-y-2 p-4">
                   <div className="flex items-center gap-2">
                     <StatusDot status={d.status || 'unknown'} />
-                    <span className="truncate font-mono text-[0.8rem] text-foreground">
+                    <span dir="ltr" className="truncate text-start font-mono text-[0.8rem] text-foreground">
                       {d.url}
                     </span>
                   </div>
