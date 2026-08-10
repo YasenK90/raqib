@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { api } from '../../lib/api';
+import { useLocale } from '../../contexts/LocaleContext';
 import { PageHeader } from '@/components/ui/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -30,6 +31,7 @@ function typeVariant(type) {
 }
 
 export const AdminIncidents = () => {
+  const { t } = useLocale();
   const { isAdmin } = useAuth();
   const [incidents, setIncidents] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -49,7 +51,7 @@ export const AdminIncidents = () => {
       setPagination(data.pagination);
     } catch (err) {
       console.error(err);
-      setError('Failed to load incidents.');
+      setError(t('admin.loadIncidentsFailed'));
     } finally {
       setLoading(false);
     }
@@ -62,7 +64,7 @@ export const AdminIncidents = () => {
       <Card>
         <CardContent className="p-8 text-center">
           <p className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-status-down">
-            Access denied
+            {t('admin.accessDenied')}
           </p>
         </CardContent>
       </Card>
@@ -72,7 +74,7 @@ export const AdminIncidents = () => {
   const columns = [
     {
       key: 'created_at',
-      header: 'Timestamp',
+      header: t('incidents.timestamp'),
       render: (inc) => (
         <span className="whitespace-nowrap font-mono text-[0.8rem] text-muted-foreground">
           {new Date(inc.created_at).toLocaleString()}
@@ -81,29 +83,29 @@ export const AdminIncidents = () => {
     },
     {
       key: 'workspace_name',
-      header: 'Workspace',
+      header: t('admin.workspace'),
       render: (inc) => <span className="text-muted-foreground">{inc.workspace_name}</span>,
     },
     {
       key: 'domain_url',
-      header: 'Domain',
+      header: t('incidents.domain'),
       render: (inc) => (
         <span className="font-mono text-[0.8rem] font-medium text-foreground">{inc.domain_url}</span>
       ),
     },
     {
       key: 'type',
-      header: 'Type',
+      header: t('common.type'),
       render: (inc) => <Badge variant={typeVariant(inc.type)}>{inc.type.replace('_', ' ')}</Badge>,
     },
     {
       key: 'severity',
-      header: 'Severity',
+      header: t('incidents.severity'),
       render: (inc) => <Badge variant={severityVariant(inc.severity)}>{inc.severity}</Badge>,
     },
     {
       key: 'details',
-      header: 'Details',
+      header: t('incidents.details'),
       render: (inc) => (
         <span className="block max-w-[180px] truncate text-muted-foreground">
           {inc.type === 'defacement' && `Variance: ${inc.details?.variance?.toFixed(1)}%`}
@@ -117,47 +119,47 @@ export const AdminIncidents = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        kicker="Command"
-        title="All incidents"
-        sub="System-wide incident log across all workspaces and domains."
-        action={<Badge variant="default">Admin</Badge>}
+        kicker={t('admin.kicker')}
+        title={t('admin.allIncidents')}
+        sub={t('admin.allIncidentsSubtitle')}
+        action={<Badge variant="default">{t('nav.section.admin')}</Badge>}
       />
 
       {/* Filters */}
       <div className="flex flex-wrap items-end gap-4">
         <div className="space-y-2">
-          <Label htmlFor="admin-type-filter">Type</Label>
+          <Label htmlFor="admin-type-filter">{t('common.type')}</Label>
           <Select
             value={filters.type || 'all'}
             onValueChange={(v) => setFilters({ ...filters, type: v === 'all' ? '' : v, page: 1 })}
           >
             <SelectTrigger id="admin-type-filter" className="w-[180px]">
-              <SelectValue placeholder="All types" />
+              <SelectValue placeholder={t('incidents.allTypes')} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All types</SelectItem>
-              <SelectItem value="defacement">Defacement</SelectItem>
-              <SelectItem value="downtime">Downtime</SelectItem>
-              <SelectItem value="ssl_expiry">SSL expiry</SelectItem>
-              <SelectItem value="ssl_warning">SSL warning</SelectItem>
+              <SelectItem value="all">{t('incidents.allTypes')}</SelectItem>
+              <SelectItem value="defacement">{t('incidents.type.defacement')}</SelectItem>
+              <SelectItem value="downtime">{t('incidents.type.downtime')}</SelectItem>
+              <SelectItem value="ssl_expiry">{t('incidents.type.sslExpiry')}</SelectItem>
+              <SelectItem value="ssl_warning">{t('domains.status.sslWarning')}</SelectItem>
             </SelectContent>
           </Select>
         </div>
         <div className="space-y-2">
-          <Label htmlFor="admin-severity-filter">Severity</Label>
+          <Label htmlFor="admin-severity-filter">{t('incidents.severity')}</Label>
           <Select
             value={filters.severity || 'all'}
             onValueChange={(v) => setFilters({ ...filters, severity: v === 'all' ? '' : v, page: 1 })}
           >
             <SelectTrigger id="admin-severity-filter" className="w-[180px]">
-              <SelectValue placeholder="All severities" />
+              <SelectValue placeholder={t('incidents.allSeverities')} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All severities</SelectItem>
-              <SelectItem value="critical">Critical</SelectItem>
-              <SelectItem value="high">High</SelectItem>
-              <SelectItem value="medium">Medium</SelectItem>
-              <SelectItem value="low">Low</SelectItem>
+              <SelectItem value="all">{t('incidents.allSeverities')}</SelectItem>
+              <SelectItem value="critical">{t('incidents.severity.critical')}</SelectItem>
+              <SelectItem value="high">{t('incidents.severity.high')}</SelectItem>
+              <SelectItem value="medium">{t('incidents.severity.medium')}</SelectItem>
+              <SelectItem value="low">{t('incidents.severity.low')}</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -174,8 +176,8 @@ export const AdminIncidents = () => {
         rowKey="id"
         emptyState={{
           icon: AlertTriangle,
-          title: 'No incidents found',
-          message: 'No incidents match the selected filters',
+          title: t('empty.incidents'),
+          message: t('incidents.emptyMessage'),
         }}
       />
 
@@ -188,7 +190,7 @@ export const AdminIncidents = () => {
             disabled={pagination.page <= 1}
             onClick={() => setFilters((f) => ({ ...f, page: f.page - 1 }))}
           >
-            Previous
+            {t('common.previous')}
           </Button>
           <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
             Page {pagination.page} of {pagination.totalPages}
@@ -199,7 +201,7 @@ export const AdminIncidents = () => {
             disabled={pagination.page >= pagination.totalPages}
             onClick={() => setFilters((f) => ({ ...f, page: f.page + 1 }))}
           >
-            Next
+            {t('common.next')}
           </Button>
         </div>
       )}

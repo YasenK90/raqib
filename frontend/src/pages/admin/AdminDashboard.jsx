@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Activity, Building2, Globe, ShieldCheck } from 'lucide-react';
 import { api } from '../../lib/api';
+import { useLocale } from '../../contexts/LocaleContext';
 import { PageHeader } from '@/components/ui/page-header';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { DossierGrid, DossierCell } from '@/components/ui/dossier-grid';
@@ -26,6 +27,7 @@ function statusDotVariant(status) {
 }
 
 export const AdminDashboard = () => {
+  const { t } = useLocale();
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -36,26 +38,26 @@ export const AdminDashboard = () => {
         const data = await api.admin.stats();
         setStats(data.stats);
       } catch (err) {
-        setError(err.message || 'Failed to load admin stats');
+        setError(err.message || t('admin.loadFailed'));
       } finally {
         setLoading(false);
       }
     };
     fetchStats();
-  }, []);
+  }, [t]);
 
   return (
     <div className="space-y-6">
       <PageHeader
-        kicker="Command"
-        title="Admin overview"
-        sub="Platform-wide statistics and health overview."
-        action={<Badge variant="default">Admin</Badge>}
+        kicker={t('admin.kicker')}
+        title={t('admin.overview')}
+        sub={t('admin.subtitle')}
+        action={<Badge variant="default">{t('nav.section.admin')}</Badge>}
       />
 
       {error && (
         <Alert variant="destructive">
-          <AlertTitle>Fetch failed</AlertTitle>
+          <AlertTitle>{t('common.fetchFailed')}</AlertTitle>
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
@@ -74,34 +76,34 @@ export const AdminDashboard = () => {
           <DossierGrid cols="sm:grid-cols-2 lg:grid-cols-4">
             <DossierCell>
               <StatCard
-                label="Workspaces"
+                label={t('admin.stat.workspaces')}
                 value={stats.totalWorkspaces}
                 trend="neutral"
-                trendValue={`${stats.activeSubscriptions} active · ${stats.trialingWorkspaces} trialing`}
+                trendValue={t('admin.trend.subscriptions', { active: stats.activeSubscriptions, trialing: stats.trialingWorkspaces })}
               />
             </DossierCell>
             <DossierCell>
               <StatCard
-                label="Domains"
+                label={t('admin.stat.domains')}
                 value={stats.totalDomains}
                 trend="neutral"
-                trendValue={`${stats.activeDomains} monitored`}
+                trendValue={t('admin.trend.monitored', { n: stats.activeDomains })}
               />
             </DossierCell>
             <DossierCell>
               <StatCard
-                label="Incidents"
+                label={t('admin.stat.incidents')}
                 value={stats.totalIncidents}
                 trend={stats.recentIncidents > 0 ? 'down' : 'up'}
-                trendValue={`${stats.recentIncidents} in 24h`}
+                trendValue={t('admin.trend.last24h', { n: stats.recentIncidents })}
               />
             </DossierCell>
             <DossierCell>
               <StatCard
-                label="System health"
-                value={stats.statusCounts?.down > 0 ? 'Degraded' : 'Nominal'}
+                label={t('admin.stat.systemHealth')}
+                value={stats.statusCounts?.down > 0 ? t('admin.health.degraded') : t('admin.health.nominal')}
                 trend={stats.statusCounts?.down > 0 ? 'down' : 'up'}
-                trendValue={`${stats.statusCounts?.down || 0} domains down`}
+                trendValue={t('admin.trend.domainsDown', { n: stats.statusCounts?.down || 0 })}
               />
             </DossierCell>
           </DossierGrid>
@@ -112,7 +114,7 @@ export const AdminDashboard = () => {
               <CardHeader>
                 <div className="flex items-center gap-2">
                   <Globe className="h-4 w-4 text-primary" aria-hidden="true" />
-                  <CardTitle>Domain status</CardTitle>
+                  <CardTitle>{t('admin.domainStatus')}</CardTitle>
                 </div>
               </CardHeader>
               <CardContent>
@@ -133,7 +135,7 @@ export const AdminDashboard = () => {
                   ))}
                   {Object.keys(stats.statusCounts || {}).length === 0 && (
                     <p className="py-3 text-center font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-muted-foreground">
-                      No domains enrolled
+                      {t('admin.noDomainsEnrolled')}
                     </p>
                   )}
                 </div>
@@ -145,7 +147,7 @@ export const AdminDashboard = () => {
               <CardHeader>
                 <div className="flex items-center gap-2">
                   <Building2 className="h-4 w-4 text-primary" aria-hidden="true" />
-                  <CardTitle>Plan distribution</CardTitle>
+                  <CardTitle>{t('admin.planDistribution')}</CardTitle>
                 </div>
               </CardHeader>
               <CardContent>

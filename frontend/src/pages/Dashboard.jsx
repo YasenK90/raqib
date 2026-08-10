@@ -10,6 +10,7 @@ import {
   YAxis,
 } from 'recharts';
 import { api } from '../lib/api';
+import { useLocale } from '../contexts/LocaleContext';
 import { PageHeader } from '@/components/ui/page-header';
 import { SectionHeading } from '@/components/ui/section-heading';
 import { DossierGrid, DossierCell } from '@/components/ui/dossier-grid';
@@ -50,19 +51,23 @@ function incidentBadgeVariant(type) {
   return map[type] || 'info';
 }
 
-function relativeTime(iso) {
+// Module scope, so t() is passed in rather than hooked. Arabic puts the
+// preposition first ("قبل 5 دقيقة"), which a `${n} + suffix` template cannot
+// express — hence full interpolated strings per bucket.
+function relativeTime(iso, t) {
   const diff = Date.now() - new Date(iso).getTime();
   const mins = Math.floor(diff / 60000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 1) return t('common.justNow');
+  if (mins < 60) return t('common.minutesAgo', { n: mins });
   const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
+  if (hrs < 24) return t('common.hoursAgo', { n: hrs });
   const days = Math.floor(hrs / 24);
-  return `${days}d ago`;
+  return t('common.daysAgo', { n: days });
 }
 
 /* Dossier tooltip — portal-less div, Tailwind classes apply */
 function ActivityTooltip({ active, payload, label }) {
+  const { t, plural } = useLocale();
   if (!active || !payload?.length) return null;
   return (
     <div className="border border-border bg-popover px-3 py-2">
@@ -70,13 +75,15 @@ function ActivityTooltip({ active, payload, label }) {
         {label}
       </p>
       <p className="font-mono text-sm text-foreground">
-        {payload[0].value} incident{payload[0].value === 1 ? '' : 's'}
+        {payload[0].value}{' '}
+        {plural(payload[0].value, { one: t('incidents.unit.one'), other: t('incidents.unit.other') })}
       </p>
     </div>
   );
 }
 
 export const Dashboard = () => {
+  const { t } = useLocale();
   const [stats, setStats] = useState(null);
   const [recentIncidents, setRecentIncidents] = useState([]);
   const [domains, setDomains] = useState([]);
@@ -97,13 +104,13 @@ export const Dashboard = () => {
         setDomains(domainsRes.domains || domainsRes || []);
       } catch (err) {
         console.error('Failed to load dashboard', err);
-        setError('Failed to load dashboard telemetry.');
+        setError(t('dashboard.loadFailed'));
       } finally {
         setLoading(false);
       }
     };
     fetchData();
-  }, []);
+  }, [t]);
 
   const activity = React.useMemo(() => {
     const series = (stats?.activityByDay || []).map(({ date, count }) => ({
@@ -117,18 +124,22 @@ export const Dashboard = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        kicker="Overview"
-        title="Dashboard"
+        kicker={t('dashboard.kicker')}
+        title={t('dashboard.title')}
         sub={
           stats
-            ? `${stats.activeDomains} domains monitored · ${stats.statusCounts?.down || 0} down · ${stats.sslWarnings || 0} SSL warnings`
-            : 'Fleet telemetry at a glance.'
+            ? t('dashboard.summary', {
+                domains: stats.activeDomains,
+                down: stats.statusCounts?.down || 0,
+                ssl: stats.sslWarnings || 0,
+              })
+            : t('dashboard.summaryFallback')
         }
       />
 
       {error && (
         <Alert variant="destructive">
-          <AlertTitle>Fetch failed</AlertTitle>
+          <AlertTitle>{t('common.fetchFailed')}</AlertTitle>
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
@@ -148,34 +159,34 @@ export const Dashboard = () => {
           <DossierGrid>
             <DossierCell to="/domains">
               <StatCard
-                label="Domains monitored"
+                label={t('dashboard.stat.domainsMonitored')}
                 value={stats.activeDomains}
                 trend={stats.totalDomains - stats.activeDomains > 0 ? 'neutral' : 'up'}
-                trendValue={`${stats.totalDomains - stats.activeDomains} inactive`}
+                trendValue={t('dashboard.trend.inactive', { n: stats.totalDomains - stats.activeDomains })}
               />
             </DossierCell>
             <DossierCell to="/incidents">
               <StatCard
-                label="Global uptime"
+                label={t('dashboard.stat.globalUptime')}
                 value={`${stats.uptimePercent}%`}
                 trend={stats.statusCounts.down > 0 ? 'down' : 'up'}
-                trendValue={`${stats.statusCounts.down || 0} down`}
+                trendValue={t('dashboard.trend.down', { n: stats.statusCounts.down || 0 })}
               />
             </DossierCell>
             <DossierCell to="/incidents">
               <StatCard
-                label="Defacements"
+                label={t('dashboard.stat.defacements')}
                 value={stats.statusCounts.defaced || 0}
                 trend={stats.statusCounts.defaced > 0 ? 'down' : 'up'}
-                trendValue={`${stats.incidentBreakdown.defacement || 0} historical`}
+                trendValue={t('dashboard.trend.historical', { n: stats.incidentBreakdown.defacement || 0 })}
               />
             </DossierCell>
             <DossierCell to="/domains">
               <StatCard
-                label="SSL warnings"
+                label={t('dashboard.stat.sslWarnings')}
                 value={stats.sslWarnings}
                 trend={stats.sslWarnings > 0 ? 'neutral' : 'up'}
-                trendValue="Expiring soon"
+                trendValue={t('dashboard.trend.expiringSoon')}
               />
             </DossierCell>
           </DossierGrid>
@@ -189,18 +200,18 @@ export const Dashboard = () => {
           <Card className="lg:col-span-2">
             <CardHeader className="flex flex-row items-start justify-between space-y-0">
               <SectionHeading
-                kicker="Signal telemetry"
-                title="Incident activity"
+                kicker={t('dashboard.kicker.telemetry')}
+                title={t('dashboard.incidentActivity')}
                 className="space-y-2 [&_h1]:text-2xl [&_h1]:md:text-3xl"
               />
               <ToggleGroup
                 type="single"
                 value={period}
                 onValueChange={(v) => v && setPeriod(v)}
-                aria-label="Chart period"
+                aria-label={t('dashboard.chartPeriod')}
               >
-                <ToggleGroupItem value="7d">7d</ToggleGroupItem>
-                <ToggleGroupItem value="30d">30d</ToggleGroupItem>
+                <ToggleGroupItem value="7d">{t('dashboard.period7d')}</ToggleGroupItem>
+                <ToggleGroupItem value="30d">{t('dashboard.period30d')}</ToggleGroupItem>
               </ToggleGroup>
             </CardHeader>
             <CardContent>
@@ -243,7 +254,7 @@ export const Dashboard = () => {
               ) : (
                 <div className="flex h-[280px] items-center justify-center">
                   <p className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-muted-foreground">
-                    No incident data in range
+                    {t('dashboard.noIncidentData')}
                   </p>
                 </div>
               )}
@@ -256,12 +267,12 @@ export const Dashboard = () => {
               aria-hidden="true"
               className="absolute right-4 top-6 hidden font-mono text-[0.6875rem] font-semibold uppercase tracking-(--tracking-header) text-primary/60 [writing-mode:vertical-lr] rotate-180 xl:block"
             >
-              Live feed
+              {t('dashboard.liveFeed')}
             </span>
             <CardHeader>
               <SectionHeading
-                kicker="Signal feed"
-                title="Recent alerts"
+                kicker={t('dashboard.kicker.feed')}
+                title={t('dashboard.recentAlerts')}
                 className="space-y-2 [&_h1]:text-2xl [&_h1]:md:text-3xl"
               />
             </CardHeader>
@@ -287,7 +298,7 @@ export const Dashboard = () => {
                               {inc.type.replace('_', ' ')}
                             </Badge>
                             <span className="font-mono text-[0.6875rem] text-muted-foreground">
-                              {relativeTime(inc.created_at)}
+                              {relativeTime(inc.created_at, t)}
                             </span>
                           </div>
                           <Link
@@ -303,12 +314,12 @@ export const Dashboard = () => {
                 </ScrollArea>
               ) : (
                 <p className="flex h-[280px] items-center justify-center font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-muted-foreground">
-                  No recent incidents
+                  {t('dashboard.noRecentIncidents')}
                 </p>
               )}
               <Link to="/incidents" className="mt-4 block no-underline">
                 <Button variant="outline" className="w-full">
-                  View all incidents
+                  {t('dashboard.viewAllIncidents')}
                 </Button>
               </Link>
             </CardContent>
@@ -319,7 +330,7 @@ export const Dashboard = () => {
       {/* ── Fleet status — domain map ── */}
       <Reveal delay={200}>
         <div className="space-y-4">
-          <SectionHeading kicker="Fleet status" title="Domain status map" className="space-y-2 [&_h1]:text-2xl [&_h1]:md:text-3xl" />
+          <SectionHeading kicker={t('dashboard.kicker.fleet')} title={t('dashboard.domainStatusMap')} className="space-y-2 [&_h1]:text-2xl [&_h1]:md:text-3xl" />
           {loading ? (
             <DossierGrid cols="grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
               {Array.from({ length: 10 }).map((_, i) => (
@@ -340,7 +351,9 @@ export const Dashboard = () => {
                     </span>
                   </div>
                   <p className="font-mono text-[0.6875rem] text-muted-foreground">
-                    {d.last_checked_at ? `checked ${relativeTime(d.last_checked_at)}` : 'never checked'}
+                    {d.last_checked_at
+                      ? t('dashboard.checkedAgo', { when: relativeTime(d.last_checked_at, t) })
+                      : t('dashboard.neverChecked')}
                   </p>
                 </DossierCell>
               ))}
@@ -351,7 +364,7 @@ export const Dashboard = () => {
                 No domains enrolled — add your first domain to begin surveillance
               </p>
               <Link to="/domains" className="mt-4 inline-block no-underline">
-                <Button>Add domain</Button>
+                <Button>{t('domains.add')}</Button>
               </Link>
             </div>
           )}

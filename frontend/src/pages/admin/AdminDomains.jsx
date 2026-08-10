@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Globe } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { api } from '../../lib/api';
+import { useLocale } from '../../contexts/LocaleContext';
 import { PageHeader } from '@/components/ui/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -31,6 +32,7 @@ function statusLabel(status) {
 }
 
 export const AdminDomains = () => {
+  const { t } = useLocale();
   const { isAdmin } = useAuth();
   const [domains, setDomains] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -49,7 +51,7 @@ export const AdminDomains = () => {
       setPagination(data.pagination);
     } catch (err) {
       console.error(err);
-      setError('Failed to load domains.');
+      setError(t('admin.loadDomainsFailed'));
     } finally {
       setLoading(false);
     }
@@ -62,7 +64,7 @@ export const AdminDomains = () => {
       <Card>
         <CardContent className="p-8 text-center">
           <p className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-status-down">
-            Access denied
+            {t('admin.accessDenied')}
           </p>
         </CardContent>
       </Card>
@@ -72,7 +74,7 @@ export const AdminDomains = () => {
   const columns = [
     {
       key: 'url',
-      header: 'URL',
+      header: t('domains.url'),
       render: (domain) => (
         <div className="flex items-center gap-2 font-medium text-foreground">
           <StatusDot status={domain.last_status || 'unknown'} />
@@ -82,12 +84,12 @@ export const AdminDomains = () => {
     },
     {
       key: 'workspace_name',
-      header: 'Workspace',
+      header: t('admin.workspace'),
       render: (domain) => <span className="text-muted-foreground">{domain.workspace_name}</span>,
     },
     {
       key: 'status',
-      header: 'Status',
+      header: t('common.status'),
       render: (domain) => (
         <Badge variant={statusVariant(domain.last_status)}>
           {statusLabel(domain.last_status)}
@@ -96,13 +98,13 @@ export const AdminDomains = () => {
     },
     {
       key: 'is_active',
-      header: 'Active',
+      header: t('common.active'),
       render: (domain) =>
-        domain.is_active ? <Badge variant="success">Yes</Badge> : <Badge variant="pending">Paused</Badge>,
+        domain.is_active ? <Badge variant="success">{t('common.yes')}</Badge> : <Badge variant="pending">{t('domains.paused')}</Badge>,
     },
     {
       key: 'consecutive_failures',
-      header: 'Failures',
+      header: t('admin.failures'),
       render: (domain) => (
         <span
           className={
@@ -117,10 +119,10 @@ export const AdminDomains = () => {
     },
     {
       key: 'last_checked_at',
-      header: 'Last checked',
+      header: t('domains.lastChecked'),
       render: (domain) => (
         <span className="whitespace-nowrap font-mono text-[0.8rem] text-muted-foreground">
-          {domain.last_checked_at ? new Date(domain.last_checked_at).toLocaleString() : 'Never'}
+          {domain.last_checked_at ? new Date(domain.last_checked_at).toLocaleString() : t('domains.never')}
         </span>
       ),
     },
@@ -129,30 +131,30 @@ export const AdminDomains = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        kicker="Command"
-        title="All domains"
-        sub="Every domain monitored on the platform across all workspaces."
-        action={<Badge variant="default">Admin</Badge>}
+        kicker={t('admin.kicker')}
+        title={t('admin.allDomains')}
+        sub={t('admin.allDomainsSubtitle')}
+        action={<Badge variant="default">{t('nav.section.admin')}</Badge>}
       />
 
       {/* Filters */}
       <div className="flex flex-wrap items-end gap-4">
         <div className="space-y-2">
-          <Label htmlFor="admin-status-filter">Status filter</Label>
+          <Label htmlFor="admin-status-filter">{t('domains.status.filter')}</Label>
           <Select
             value={filters.status || 'all'}
             onValueChange={(v) => setFilters({ ...filters, status: v === 'all' ? '' : v, page: 1 })}
           >
             <SelectTrigger id="admin-status-filter" className="w-[180px]">
-              <SelectValue placeholder="All statuses" />
+              <SelectValue placeholder={t('domains.status.all')} />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All statuses</SelectItem>
-              <SelectItem value="healthy">Online</SelectItem>
-              <SelectItem value="down">Offline</SelectItem>
-              <SelectItem value="defaced">Defaced</SelectItem>
-              <SelectItem value="ssl_warning">SSL warning</SelectItem>
-              <SelectItem value="pending">Pending</SelectItem>
+              <SelectItem value="all">{t('domains.status.all')}</SelectItem>
+              <SelectItem value="healthy">{t('domains.status.online')}</SelectItem>
+              <SelectItem value="down">{t('domains.status.offline')}</SelectItem>
+              <SelectItem value="defaced">{t('domains.status.defaced')}</SelectItem>
+              <SelectItem value="ssl_warning">{t('domains.status.sslWarning')}</SelectItem>
+              <SelectItem value="pending">{t('domains.status.pending')}</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -169,8 +171,8 @@ export const AdminDomains = () => {
         rowKey="id"
         emptyState={{
           icon: Globe,
-          title: 'No domains found',
-          message: 'No domains match the selected filters',
+          title: t('admin.emptyDomains'),
+          message: t('admin.emptyDomainsMessage'),
         }}
       />
 
@@ -183,7 +185,7 @@ export const AdminDomains = () => {
             disabled={pagination.page <= 1}
             onClick={() => setFilters((f) => ({ ...f, page: f.page - 1 }))}
           >
-            Previous
+            {t('common.previous')}
           </Button>
           <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
             Page {pagination.page} of {pagination.totalPages}
@@ -194,7 +196,7 @@ export const AdminDomains = () => {
             disabled={pagination.page >= pagination.totalPages}
             onClick={() => setFilters((f) => ({ ...f, page: f.page + 1 }))}
           >
-            Next
+            {t('common.next')}
           </Button>
         </div>
       )}

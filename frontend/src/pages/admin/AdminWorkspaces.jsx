@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Building2 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { api } from '../../lib/api';
+import { useLocale } from '../../contexts/LocaleContext';
 import { PageHeader } from '@/components/ui/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -26,6 +27,7 @@ function statusVariant(status) {
 }
 
 export const AdminWorkspaces = () => {
+  const { t } = useLocale();
   const { isAdmin } = useAuth();
   const [workspaces, setWorkspaces] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -42,7 +44,7 @@ export const AdminWorkspaces = () => {
       setWorkspaces(data.workspaces || []);
     } catch (err) {
       console.error(err);
-      setError('Failed to load workspaces.');
+      setError(t('admin.loadWorkspacesFailed'));
     } finally {
       setLoading(false);
     }
@@ -78,7 +80,7 @@ export const AdminWorkspaces = () => {
       <Card>
         <CardContent className="p-8 text-center">
           <p className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-status-down">
-            Access denied
+            {t('admin.accessDenied')}
           </p>
         </CardContent>
       </Card>
@@ -88,19 +90,19 @@ export const AdminWorkspaces = () => {
   const columns = [
     {
       key: 'name',
-      header: 'Workspace',
+      header: t('admin.workspace'),
       render: (workspace) => <span className="font-medium text-foreground">{workspace.name}</span>,
     },
     {
       key: 'email',
-      header: 'Email',
+      header: t('common.email'),
       render: (workspace) => (
         <span className="font-mono text-[0.8rem] text-muted-foreground">{workspace.email}</span>
       ),
     },
     {
       key: 'plan_tier',
-      header: 'Plan',
+      header: t('common.plan'),
       render: (workspace) =>
         editingId === workspace.id ? (
           <Select
@@ -111,9 +113,9 @@ export const AdminWorkspaces = () => {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="starter">Starter</SelectItem>
-              <SelectItem value="professional">Professional</SelectItem>
-              <SelectItem value="enterprise">Enterprise</SelectItem>
+              <SelectItem value="starter">{t('billing.plan.starter')}</SelectItem>
+              <SelectItem value="professional">{t('billing.plan.professional')}</SelectItem>
+              <SelectItem value="enterprise">{t('billing.plan.enterprise')}</SelectItem>
             </SelectContent>
           </Select>
         ) : (
@@ -122,7 +124,7 @@ export const AdminWorkspaces = () => {
     },
     {
       key: 'domains',
-      header: 'Domains',
+      header: t('nav.domains'),
       render: (workspace) =>
         editingId === workspace.id ? (
           <Input
@@ -140,7 +142,7 @@ export const AdminWorkspaces = () => {
     },
     {
       key: 'status',
-      header: 'Status',
+      header: t('common.status'),
       render: (workspace) =>
         editingId === workspace.id ? (
           <Select
@@ -151,10 +153,10 @@ export const AdminWorkspaces = () => {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="trialing">Trialing</SelectItem>
-              <SelectItem value="active">Active</SelectItem>
-              <SelectItem value="past_due">Past due</SelectItem>
-              <SelectItem value="canceled">Canceled</SelectItem>
+              <SelectItem value="trialing">{t('billing.status.trialing')}</SelectItem>
+              <SelectItem value="active">{t('common.active')}</SelectItem>
+              <SelectItem value="past_due">{t('billing.status.pastDue')}</SelectItem>
+              <SelectItem value="canceled">{t('billing.status.canceled')}</SelectItem>
             </SelectContent>
           </Select>
         ) : (
@@ -165,7 +167,7 @@ export const AdminWorkspaces = () => {
     },
     {
       key: 'created_at',
-      header: 'Registered',
+      header: t('admin.registered'),
       render: (workspace) => (
         <span className="whitespace-nowrap font-mono text-[0.8rem] text-muted-foreground">
           {new Date(workspace.created_at).toLocaleDateString()}
@@ -180,15 +182,15 @@ export const AdminWorkspaces = () => {
         editingId === workspace.id ? (
           <div className="flex items-center justify-end gap-2">
             <Button size="sm" onClick={() => handleSave(workspace.id)} disabled={saving}>
-              {saving ? 'Saving…' : 'Save'}
+              {saving ? t('common.saving') : t('common.save')}
             </Button>
             <Button variant="secondary" size="sm" onClick={() => setEditingId(null)}>
-              Cancel
+              {t('common.cancel')}
             </Button>
           </div>
         ) : (
           <Button variant="secondary" size="sm" onClick={() => startEditing(workspace)}>
-            Edit
+            {t('common.edit')}
           </Button>
         ),
     },
@@ -197,10 +199,10 @@ export const AdminWorkspaces = () => {
   return (
     <div className="space-y-6">
       <PageHeader
-        kicker="Command"
-        title="All workspaces"
-        sub="Manage all registered workspaces on the platform."
-        action={<Badge variant="default">Admin</Badge>}
+        kicker={t('admin.kicker')}
+        title={t('admin.allWorkspaces')}
+        sub={t('admin.allWorkspacesSubtitle')}
+        action={<Badge variant="default">{t('nav.section.admin')}</Badge>}
       />
 
       <DataTable
@@ -211,8 +213,8 @@ export const AdminWorkspaces = () => {
         rowKey="id"
         emptyState={{
           icon: Building2,
-          title: 'No workspaces registered',
-          message: 'No workspaces have been created yet',
+          title: t('admin.emptyWorkspaces'),
+          message: t('admin.emptyWorkspacesMessage'),
         }}
       />
     </div>
