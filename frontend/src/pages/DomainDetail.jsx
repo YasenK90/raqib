@@ -18,6 +18,7 @@ import {
   Lock,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import { useLocale } from '../contexts/LocaleContext';
 import { useAuth } from '../contexts/AuthContext';
 import { cn } from '@/lib/utils';
 import { PageHeader } from '@/components/ui/page-header';
@@ -57,13 +58,14 @@ function typeLabel(type) {
 }
 
 function UptimeTooltip({ active, payload, label }) {
+  const { t } = useLocale();
   if (!active || !payload?.length) return null;
   return (
     <div className="border border-border bg-popover px-3 py-2">
       <p className="font-mono text-[0.6875rem] font-semibold uppercase tracking-(--tracking-header) text-muted-foreground">
         {label}
       </p>
-      <p className="font-mono text-sm text-foreground">{payload[0].value}% uptime</p>
+      <p className="font-mono text-sm text-foreground">{t('domains.uptimePercent', { value: payload[0].value })}</p>
     </div>
   );
 }
@@ -72,6 +74,7 @@ export const DomainDetail = () => {
   const { id } = useParams();
   const { membership } = useAuth();
 
+  const { t } = useLocale();
   const [domain, setDomain] = useState(null);
   const [baseline, setBaseline] = useState(null);
   const [uptimeDays, setUptimeDays] = useState([]);
@@ -110,7 +113,7 @@ export const DomainDetail = () => {
     try {
       const res = await api.domains.check(id);
       setCheckMessage(res.message || 'Check enqueued.');
-      toast.success('Check enqueued', { description: res.message || 'Manual check queued.' });
+      toast.success(t('domains.checkEnqueued'), { description: res.message || t('domains.manualCheckQueued') });
       setTimeout(() => {
         fetchData();
         setCheckMessage('');
@@ -128,9 +131,9 @@ export const DomainDetail = () => {
     try {
       const res = await api.baselines.reset(id);
       setBaseline(res.baseline);
-      toast.success('Baseline reset', { description: 'New reference captured.' });
+      toast.success(t('domains.baselineReset'), { description: t('domains.baselineResetBody') });
     } catch (err) {
-      setResetError(err.message || 'Failed to reset baseline.');
+      setResetError(err.message || t('domains.resetBaselineFailed'));
     } finally {
       setResetLoading(false);
     }
@@ -169,10 +172,10 @@ export const DomainDetail = () => {
         <Card>
           <CardContent className="p-8 text-center">
             <p className="py-4 font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-muted-foreground">
-              Domain not found
+              {t('domains.notFound')}
             </p>
             <Link to="/domains">
-              <Button variant="secondary" size="sm">Back to domains</Button>
+              <Button variant="secondary" size="sm">{t('domains.backToDomains')}</Button>
             </Link>
           </CardContent>
         </Card>
@@ -193,18 +196,18 @@ export const DomainDetail = () => {
           className="inline-flex items-center gap-1.5 font-mono text-[0.6875rem] uppercase tracking-(--tracking-button) text-status-info no-underline hover:text-foreground"
         >
           <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          Back to domains
+          {t('domains.backToDomains')}
         </Link>
         <PageHeader
-          kicker="Domain"
+          kicker={t('domains.kickerDetail')}
           title={domain.url}
           titleClassName="break-all font-mono text-2xl md:text-3xl"
-          sub={domain.group?.name ? `Group: ${domain.group.name}` : undefined}
+          sub={domain.group?.name ? t('domains.groupLabel', { name: domain.group.name }) : undefined}
           action={
             <div className="flex items-center gap-2">
               <StatusDot status={domain.last_status || 'unknown'} />
               <Badge variant={domain.is_active ? 'success' : 'pending'}>
-                {domain.is_active ? 'Active' : 'Paused'}
+                {domain.is_active ? t('domains.active') : t('domains.paused')}
               </Badge>
               <Button onClick={handleCheck} disabled={checkLoading}>
                 <RefreshCw aria-hidden="true" className={checkLoading ? 'animate-spin' : ''} />
@@ -213,7 +216,7 @@ export const DomainDetail = () => {
               <a href={domain.url} target="_blank" rel="noreferrer" className="no-underline">
                 <Button variant="secondary">
                   <ExternalLink aria-hidden="true" />
-                  Visit site
+                  {t('domains.visitSite')}
                 </Button>
               </a>
             </div>
@@ -223,7 +226,7 @@ export const DomainDetail = () => {
 
       {checkMessage && (
         <Alert variant="info">
-          <AlertTitle>Check queued</AlertTitle>
+          <AlertTitle>{t('domains.checkQueued')}</AlertTitle>
           <AlertDescription>{checkMessage}</AlertDescription>
         </Alert>
       )}
@@ -231,11 +234,13 @@ export const DomainDetail = () => {
       {/* Tabs */}
       <Tabs defaultValue="overview">
         <TabsList>
-          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="overview">{t('domains.overview')}</TabsTrigger>
           <TabsTrigger value="incidents">
-            Incidents{domain.incidents?.length ? ` (${domain.incidents.length})` : ''}
+            {domain.incidents?.length
+              ? t('incidents.withCount', { n: domain.incidents.length })
+              : t('nav.incidents')}
           </TabsTrigger>
-          <TabsTrigger value="settings">Settings</TabsTrigger>
+          <TabsTrigger value="settings">{t('nav.settings')}</TabsTrigger>
         </TabsList>
 
         {/* ── Overview tab ── */}
@@ -246,13 +251,13 @@ export const DomainDetail = () => {
               <CardHeader className="flex flex-row items-center justify-between space-y-0">
                 <div className="flex items-center gap-2">
                   <Shield className="h-4 w-4 text-primary" aria-hidden="true" />
-                  <CardTitle>30-day uptime history</CardTitle>
+                  <CardTitle>{t('domains.uptimeHistory')}</CardTitle>
                 </div>
                 {uptimeDays.length > 0 && (() => {
                   const avg = uptimeDays.reduce((s, d) => s + d.uptime, 0) / uptimeDays.length;
                   return (
                     <Badge variant={avg >= 99.5 ? 'success' : avg >= 95 ? 'warning' : 'down'}>
-                      {avg.toFixed(2)}% avg
+                      {t('domains.uptimeAvg', { value: avg.toFixed(2) })}
                     </Badge>
                   );
                 })()}
@@ -296,7 +301,7 @@ export const DomainDetail = () => {
                 ) : (
                   <div className="flex h-[240px] items-center justify-center">
                     <p className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-muted-foreground">
-                      No uptime data available yet
+                      {t('domains.noUptimeData')}
                     </p>
                   </div>
                 )}
@@ -309,25 +314,25 @@ export const DomainDetail = () => {
                 <CardHeader>
                   <div className="flex items-center gap-2">
                     <Shield className="h-4 w-4 text-primary" aria-hidden="true" />
-                    <CardTitle>Status overview</CardTitle>
+                    <CardTitle>{t('domains.statusOverview')}</CardTitle>
                   </div>
                 </CardHeader>
                 <CardContent>
                   <dl className="space-y-3.5">
                     {[
-                      ['Current status', (
+                      [t('domains.currentStatus'), (
                         <span className="flex items-center gap-2">
                           <StatusDot status={domain.last_status || 'unknown'} />
-                          <span className="font-medium capitalize text-foreground">{domain.last_status || 'Unknown'}</span>
+                          <span className="font-medium capitalize text-foreground">{domain.last_status || t('domains.statusUnknown')}</span>
                         </span>
                       )],
-                      ['Check interval', <span className="font-mono text-foreground">{domain.check_interval / 60} min</span>],
-                      ['Last checked', (
+                      [t('domains.checkInterval'), <span className="font-mono text-foreground">{t('domains.minutesShort', { n: domain.check_interval / 60 })}</span>],
+                      [t('domains.lastChecked'), (
                         <span className="font-mono text-foreground">
-                          {domain.last_checked_at ? new Date(domain.last_checked_at).toLocaleTimeString() : 'Never'}
+                          {domain.last_checked_at ? new Date(domain.last_checked_at).toLocaleTimeString() : t('domains.never')}
                         </span>
                       )],
-                      ['Consecutive failures', (
+                      [t('domains.consecutiveFailures'), (
                         <span className={cn('font-mono font-medium', domain.consecutive_failures > 0 ? 'text-status-down' : 'text-foreground')}>
                           {domain.consecutive_failures}
                         </span>
@@ -348,7 +353,7 @@ export const DomainDetail = () => {
                 <CardHeader>
                   <div className="flex items-center gap-2">
                     <Lock className="h-4 w-4 text-primary" aria-hidden="true" />
-                    <CardTitle>SSL certificate</CardTitle>
+                    <CardTitle>{t('domains.sslCertificate')}</CardTitle>
                   </div>
                 </CardHeader>
                 <CardContent>
@@ -356,7 +361,7 @@ export const DomainDetail = () => {
                     <dl className="space-y-3.5">
                       <div className="flex items-center justify-between text-sm">
                         <dt className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
-                          Expires on
+                          {t('domains.expiresOn')}
                         </dt>
                         <dd className="font-mono text-foreground">
                           {new Date(domain.ssl_expiry_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
@@ -364,7 +369,7 @@ export const DomainDetail = () => {
                       </div>
                       <div className="flex items-center justify-between text-sm">
                         <dt className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
-                          Days remaining
+                          {t('domains.daysRemaining')}
                         </dt>
                         <dd>
                           <Badge variant={sslDaysLeft <= 14 ? (sslDaysLeft <= 3 ? 'down' : 'warning') : 'success'}>
@@ -375,7 +380,7 @@ export const DomainDetail = () => {
                     </dl>
                   ) : (
                     <p className="py-2 text-center font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-muted-foreground">
-                      No SSL data available yet
+                      {t('domains.noSslData')}
                     </p>
                   )}
                 </CardContent>
@@ -385,7 +390,7 @@ export const DomainDetail = () => {
                 <CardHeader>
                   <div className="flex items-center gap-2">
                     <Camera className="h-4 w-4 text-primary" aria-hidden="true" />
-                    <CardTitle>Baseline</CardTitle>
+                    <CardTitle>{t('domains.baseline')}</CardTitle>
                   </div>
                 </CardHeader>
                 <CardContent>
@@ -407,7 +412,7 @@ export const DomainDetail = () => {
                       )}
                       <div className="flex items-center justify-between text-sm">
                         <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
-                          Hash
+                          {t('domains.hash')}
                         </span>
                         <span className="max-w-[140px] truncate font-mono text-[0.75rem] text-muted-foreground" title={baseline.hash}>
                           {baseline.hash}
@@ -415,7 +420,7 @@ export const DomainDetail = () => {
                       </div>
                       <div className="flex items-center justify-between text-sm">
                         <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
-                          Captured
+                          {t('domains.captured')}
                         </span>
                         <span className="font-mono text-foreground">
                           {new Date(baseline.set_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
@@ -430,11 +435,11 @@ export const DomainDetail = () => {
                           onClick={handleResetBaseline}
                         >
                           <RefreshCw aria-hidden="true" />
-                          {resetLoading ? 'Resetting…' : 'Reset baseline'}
+                          {resetLoading ? t('domains.resetting') : t('domains.resetBaseline')}
                         </Button>
                       ) : (
                         <p className="text-center font-mono text-[0.6875rem] uppercase tracking-(--tracking-button) text-muted-foreground">
-                          Only owners and admins can reset baselines
+                          {t('domains.baselineOwnersOnly')}
                         </p>
                       )}
                       {resetError && (
@@ -467,7 +472,7 @@ export const DomainDetail = () => {
         <TabsContent value="incidents">
           <Card>
             <CardHeader>
-              <CardTitle>Incident history</CardTitle>
+              <CardTitle>{t('domains.incidentHistory')}</CardTitle>
             </CardHeader>
             <CardContent>
               {domain.incidents?.length > 0 ? (
@@ -505,7 +510,7 @@ export const DomainDetail = () => {
                 </div>
               ) : (
                 <p className="py-6 text-center font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-muted-foreground">
-                  No incidents recorded yet
+                  {t('domains.noIncidentsRecorded')}
                 </p>
               )}
             </CardContent>
@@ -516,19 +521,19 @@ export const DomainDetail = () => {
         <TabsContent value="settings">
           <Card>
             <CardHeader>
-              <CardTitle>Domain settings</CardTitle>
+              <CardTitle>{t('domains.settings')}</CardTitle>
             </CardHeader>
             <CardContent>
               <dl className="space-y-3.5">
                 <div className="flex items-center justify-between text-sm">
                   <dt className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
-                    Check interval
+                    {t('domains.checkInterval')}
                   </dt>
-                  <dd className="font-mono text-foreground">{domain.check_interval / 60} minutes</dd>
+                  <dd className="font-mono text-foreground">{t('domains.minutesLong', { n: domain.check_interval / 60 })}</dd>
                 </div>
                 <div className="flex items-center justify-between text-sm">
                   <dt className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
-                    Monitoring
+                    {t('domains.monitoring')}
                   </dt>
                   <dd>
                     <Badge variant={domain.is_active ? 'success' : 'pending'}>
@@ -538,8 +543,7 @@ export const DomainDetail = () => {
                 </div>
               </dl>
               <p className="mt-4 border-t border-border pt-4 text-sm text-muted-foreground">
-                Interval and activation editing is managed through the API; contact your workspace
-                admin to change surveillance cadence.
+                {t('domains.settingsApiNote')}
               </p>
             </CardContent>
           </Card>

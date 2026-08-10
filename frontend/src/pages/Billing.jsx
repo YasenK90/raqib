@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Check, Crown, Minus, Shield, Zap } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../lib/api';
+import { useLocale } from '../contexts/LocaleContext';
 import { cn } from '@/lib/utils';
 import { PageHeader } from '@/components/ui/page-header';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -27,31 +28,31 @@ import { toast } from 'sonner';
 
 const PLAN_FEATURES = {
   starter: [
-    { text: 'Up to 10 monitored domains', included: true },
-    { text: '5-minute check intervals', included: true },
-    { text: 'Uptime & defacement detection', included: true },
-    { text: 'SSL certificate monitoring', included: true },
-    { text: 'WhatsApp alerts', included: false },
-    { text: 'Weekly PDF reports', included: false },
-    { text: 'Priority support', included: false },
+    { key: 'billing.feature.domainsUpTo', params: { n: 10 }, included: true },
+    { key: 'billing.feature.interval5', included: true },
+    { key: 'billing.feature.detection', included: true },
+    { key: 'billing.feature.ssl', included: true },
+    { key: 'billing.feature.whatsapp', included: false },
+    { key: 'billing.feature.pdf', included: false },
+    { key: 'billing.feature.support', included: false },
   ],
   professional: [
-    { text: 'Up to 50 monitored domains', included: true },
-    { text: '1-minute check intervals', included: true },
-    { text: 'Uptime & defacement detection', included: true },
-    { text: 'SSL certificate monitoring', included: true },
-    { text: 'WhatsApp alerts', included: true },
-    { text: 'Weekly PDF reports', included: true },
-    { text: 'Priority support', included: false },
+    { key: 'billing.feature.domainsUpTo', params: { n: 50 }, included: true },
+    { key: 'billing.feature.interval1', included: true },
+    { key: 'billing.feature.detection', included: true },
+    { key: 'billing.feature.ssl', included: true },
+    { key: 'billing.feature.whatsapp', included: true },
+    { key: 'billing.feature.pdf', included: true },
+    { key: 'billing.feature.support', included: false },
   ],
   enterprise: [
-    { text: 'Up to 200 monitored domains', included: true },
-    { text: '30-second check intervals', included: true },
-    { text: 'Uptime & defacement detection', included: true },
-    { text: 'SSL certificate monitoring', included: true },
-    { text: 'WhatsApp alerts', included: true },
-    { text: 'Weekly PDF reports', included: true },
-    { text: 'Priority support', included: true },
+    { key: 'billing.feature.domainsUpTo', params: { n: 200 }, included: true },
+    { key: 'billing.feature.interval30s', included: true },
+    { key: 'billing.feature.detection', included: true },
+    { key: 'billing.feature.ssl', included: true },
+    { key: 'billing.feature.whatsapp', included: true },
+    { key: 'billing.feature.pdf', included: true },
+    { key: 'billing.feature.support', included: true },
   ],
 };
 
@@ -62,10 +63,10 @@ const PLAN_ICONS = {
 };
 
 const STATUS_BADGE = {
-  active:   { variant: 'success', label: 'Active' },
-  trialing: { variant: 'warning', label: 'Trial' },
-  past_due: { variant: 'down',    label: 'Past due' },
-  canceled: { variant: 'pending', label: 'Canceled' },
+  active:   { variant: 'success', key: 'billing.status.active' },
+  trialing: { variant: 'warning', key: 'billing.status.trial' },
+  past_due: { variant: 'down',    key: 'billing.status.pastDue' },
+  canceled: { variant: 'pending', key: 'billing.status.canceled' },
 };
 
 const TIER_ORDER = ['starter', 'professional', 'enterprise'];
@@ -85,6 +86,7 @@ function formatAmount(amount, currency = 'USD') {
 
 /* ── Plan tier card (lives in DossierGrid) ── */
 function PlanCell({ plan, currentTier, subscriptionStatus, cancelAtPeriodEnd, onAction }) {
+  const { t } = useLocale();
   const tier = plan.tier;
   const idx = tierIndex(tier);
   const currentIdx = tierIndex(currentTier);
@@ -96,8 +98,8 @@ function PlanCell({ plan, currentTier, subscriptionStatus, cancelAtPeriodEnd, on
   let action = null;
   if (!isCurrent && subscriptionStatus !== 'canceled') {
     action = idx > currentIdx
-      ? { label: `Upgrade to ${plan.label}`, type: 'upgrade', variant: isFeatured ? 'default' : 'secondary' }
-      : { label: `Downgrade to ${plan.label}`, type: 'downgrade', variant: 'secondary' };
+      ? { label: t('billing.upgradeTo', { plan: plan.label }), type: 'upgrade', variant: isFeatured ? 'default' : 'secondary' }
+      : { label: t('billing.downgradeTo', { plan: plan.label }), type: 'downgrade', variant: 'secondary' };
   }
 
   return (
@@ -114,7 +116,7 @@ function PlanCell({ plan, currentTier, subscriptionStatus, cancelAtPeriodEnd, on
             {plan.label}
           </h3>
         </div>
-        {isCurrent && <Badge variant="default">Current plan</Badge>}
+        {isCurrent && <Badge variant="default">{t('billing.currentPlan')}</Badge>}
       </div>
 
       <div className="flex items-baseline gap-1">
@@ -123,21 +125,21 @@ function PlanCell({ plan, currentTier, subscriptionStatus, cancelAtPeriodEnd, on
         </span>
         {plan.price > 0 && (
           <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-button) text-muted-foreground">
-            /mo
+            {t('billing.perMonth')}
           </span>
         )}
       </div>
 
       <ul className="space-y-2.5">
         {features.map((f) => (
-          <li key={f.text} className="flex items-center gap-2 text-sm">
+          <li key={f.key} className="flex items-center gap-2 text-sm">
             {f.included ? (
               <Check className="h-3.5 w-3.5 shrink-0 text-status-healthy" aria-hidden="true" />
             ) : (
               <Minus className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50" aria-hidden="true" />
             )}
             <span className={f.included ? 'text-foreground' : 'text-muted-foreground/60'}>
-              {f.text}
+              {t(f.key, f.params)}
             </span>
           </li>
         ))}
@@ -160,6 +162,7 @@ function PlanCell({ plan, currentTier, subscriptionStatus, cancelAtPeriodEnd, on
 export const Billing = () => {
   const { workspace, refreshProfile } = useAuth();
 
+  const { t } = useLocale();
   const [plans, setPlans] = useState(null);
   const [billing, setBilling] = useState(null);
   const [invoices, setInvoices] = useState([]);
@@ -184,11 +187,11 @@ export const Billing = () => {
       setBilling(currentRes.billing);
       setInvoices(invoicesRes.invoices || []);
     } catch {
-      setError('Failed to load billing information.');
+      setError(t('billing.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => { fetchBillingData(); }, [fetchBillingData]);
 
@@ -210,7 +213,7 @@ export const Billing = () => {
 
       if (res.downgrade_scheduled) {
         setModal({ open: false, type: null, tier: null });
-        toast.success('Downgrade scheduled', {
+        toast.success(t('billing.downgradeScheduled'), {
           description: `Your plan changes at the end of the current period.`,
         });
         await fetchBillingData();
@@ -227,11 +230,11 @@ export const Billing = () => {
     setCancelLoading(true);
     try {
       await api.billing.cancel();
-      toast.success('Subscription canceled', { description: 'Access continues until period end.' });
+      toast.success(t('billing.canceled'), { description: t('billing.canceledBody') });
       await fetchBillingData();
       await refreshProfile();
     } catch (err) {
-      setError(err.message || 'Failed to cancel subscription.');
+      setError(err.message || t('billing.cancelFailed'));
     } finally {
       setCancelLoading(false);
     }
@@ -241,11 +244,11 @@ export const Billing = () => {
     setCancelLoading(true);
     try {
       await api.billing.reactivate();
-      toast.success('Subscription reactivated');
+      toast.success(t('billing.reactivated'));
       await fetchBillingData();
       await refreshProfile();
     } catch (err) {
-      setError(err.message || 'Failed to reactivate subscription.');
+      setError(err.message || t('billing.reactivateFailed'));
     } finally {
       setCancelLoading(false);
     }
@@ -284,7 +287,7 @@ export const Billing = () => {
   const invoiceColumns = [
     {
       key: 'date',
-      header: 'Date',
+      header: t('invoices.date'),
       render: (inv) => (
         <span className="whitespace-nowrap font-mono text-[0.8rem] text-muted-foreground">
           {new Date(inv.paid_at || inv.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
@@ -293,12 +296,12 @@ export const Billing = () => {
     },
     {
       key: 'description',
-      header: 'Description',
+      header: t('invoices.description'),
       render: (inv) => <span className="text-foreground">{inv.description}</span>,
     },
     {
       key: 'amount',
-      header: 'Amount',
+      header: t('invoices.amount'),
       className: 'text-end',
       render: (inv) => (
         <span className="whitespace-nowrap font-mono text-[0.8rem] font-medium text-foreground">
@@ -308,7 +311,7 @@ export const Billing = () => {
     },
     {
       key: 'status',
-      header: 'Status',
+      header: t('common.status'),
       render: (inv) => {
         const map = { paid: 'success', pending: 'warning', void: 'pending', failed: 'down' };
         return <Badge variant={map[inv.status] || 'pending'}>{inv.status}</Badge>;
@@ -319,14 +322,14 @@ export const Billing = () => {
   return (
     <div className="mx-auto max-w-6xl space-y-8">
       <PageHeader
-        kicker="Billing"
-        title="Billing & plans"
-        sub="Manage your subscription, compare plans, and view payment history."
+        kicker={t('billing.kicker')}
+        title={t('billing.title')}
+        sub={t('billing.subtitle')}
       />
 
       {error && (
         <Alert variant="destructive">
-          <AlertTitle>Error</AlertTitle>
+          <AlertTitle>{t('common.error')}</AlertTitle>
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
@@ -336,15 +339,15 @@ export const Billing = () => {
         <CardContent className="p-5">
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
             <div className="flex items-center gap-2.5">
-              <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">Plan</span>
+              <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">{t('common.plan')}</span>
               <span className="text-sm font-medium capitalize text-foreground">{currentTier}</span>
             </div>
             <div className="flex items-center gap-2.5">
-              <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">Status</span>
-              <Badge variant={statusBadge.variant}>{statusBadge.label}</Badge>
+              <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">{t('common.status')}</span>
+              <Badge variant={statusBadge.variant}>{t(statusBadge.key)}</Badge>
             </div>
             <div className="flex items-center gap-2.5">
-              <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">Domains</span>
+              <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">{t('nav.domains')}</span>
               <span className="font-mono text-sm font-medium text-foreground">
                 {billing?.max_domains || workspace?.max_domains}
               </span>
@@ -352,7 +355,7 @@ export const Billing = () => {
             {periodEnd && (
               <div className="flex items-center gap-2.5">
                 <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
-                  {cancelAtPeriodEnd ? 'Cancels on' : 'Renews on'}
+                  {cancelAtPeriodEnd ? t('billing.cancelsOn') : t('billing.renewsOn')}
                 </span>
                 <span className="font-mono text-sm font-medium text-foreground">{periodEnd}</span>
               </div>
@@ -360,7 +363,7 @@ export const Billing = () => {
 
             {pendingDowngrade && (
               <Badge variant="warning" className="ms-auto">
-                Downgrade to {pendingDowngrade} scheduled
+                {t('billing.downgradeScheduledTo', { plan: pendingDowngrade })}
               </Badge>
             )}
 
@@ -368,7 +371,7 @@ export const Billing = () => {
               <div className="ms-auto">
                 {cancelAtPeriodEnd ? (
                   <Button variant="outline" size="sm" onClick={handleReactivate} disabled={cancelLoading}>
-                    {cancelLoading ? 'Working…' : 'Reactivate subscription'}
+                    {cancelLoading ? t('billing.working') : t('billing.reactivateSubscription')}
                   </Button>
                 ) : (
                   <Button
@@ -378,7 +381,7 @@ export const Billing = () => {
                     disabled={cancelLoading}
                     className="hover:text-destructive"
                   >
-                    {cancelLoading ? 'Working…' : 'Cancel subscription'}
+                    {cancelLoading ? t('billing.working') : t('billing.cancelSubscription')}
                   </Button>
                 )}
               </div>
@@ -403,21 +406,21 @@ export const Billing = () => {
 
       {/* Invoice history */}
       <div className="space-y-4">
-        <h2 className="font-display text-2xl font-medium text-foreground">Invoice history</h2>
+        <h2 className="font-display text-2xl font-medium text-foreground">{t('billing.invoiceHistory')}</h2>
         <DataTable
           columns={invoiceColumns}
           rows={invoices}
           loading={false}
           rowKey="id"
           emptyState={{
-            title: 'No invoices yet',
-            message: 'Invoices appear after your first payment',
+            title: t('empty.invoices'),
+            message: t('billing.emptyInvoicesMessage'),
           }}
         />
         {invoices.length > 0 && (
           <div className="flex justify-center">
             <Link to="/billing/invoices" className="no-underline">
-              <Button variant="ghost" size="sm">View all invoices</Button>
+              <Button variant="ghost" size="sm">{t('billing.viewAllInvoices')}</Button>
             </Link>
           </div>
         )}
@@ -430,14 +433,14 @@ export const Billing = () => {
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Upgrade to {modalPlan?.label}</DialogTitle>
+            <DialogTitle>{t('billing.upgradeTo', { plan: modalPlan?.label })}</DialogTitle>
             <DialogDescription>
-              You'll be redirected to our secure payment provider to complete the upgrade.
+              {t('billing.upgradeDialogDescription')}
             </DialogDescription>
           </DialogHeader>
           {actionError && (
             <Alert variant="destructive">
-              <AlertTitle>Error</AlertTitle>
+              <AlertTitle>{t('common.error')}</AlertTitle>
               <AlertDescription>{actionError}</AlertDescription>
             </Alert>
           )}
@@ -449,13 +452,13 @@ export const Billing = () => {
             {modalPlan?.whatsapp_alerts && (
               <li className="flex items-center gap-2">
                 <Check className="h-3.5 w-3.5 text-status-healthy" aria-hidden="true" />
-                <span>WhatsApp alerts enabled</span>
+                <span>{t('billing.whatsappEnabled')}</span>
               </li>
             )}
             {modalPlan?.pdf_reports && (
               <li className="flex items-center gap-2">
                 <Check className="h-3.5 w-3.5 text-status-healthy" aria-hidden="true" />
-                <span>Weekly PDF reports enabled</span>
+                <span>{t('billing.pdfEnabled')}</span>
               </li>
             )}
           </ul>
@@ -468,7 +471,7 @@ export const Billing = () => {
               onClick={() => setModal({ open: false, type: null, tier: null })}
               disabled={actionLoading}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button onClick={confirmAction} disabled={actionLoading}>
               {actionLoading ? 'Working…' : modalPlan ? `Pay $${modalPlan.price}/mo` : 'Confirm'}
@@ -484,30 +487,31 @@ export const Billing = () => {
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Downgrade to {modalPlan?.label}</DialogTitle>
+            <DialogTitle>{t('billing.downgradeTo', { plan: modalPlan?.label })}</DialogTitle>
             <DialogDescription>
-              Your plan will be downgraded at the end of your current billing period
-              {periodEnd ? ` (${periodEnd})` : ''}.
+              {t('billing.downgradeDialogDescription', {
+                suffix: periodEnd ? ` (${periodEnd})` : '',
+              })}
             </DialogDescription>
           </DialogHeader>
           {actionError && (
             <Alert variant="destructive">
-              <AlertTitle>Error</AlertTitle>
+              <AlertTitle>{t('common.error')}</AlertTitle>
               <AlertDescription>{actionError}</AlertDescription>
             </Alert>
           )}
           <Alert variant="warning">
-            <AlertTitle>What changes</AlertTitle>
+            <AlertTitle>{t('billing.whatChanges')}</AlertTitle>
             <AlertDescription>
               <ul className="mt-1 space-y-1">
-                <li>Domain limit reduces to {modalPlan?.max_domains}</li>
-                {!modalPlan?.whatsapp_alerts && <li>WhatsApp alerts will be disabled</li>}
-                {!modalPlan?.pdf_reports && <li>Weekly PDF reports will be disabled</li>}
+                <li>{t('billing.domainLimitReduces', { n: modalPlan?.max_domains })}</li>
+                {!modalPlan?.whatsapp_alerts && <li>{t('billing.whatsappDisabled')}</li>}
+                {!modalPlan?.pdf_reports && <li>{t('billing.pdfDisabled')}</li>}
               </ul>
             </AlertDescription>
           </Alert>
           <p className="text-sm text-muted-foreground">
-            You'll keep your current plan features until the period ends. No refunds for partial periods.
+            {t('billing.keepFeaturesNote')}
           </p>
           <DialogFooter>
             <Button
@@ -515,7 +519,7 @@ export const Billing = () => {
               onClick={() => setModal({ open: false, type: null, tier: null })}
               disabled={actionLoading}
             >
-              Cancel
+              {t('common.cancel')}
             </Button>
             <Button variant="destructive" onClick={confirmAction} disabled={actionLoading}>
               {actionLoading ? 'Working…' : 'Schedule downgrade'}
