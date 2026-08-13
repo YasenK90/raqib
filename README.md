@@ -1,17 +1,23 @@
-# Defacement & Uptime Monitor
+# Sentinel — Defacement & Uptime Monitor
 
 White-labeled B2B micro-SaaS platform for defacement detection, uptime monitoring, and SSL certificate tracking — built for MENA web agencies.
+
+Multi-tenant workspaces with role-based access, a BullMQ monitoring worker (screenshot + perceptual-hash defacement detection, HTTP uptime, TLS expiry), WhatsApp/email/PDF alerting, Tap Payments billing, and a React SPA in English and Arabic.
+
+For a full feature inventory and the current gap list, see [CURRENT_STATE.md](CURRENT_STATE.md).
 
 ## Tech Stack
 
 - **Runtime**: Node.js ≥ 20
-- **Framework**: Express 4
-- **Database**: Supabase (PostgreSQL + Auth + RLS)
-- **Cache**: Redis (ioredis)
+- **API**: Express 4
+- **Database / Auth**: Supabase (PostgreSQL + Auth + RLS + Storage)
+- **Queue / Cache**: Redis (BullMQ, ioredis)
 - **Billing**: Tap Payments
-- **Alerts**: WhatsApp Business API, Email (Nodemailer), PDF Reports (PDFKit)
+- **Alerts**: WhatsApp Business API, Nodemailer (SMTP), PDFKit weekly reports
 - **Screenshots**: Puppeteer
-- **Native Hashing**: C++ addon via node-addon-api
+- **Perceptual hashing**: C++ addon via node-addon-api (JS fallback in dev)
+- **Frontend**: Vite + React 19, React Router 7, Tailwind CSS v4, shadcn/Radix, Recharts
+- **Tests**: Jest + Supertest (backend), Vitest + Testing Library (frontend)
 
 ## Quick Start
 
@@ -23,87 +29,112 @@ cd frontend && npm install && cd ..
 # 2. Copy and fill in your environment variables
 cp .env.example .env
 
-# 3. Start services with Docker Compose (Postgres, Redis)
-docker compose up -d
+# 3. Apply the database schema (see "Connecting Supabase" below)
 
-# 4. Set up Supabase (see below)
+# 4. Start Redis
+docker compose up -d redis
 
-# 5. Start the development server
+# 5. Start the API (terminal 1)
 npm run dev
 
-# 6. Start the monitoring worker (separate terminal)
+# 6. Start the monitoring worker (terminal 2)
 npm run worker
 
-# 7. Start the frontend development server (separate terminal)
+# 7. Start the frontend (terminal 3)
 cd frontend && npm run dev
 ```
+
+For the full containerized path (redis + api + worker + frontend + Caddy), see
+[LOCAL_DEPLOYMENT_GUIDE.md](LOCAL_DEPLOYMENT_GUIDE.md).
 
 ---
 
 ## Connecting Supabase
 
-### Step 1 — Create a Supabase Project
+### Step 1 — Create a Supabase project
 
-1. Go to [supabase.com/dashboard](https://supabase.com/dashboard) and sign in (or create an account).
-2. Click **New project**.
-3. Choose your **Organization**, give the project a name (e.g. `defacement-monitor`), set a strong **database password** (save it somewhere secure), and select a **region** close to your users (for MENA, choose a European or Middle-Eastern region).
-4. Click **Create new project** and wait for provisioning (~2 minutes).
+1. Go to [supabase.com/dashboard](https://supabase.com/dashboard) and sign in.
+2. Click **New project**, pick an organization, name it (e.g. `defacement-monitor`), set a strong database password, and choose a region close to your users (for MENA: a European or Middle-Eastern region).
+3. Wait for provisioning (~2 minutes).
 
-### Step 2 — Deploy the Database Schema
+### Step 2 — Apply the schema
 
-1. In the Supabase dashboard, go to the **SQL Editor** (left sidebar).
-2. Click **New query**.
-3. Open the file `db/schema.sql` from this project, copy its entire content, and paste it into the SQL editor.
-4. Click **Run** (or press Ctrl/Cmd + Enter).
-5. You should see `Success. No rows returned.` — this means all tables, indexes, RLS policies, and triggers have been created.
+The canonical schema lives in **`supabase/migrations/`** and is applied in filename order:
 
-> **Tip:** You can verify the tables were created by going to **Table Editor** in the sidebar — you should see: `agencies`, `clients`, `domains`, `incident_logs`, and `audit_logs`.
+| File | Contents |
+|---|---|
+| `00000000000001_base_schema.sql` | Tables, indexes, RLS policies, functions, triggers |
+| `00000000000002_notification_read_tracking.sql` | `memberships.notification_read_at` |
+| `00000000000003_grants.sql` | Role grants |
+| `00000000000004_fix_rls_recursion.sql` | RLS policy corrections |
 
-### Step 3 — Get Your API Keys
+Either link the project and push with the Supabase CLI (installed as a devDependency —
+invoke the local binary directly; `npx supabase` does not resolve here):
 
-1. Go to **Project Settings** → **API** (under "Configuration" in the sidebar).
-2. Copy these three values:
+```bash
+./node_modules/.bin/supabase link --project-ref <your-project-ref>
+./node_modules/.bin/supabase db push
+```
 
-| Setting | `.env` Variable | Where to Find |
-|---|---|---|
-| **Project URL** | `SUPABASE_URL` | Under "Project URL" |
-| **anon / public** key | `SUPABASE_ANON_KEY` | Under "Project API keys" |
-| **service_role** key | `SUPABASE_SERVICE_ROLE_KEY` | Under "Project API keys" (click "Reveal") |
+…or paste each file, in order, into the dashboard **SQL Editor** and run it.
 
-> ⚠️ **Security**: The `service_role` key bypasses Row Level Security. **Never** expose it on the client side. It should only be used server-side (in the worker and API routes).
+> ⚠️ **Do not apply `db/schema.sql` or `db/migrations/`.** Those files are kept for
+> history only and describe the pre-rename schema (`clients` instead of `groups`, no
+> `profiles` table). The running code will not work against them.
 
-### Step 4 — Configure Your `.env`
+After applying, the **Table Editor** should show nine tables: `workspaces`,
+`memberships`, `groups`, `domains`, `incident_logs`, `invoices`, `invitations`,
+`audit_logs`, `profiles`.
 
-Open your `.env` file and fill in the Supabase values:
+### Step 3 — Create the storage buckets
+
+In **Storage**, create two **private** buckets, 5 MB limit, allowing `image/png` and `image/jpeg`:
+
+- `baselines` — reference screenshots per domain
+- `incidents` — screenshots attached to incidents
+
+### Step 4 — Get your API keys
+
+**Project Settings → API**:
+
+| Setting | `.env` variable |
+|---|---|
+| Project URL | `SUPABASE_URL` |
+| `anon` / public key | `SUPABASE_ANON_KEY` |
+| `service_role` key | `SUPABASE_SERVICE_ROLE_KEY` |
+
+> ⚠️ The `service_role` key bypasses Row Level Security. Never expose it client-side —
+> it is used only by the API and the worker.
+
+### Step 5 — Configure `.env`
 
 ```env
 SUPABASE_URL=https://your-project-ref.supabase.co
-SUPABASE_ANON_KEY=eyJ...your-anon-key
-SUPABASE_SERVICE_ROLE_KEY=eyJ...your-service-role-key
+SUPABASE_ANON_KEY=eyJ...
+SUPABASE_SERVICE_ROLE_KEY=eyJ...
 ```
 
-### Step 5 — Enable Authentication (Optional but Recommended)
+See `.env.example` for the complete list (Redis, Tap Payments, SMTP, WhatsApp, `ADMIN_EMAILS`, `MONITOR_CRON`).
 
-1. In Supabase dashboard → **Authentication** → **Providers**.
-2. Enable **Email** sign-in (already enabled by default).
-3. Optionally enable **Google**, **GitHub**, or other OAuth providers for your agency users.
-4. Under **URL Configuration**, set **Site URL** to your frontend URL (e.g. `https://app.yourdomain.com`).
+### Step 6 — Enable authentication
 
-### Step 6 — Verify the Connection
+1. **Authentication → Providers**: Email is enabled by default; optionally enable Google.
+2. **URL Configuration**: set **Site URL** to your frontend origin (e.g. `https://app.yourdomain.com`).
 
-Start the server and hit the health endpoint:
+A database trigger (`on_auth_user_created`) auto-provisions a workspace and an owner
+membership on first signup — no extra wiring needed.
+
+### Step 7 — Verify
 
 ```bash
 npm run dev
-# In another terminal:
 curl http://localhost:3000/health
 ```
 
-If the server starts without Supabase errors, you're connected.
-
 ### Admin access
 
-Admin routes (`/admin`, `/api/admin/*`) are available only to users whose email is listed in `ADMIN_EMAILS` (comma-separated) in `.env`. Set it to your platform admin email(s), e.g. `ADMIN_EMAILS=admin@yourdomain.com`.
+`/admin` and `/api/admin/*` are restricted to users whose email appears in
+`ADMIN_EMAILS` (comma-separated), e.g. `ADMIN_EMAILS=admin@yourdomain.com`.
 
 ---
 
@@ -111,49 +142,98 @@ Admin routes (`/admin`, `/api/admin/*`) are available only to users whose email 
 
 ```
 defacement-monitor/
-├── server.js              # Express API entry point
-├── package.json
-├── .env.example           # Template for environment variables
-├── .gitignore
-├── db/
-│   └── schema.sql         # Supabase PostgreSQL schema (RLS + triggers)
-├── scripts/
-│   └── ngrok.sh           # Ngrok tunnel helper for webhook testing
-└── src/
-    ├── config/            # Supabase client, Redis, session config
-    ├── middleware/         # Auth, security headers, rate limiting
-    ├── routes/            # API routes (billing, domains, health)
-    ├── worker/            # Background monitoring worker
-    ├── alerts/            # WhatsApp, email, PDF report generators
-    └── native/            # C++ perceptual hashing addon
+├── server.js                # Express API entry point
+├── docker-compose.yml       # redis, api, worker, frontend, caddy
+├── Dockerfile / Caddyfile
+├── supabase/migrations/     # Canonical database schema
+├── db/                      # Historical schema — do not apply
+├── src/
+│   ├── config/              # Supabase client, Redis, logger, plans, session
+│   ├── middleware/          # auth, adminAuth, security, rateLimiter, contentLanguage
+│   ├── routes/              # auth, billing, groups, domains, baselines,
+│   │                        # incidents, notifications, invites, admin, health
+│   ├── worker/              # BullMQ queue, scheduler, processor, puppeteer,
+│   │                        # ssrf, billingCron, legacy monitor
+│   ├── alerts/              # whatsapp, incidentEmail, pdfReport
+│   ├── i18n/                # Backend t() + en/ar catalogs
+│   └── native/              # C++ perceptual-hash addon
+├── tests/                   # unit, integration, security (Jest + Supertest)
+├── frontend/
+│   └── src/
+│       ├── pages/           # 14 app pages + 4 admin + landing/
+│       ├── components/ui/   # Dossier design system (31 components)
+│       ├── contexts/        # AuthContext, LocaleContext
+│       ├── i18n/catalogs/   # en / ar
+│       └── test/            # Vitest suites (i18n, bidi, typography, policy)
+└── docs/ROADMAP.md
 ```
 
 ## Scripts
 
+### Backend
+
 | Command | Description |
 |---|---|
-| `npm run dev` | Start API server with auto-reload |
-| `npm start` | Start API server (production) |
-| `npm run worker` | Start the background monitoring worker |
+| `npm run dev` | API server with `--watch` auto-reload |
+| `npm start` | API server (production) |
+| `npm run worker` | BullMQ monitoring worker |
+| `npm run worker:legacy` | Single-process cron loop (superseded) |
 | `npm run build:native` | Compile the C++ hashing addon |
-| `npm run lint` | Run ESLint |
-| `npm test` | Run Jest unit tests |
-| `npm run test:integration` | Run Jest integration tests |
+| `npm run lint` | ESLint |
+| `npm test` | Full Jest suite |
+| `npm run test:unit` / `test:integration` | Scoped Jest runs |
+
+### Frontend (`cd frontend`)
+
+| Command | Description |
+|---|---|
+| `npm run dev` | Vite dev server |
+| `npm run build` | Production build |
+| `npm run preview` | Serve the production build |
+| `npm run lint` | ESLint |
+| `npm test` | Vitest (single run) |
+| `npm run test:watch` | Vitest watch mode |
 
 ## Testing
 
-1. **Unit tests**: `npm test` runs isolated unit tests for the auth middleware, SSRF validator, and rate limiters.
-2. **Integration tests**: `npm run test:integration` tests the API endpoints (health, auth, domains) using Supertest.
+Backend: `npm test` runs 11 suites (unit, integration, security). **17 tests currently
+fail as a known baseline** — 15 in the rate-limiter suites, which mock the Redis module
+without a `status` property so the in-memory-fallback path is never exercised, plus 2
+older failures in `unit/ssrf` and `integration/auth`. Establish this baseline before
+assuming a change broke something.
 
-## Frontend
-The dashboard is a Vite + React SPA located in `frontend/`.
-- Development: `cd frontend && npm run dev`
-- Build for production: `cd frontend && npm run build`
+Frontend: `cd frontend && npm test` runs 10 Vitest suites (34 tests, all passing) —
+locale context, catalog parity, bidi/RTL behaviour, font loading, typography policy, and
+a hardcoded-string guard that fails the build if user-visible copy bypasses `t()`.
+
+## Internationalization
+
+The frontend is fully bilingual (English / Arabic) with `dir`/`lang` switching, logical
+CSS properties, mirrored directional icons, IBM Plex Sans Arabic for the Arabic register,
+and machine-readable data (URLs, timestamps, hashes) pinned LTR. The marketing landing
+page is deliberately English-only.
+
+Language is set per user in **Settings** (UI language) and per workspace (notification
+language). Note that backend localization is currently a stub: API error strings and all
+outbound alerts (email, WhatsApp, PDF) are still English regardless of the workspace
+setting. See [CURRENT_STATE.md](CURRENT_STATE.md) for details.
+
+## Deployment
+
+`docker compose up -d` builds and runs five services: `redis`, `api` (Express + billing
+and report crons), `worker` (BullMQ processor), `frontend` (Nginx-served SPA), and
+`caddy` (reverse proxy with automatic Let's Encrypt TLS — replace `YOUR_DOMAIN_HERE` in
+`Caddyfile`). GitHub Actions (`.github/workflows/ci.yml`) lints and tests the backend,
+lints and builds the frontend, and verifies both Docker images build.
+
+Full walkthrough: [LOCAL_DEPLOYMENT_GUIDE.md](LOCAL_DEPLOYMENT_GUIDE.md).
+Security posture: [THREAT_MODEL.md](THREAT_MODEL.md).
 
 ## Roadmap
 
-Planned features (monitoring, billing, admin, reporting, security) are listed in [docs/ROADMAP.md](docs/ROADMAP.md).
+Planned features are listed in [docs/ROADMAP.md](docs/ROADMAP.md); near-term gaps and
+their priorities are in [CURRENT_STATE.md](CURRENT_STATE.md).
 
 ## License
 
-UNLICENSED — Private & proprietary.
+UNLICENSED — private and proprietary.

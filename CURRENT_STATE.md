@@ -1,195 +1,172 @@
-# Current State — Defacement Monitor
+# Current State — Sentinel (Defacement & Uptime Monitor)
 
-> Snapshot updated 2026-03-14 (UI/UX cleanup pass + accessibility hardening).
+> Snapshot updated **2026-08-13** on branch `feat/ui-redesign` (55 commits ahead of `main`).
 >
-> Backend: feature-complete (44 endpoints across 10 route files, 0 stubs/TODOs). 10 test files (3 unit, 3 integration, 3 security, 1 setup).
-> Frontend: 17/17 pages on Tailwind v4 design system + shared UI component library (7 components + barrel export). Zero legacy CSS remains. `index.css` is 509 lines (design tokens + animations + form utilities). Full accessibility pass: skip-link, aria-expanded, aria-busy, role="alert", htmlFor/id on all forms.
-> Infra: Docker multi-stage builds (api + worker + nginx), Docker Compose (3 services), GitHub Actions CI (lint, test, build, docker). ESLint 9 flat config for both.
-> Blocker: production deployment is the sole P0.
+> **Backend:** 45 endpoints across 10 route files, 0 stubs/TODOs. Lint clean. 11 Jest suites — 89 pass / 17 fail (all 17 are a known baseline, see Testing).
+> **Frontend:** complete rebuild in the "dossier" design language (navy/gold, shadcn/Radix, 3-font system). 19 routes, 31 UI primitives/composites. Public marketing landing page at `/`. Full en/ar i18n with RTL. `npm run build` and `npm run lint` both pass. 10 Vitest files — 34/34 pass.
+> **Infra:** Docker Compose (redis + api + worker + frontend + caddy), GitHub Actions CI, Pino logging.
+> **Top blockers:** (1) production deployment still not provisioned; (2) CI is red because `npm test` runs the 17 known-failing tests; (3) `db/schema.sql` is stale and README points new installs at it; (4) backend i18n is a 1-string stub while the UI already offers an Arabic notification-language setting.
 
 ---
 
-## What's Implemented
+## Feature Inventory
 
-### Multi-Tenant Workspace Architecture
-
-| Area | Status | Notes |
-|------|--------|-------|
-| Workspaces (formerly agencies) | Done | Auto-provisioned via DB trigger on Supabase signup. Billing fields, plan tier, trial tracking. |
-| Memberships RBAC | Done | owner/admin/member roles. All RLS policies use memberships table. |
-| Team invitations | Done | 4 endpoints: create (`POST`), list (`GET`), revoke (`DELETE`), accept (`POST /api/invites/accept`). 64-char crypto token, 7-day expiry, auto-cleanup of expired tokens. Owner/admin gated (admins can only invite members). Email-match enforcement on accept. Frontend: `/team` page with invite modal (email + role form, copy-link UI), pending/expired invite lists with revoke, accept page at `/invite?token=...` with login/signup redirect flow. |
-| Clients CRUD | Done | Full API + frontend. Cascade delete to domains. |
-| Domains CRUD | Done | Full API + frontend. Unique per workspace. Plan-based domain limits + check interval enforcement. |
-| On-demand domain check | Done | `POST /api/domains/:id/check` — SSRF-validated, priority-1 BullMQ job, returns job ID (202 Accepted). Frontend: "Check Now" button on domain detail page with loading spinner and auto-refresh. |
-| Incidents list + stats | Done | Paginated, filterable. Dashboard stats (uptime %, breakdown, 14-day activity chart). |
-| Auth (email/password + Google OAuth) | Done | Signup, login, logout, forgot-password, token refresh. Bearer token auth. Invite acceptance is post-signup (no auto-join on signup). Login/signup support `?redirect=` for invite flow. |
-| Admin panel | Done | Platform-wide stats, workspace list/detail/edit, domain list, incident list. Email-based admin check. |
-| Audit logs | Done | Trigger-based immutable log on domain changes. Workspace-scoped. |
-| Rate limiting | Done | Redis-backed token bucket (Lua atomic). Strict (5/min) on billing + invites, standard (100/min) elsewhere. |
-| Security hardening | Done | Helmet CSP, strict CORS, HSTS, COEP, COOP, CORP, X-Frame-Options, SSRF blacklist. |
-| In-app notification feed | Done | `GET /api/notifications` — 20 most recent incidents for active workspace with per-user unread count. `PUT /api/notifications/read` — marks all as read by updating `memberships.notification_read_at`. Migration 006 added `notification_read_at` to memberships. Frontend: NotificationBell component in AppLayout header with red dot for unread, dropdown list with type badges, domain hostname, relative timestamps, click-to-navigate to domain detail. Polls every 60s. Optimistic mark-as-read on dropdown open. |
-| Historical uptime chart | Done | `GET /api/domains/:id/uptime` — 30-day daily uptime history aggregated from `incident_logs` downtime events. Handles multi-day incidents, unresolved incidents (treated as ongoing). Frontend: "30-Day Uptime History" Card on domain detail page with custom Tailwind bar chart (color-coded: green 100%, yellow-green minor dips, red <99%), average uptime Badge, day labels. |
-
-### Billing & Subscription
+### Multi-tenant workspaces
 
 | Area | Status | Notes |
-|------|--------|-------|
-| Plan definitions | Done | Starter (free/10 domains), Professional ($49/50), Enterprise ($149/200). Centralized in `plans.js`. Public `GET /api/billing/plans`. |
-| Checkout (Tap Payments) | Done | Charge creation with 3DS, saved cards, redirect flow. |
-| Webhook handler | Done | Verifies charge with Tap API, activates workspace, creates invoice. Raw body parsing for signature. |
-| Billing state endpoint | Done | `GET /api/billing/current` — full subscription state, plan details, payment method status. |
-| Upgrade flow | Done | Immediate charge via Tap. |
-| Downgrade scheduling | Done | Sets `pending_plan_tier`, applies at period end. |
-| Cancellation | Done | `POST /api/billing/cancel` — `cancel_at_period_end` flag. `POST /api/billing/reactivate` to undo. |
-| Invoice history | Done | `GET /api/billing/invoices` — paginated (page/limit). Frontend: dedicated `/billing/invoices` page with paginated table, status badges, receipt download links. |
-| Trial expiry cron | Done | Hourly — flips expired trials to `past_due`. |
-| Auto-renewal cron | Done | Daily 3AM Dubai — charges saved card or marks `past_due`. |
+|---|---|---|
+| Workspaces | Done | Auto-provisioned by DB trigger on Supabase signup. Billing fields, plan tier, trial tracking, `locale`. |
+| Memberships RBAC | Done | owner/admin/member. All RLS policies read `memberships`. |
+| Workspace switcher | Done | `GET /api/auth/workspaces`; `X-Workspace-Id` header injection, localStorage persistence. |
+| Team invitations | Done | Create/list/revoke/accept. 64-char crypto token, 7-day expiry, email-match enforcement, owner/admin gated (admins may only invite members). `/team` page + `/invite?token=` accept flow. |
+| Groups (domain grouping) | Done | Formerly "clients". Renamed end-to-end (table, API, UI). Grouping is **optional** — `domains.group_id` is nullable, `ON DELETE SET NULL`, so deleting a group no longer cascades away domains. |
+| Domains CRUD | Done | Unique per workspace. Plan-based domain limits + check-interval enforcement. |
+| On-demand check | Done | `POST /api/domains/:id/check` — SSRF-validated, priority-1 BullMQ job, 202 + job id. |
+| Incidents + stats | Done | Paginated/filterable list; overview stats (uptime %, breakdown, `activityByDay`). |
+| Per-domain uptime history | Done | `GET /api/domains/:id/uptime` — 30-day daily aggregation from `incident_logs`, handles multi-day and unresolved incidents. Rendered as a Recharts chart on the domain page. |
+| Baseline management | Done | View (any member) + reset (owner/admin). Screenshot to Supabase Storage `baselines/{workspace}/{domain}/{ts}.png`. Auto-baseline on first check. |
+| Auth | Done | Email/password + Google OAuth, forgot-password, refresh. Bearer tokens. `?redirect=` preserved through the invite flow. |
+| Per-user profile prefs | Done | `profiles` table + `PATCH /api/auth/profile` — currently carries `locale` only. |
+| Admin panel | Done | Platform stats, workspace list/detail/edit, all-domains, all-incidents. Email allowlist via `ADMIN_EMAILS`. |
+| Audit logs | Done | Trigger-based immutable log on domain changes, workspace-scoped. |
+| Rate limiting | Done | Redis token bucket (atomic Lua) with in-memory fallback. Strict 5/min on auth/billing/invites/checks, standard 100/min elsewhere. |
+| Security headers | Done | Helmet CSP, strict CORS, HSTS, COEP/COOP/CORP, X-Frame-Options, SSRF blacklist. |
+| Notification feed API | **Orphaned** | `GET /api/notifications` + `PUT /api/notifications/read` still work, but the frontend NotificationBell was **not carried over** in the redesign. No UI consumes them today. |
 
-### Defacement Detection Engine
-
-| Area | Status | Notes |
-|------|--------|-------|
-| BullMQ job queue | Done | `domain-checks` queue. 2 retries, 5s fixed backoff. Cleanup: complete after 1h/1000, failed after 24h/5000. |
-| Scheduler | Done | `*/5 * * * *` cron (configurable via `MONITOR_CRON`). Filters by subscription status (`trialing`/`active`). Priority-based: failures get priority 1, normal gets 5. Runs once on startup + on schedule. |
-| HTTP uptime check | Done | GET with 15s timeout. |
-| Double-tap retry | Done | 30s delay before confirming downtime. |
-| SSL certificate check | Done | TLS handshake, expiry extraction, 14-day warning threshold. |
-| Screenshot capture | Done | Puppeteer headless, 1280x720, blocks media/fonts, shared browser, graceful cleanup. |
-| Perceptual hashing | Done | C++ native addon (64-bit average hash, Hamming distance). JS fallback for dev. |
-| Defacement detection | Done | Variance threshold (default 40%). Compares against stored baseline. |
-| Baseline management | Done | `GET /api/baselines/:domainId` (any member) — returns hash, screenshot URL, set_at. `POST /api/baselines/:domainId/reset` (owner/admin) — captures fresh screenshot, computes hash, uploads to Supabase Storage at `baselines/{workspace}/{domain}/{ts}.png`. Auto-baseline on first check in processor. Migration 004 added `baseline_screenshot_url` + `baseline_set_at` to domains. Frontend: Baseline card on domain detail page with screenshot preview, hash, capture date, and role-gated "Reset Baseline" button. |
-| Incident logging | Done | Types: downtime, defacement, ssl_expiry, ssl_warning. Severity levels. Screenshots uploaded to `incidents/{workspace}/{domain}/{ts}.png`. |
-| WhatsApp alerts | Done | Meta Cloud API. Screenshot + caption with domain, variance, timestamp (Dubai TZ). |
-| Email alerts per-incident | Done | `src/alerts/incidentEmail.js`. Nodemailer SMTP (reuses PDF report transport config). Fires on downtime (high) and defacement (critical) in `processor.js`. HTML template with severity-colored header, domain URL, type, severity, details, timestamp (Dubai TZ), screenshot, and "View in Dashboard" CTA. Try/catch wrapped — failures log but never crash the worker. |
-| PDF weekly reports | Done | PDFKit generation, Nodemailer SMTP. White-labeled per workspace. Monday 9AM Dubai. |
-| SSRF protection | Done | IPv4/IPv6 blacklist, DNS resolution validation. Applied to domain creation, on-demand checks, and baseline reset. |
-
-### Infrastructure
+### Detection engine
 
 | Area | Status | Notes |
-|------|--------|-------|
-| Structured logging | Done | Pino with child loggers per component. Pretty-print in dev, JSON in prod. |
-| Workspace middleware | Done | `requireWorkspace` (X-Workspace-Id header) + `requireRole` gate. `requireAdmin` (email-based). |
-| Legacy monitor | Kept | `npm run worker:legacy` — single-process cron loop. Superseded by BullMQ processor. |
-| Workspace list endpoint | Done | `GET /api/auth/workspaces` — returns all workspaces user belongs to with role. Added for workspace switcher. |
-| Docker containerization | Done | Backend: multi-stage `node:20-alpine` with Puppeteer/Chromium, non-root `sentinel` user, `/health` healthcheck. Frontend: multi-stage Vite build → `nginx:1.27-alpine` with SPA fallback, gzip, asset caching, API reverse proxy. `.dockerignore` for both. |
-| Docker Compose | Done | 3 services: `api` (Express + crons), `worker` (BullMQ processor), `frontend` (Nginx). Shared `sentinel` bridge network. Health checks on api + frontend. Env via `.env` file. |
-| CI/CD pipeline | Done | `.github/workflows/ci.yml` — runs on push/PR to `main`. 3 jobs: backend (install, lint, test), frontend (install, lint, build), docker (build both images). |
-| ESLint | Done | Backend: `eslint.config.js` (ESLint 9 flat config, recommended rules, CommonJS + test globals). Frontend: `frontend/eslint.config.js`. Both CI lint steps functional. |
+|---|---|---|
+| BullMQ queue | Done | `domain-checks`, 2 retries, 5s backoff, completed/failed cleanup policies. |
+| Scheduler | Done | `*/5 * * * *` (`MONITOR_CRON`), filters to `trialing`/`active` workspaces, priority 1 for prior failures, runs once on boot. |
+| HTTP uptime check | Done | GET, 15s timeout, double-tap retry (30s) before confirming downtime. |
+| SSL check | Done | TLS handshake, expiry extraction, 14-day warning. |
+| Screenshot capture | Done | Puppeteer headless 1280×720, blocks media/fonts, shared browser, graceful cleanup. |
+| Perceptual hashing | Done | C++ addon (64-bit average hash, Hamming distance) with JS fallback. |
+| Defacement detection | Done | Variance threshold (default 40%) against stored baseline. |
+| Incident logging | Done | downtime / defacement / ssl_expiry / ssl_warning + severity; screenshots to `incidents/…`. |
+| WhatsApp alerts | Done | Meta Cloud API, screenshot + caption (Dubai TZ). |
+| Per-incident email | Done | Nodemailer SMTP, fires on downtime (high) and defacement (critical), failures logged not thrown. |
+| Weekly PDF report | Done | PDFKit + Nodemailer, white-labeled per workspace, Monday 09:00 Dubai. |
+| SSRF protection | Done | IPv4/IPv6 blacklist + DNS resolution validation on domain create, on-demand check, baseline reset. |
+| Alert localization | **Missing** | No alert path reads `workspace.locale`. Emails, WhatsApp captions and PDFs are English-only. |
+
+### Billing (Tap Payments)
+
+Plans in `src/config/plans.js`: Starter (free / 10 domains), Professional ($49 / 50), Enterprise ($149 / 200). Public `GET /api/billing/plans`.
+
+Checkout with 3DS + saved cards, webhook verification against the Tap API (raw-body signature), billing state endpoint, immediate upgrade, downgrade scheduled to period end via `pending_plan_tier`, cancel/reactivate, paginated invoice history. Crons: hourly trial-expiry flip to `past_due`, daily 03:00 Dubai auto-renewal.
 
 ### Frontend
 
 | Area | Status | Notes |
-|------|--------|-------|
-| Design system | Done | Tailwind CSS v4 via `@tailwindcss/vite`. DM Sans (display) + Inter (body). Indigo/violet brand palette, deep slate surfaces, semantic colors. Custom `@theme` tokens for radii, shadows, transitions. `index.css` includes reusable `.form-input`, `.form-select`, `.form-textarea`, `.form-label` utility classes (eliminates input class duplication) and `.skip-link` for accessibility. |
-| UI component library | Done | `src/components/ui/` — 7 components: Button (primary/secondary/ghost/danger/outline, sm/md/lg, loading state, IconButton variant), Card (Header/Body/Footer, glass variant, glow accents), Badge (6 variants + dot + pulse), PageHeader (title/subtitle/actions slot), EmptyState (icon/title/description/CTA), SkeletonLoader (Skeleton/SkeletonCard/SkeletonTable/SkeletonStats with `aria-busy`/`role="status"`), StatusDot (5 statuses + pulse). Barrel export via `index.js`. |
-| AppLayout | Done | Responsive sidebar (fixed desktop, slide-out mobile with backdrop + body scroll lock). Skip-to-content link for keyboard accessibility. Top header with WorkspaceSwitcher (`aria-expanded`/`aria-haspopup`, real data, multi-workspace support, localStorage persistence) + NotificationBell (`aria-expanded`/`aria-haspopup`, unread dot, dropdown, 60s polling, optimistic mark-as-read) + TrialBanner. `aria-label` on all icon-only buttons (hamburger, close, logout). Brand: "Sentinel." |
-| Login / Signup / Forgot Password | Done | Tailwind design system. Split-panel layout (hero + form), responsive. `form-input` CSS class, proper `<label htmlFor>` on all inputs, `role="alert"` on error/success messages. `?redirect=` param preserved. |
-| Dashboard | Done | Card components for stat cards (accent bar, icon bg), CardHeader/CardBody for activity chart and recent alerts. Badge with dot for incident types. Standard Tailwind responsive grid. |
-| Domains page | Done | Card for table wrapper, Badge for status, Button/IconButton for actions. `form-input`/`form-select` CSS classes in modal. `aria-label` on delete/close buttons. `htmlFor`/`id` on form fields. `role="alert"` on errors. |
-| Domain detail | Done | Card/Badge/Button. Incident timeline, status overview, SSL certificate card, baseline management card with dynamic `alt` text on screenshots. `role="alert"` on check/reset feedback. |
-| Clients page | Done | Card grid with hover, `form-input`/`form-textarea` CSS classes in modal. `aria-label` on delete/close buttons. `htmlFor`/`id` on all form fields. `role="alert"` on errors. |
-| Incidents page | Done | `form-select` CSS class for filters with `htmlFor`/`id`. Badge with variant mapping for type and severity. Paginated table. |
-| Settings page | Done | `form-input` CSS class. `htmlFor`/`id` on all fields. `role="alert"` on feedback messages. |
-| Billing page | Done | Full plan comparison grid, upgrade/downgrade modals, cancel/reactivate, subscription status bar. `role="alert"` on errors. |
-| Invoice history page | Done | Paginated table with status badges and receipt downloads. `role="alert"` on errors. |
-| Team page | Done | `form-input`/`form-select` CSS classes in invite modal. `role="alert"` on errors. Membership display, pending/expired lists, role-gated. |
-| Accept invite page | Done | Token-based accept with login/signup redirect. `role="alert"` on error states. |
-| Auth context + protected routes | Done | Bearer token injection, route guards. Workspace switching with `X-Workspace-Id` header injection, `localStorage` persistence, multi-workspace support. `membership` object exposed for role checks. |
-| Admin pages | Done | 4 pages fully on Tailwind v4 design system + shared UI component library. `form-select`/`form-input` CSS classes. `htmlFor`/`id` on filter selects. `role="alert"` on errors. AdminAgencies renamed to "All Workspaces" with updated copy. |
+|---|---|---|
+| Design system | Done | Tailwind v4 + shadcn/Radix restyled to the "dossier" language: navy surfaces (`#041C32`/`#04293A`), gold primary (`#ECB365`), orange/amber/steel signal palette, 2px radii, surface-step depth instead of shadows. `index.css` is 236 lines of tokens. Dark-only — there is no light theme. |
+| Type system | Done | Self-hosted via `@fontsource`: Inter (body), JetBrains Mono (data/labels/buttons), Cormorant Garamond (display ≥ text-2xl), IBM Plex Sans Arabic (Arabic register). Zero external font requests. |
+| UI library | Done | 31 components in `components/ui/` — shadcn primitives plus composites: `kicker`, `section-heading`, `dossier-grid`, `reveal`, `auth-shell`, `page-header`, `stat-card`, `status-dot`, `empty-state`, `data-table`. `DO-NOT-REGENERATE.md` records every restyled file. |
+| Layout | Done | `bg-card` sidebar with 1px rule, mono uppercase nav (11px floor) with gold active rule, kicker section labels, DropdownMenu workspace switcher, Sheet mobile drawer + blur topbar, trial-banner Alert, Sonner toast host, cosmetic `RouteProgress` bar mounted at the App root. |
+| Landing page | Done | Public marketing page at `/`: editorial hero, capabilities dossier grid, how-it-works, static pricing teaser, footer, auth-aware nav. Deliberately English-only. |
+| Auth pages | Done | Login, Signup, ForgotPassword, AuthCallback, AcceptInvite on the `AuthShell` editorial register (glow radials, kicker → serif display, magnetic CTA). |
+| App pages | Done | Dashboard, Domains, DomainDetail, Groups, Incidents, Team, Billing, Invoices, Settings. |
+| Admin pages | Done | AdminDashboard, AdminWorkspaces, AdminDomains, AdminIncidents. |
+| Dashboard | Done | 4-cell DossierGrid stat strip (value + trend, no sparklines — no per-stat series exists), incident-activity AreaChart wired to `activityByDay` with a 7d/30d ToggleGroup, activity feed, domain status map, `Reveal` section motion. Chart is titled "Incident activity", not "Uptime" — the honest label for the data. |
+| i18n (frontend) | Done | `LocaleContext` with `t()` + `plural()`, en/ar catalogs (~500 keys each), `dir`/`lang` switching, RTL logical properties, directional icon mirroring, machine-readable data pinned LTR. Policy tests guard against hardcoded strings, missing keys, and font/typography drift. |
+| Accessibility | Partial | Focus-visible gold rings, `aria-label` on icon-only controls, labelled form fields, `prefers-reduced-motion` gate. **Regression:** the skip-to-content link was dropped in the redesign — `<main id="main-content">` exists with nothing pointing at it. |
+
+### Infrastructure
+
+Multi-stage Docker builds for API (node:20-alpine + Chromium, non-root, `/health` healthcheck) and frontend (Vite → nginx:1.27-alpine, SPA fallback, gzip, asset caching). Compose runs 5 services: `redis`, `api`, `worker`, `frontend`, `caddy` (automatic Let's Encrypt TLS, `/api/*` and `/health` proxied to Express, everything else to Nginx). Pino structured logging with per-component child loggers. `LOCAL_DEPLOYMENT_GUIDE.md` covers both Docker and direct-execution paths. `THREAT_MODEL.md` documents the security posture.
 
 ### Testing
 
-| Area | Status | Notes |
-|------|--------|-------|
-| Unit tests | Partial | Auth middleware (`auth.middleware.test.js`), rate limiter (`rateLimiter.test.js`), SSRF (`ssrf.test.js`). 3 files. |
-| Integration tests | Partial | Auth flows (`auth.test.js`), domain CRUD (`domains.test.js`), health endpoint (`health.test.js`). 3 files. |
-| Test setup | Done | `tests/setup.js` — shared fixtures/helpers. |
-| Frontend tests | None | No test files exist in `frontend/`. |
+| Suite | Files | Result |
+|---|---|---|
+| Backend unit | 4 — auth middleware, rate limiter, SSRF, i18n | see below |
+| Backend integration | 4 — auth, domains, health, i18n locale | see below |
+| Backend security | 3 — IDOR, rate limit, SSRF | see below |
+| Frontend (Vitest + Testing Library) | 10 — LocaleContext ×3, catalogs, bidi, fonts, i18n policy, no-hardcoded-strings, typography, sanity | **34/34 pass** |
+
+Backend total: **106 tests, 89 pass, 17 fail** in 4 suites (`unit/rateLimiter`, `security/ratelimit`, `unit/ssrf`, `integration/auth`). These are a **known baseline, not regressions** — 15 of them come from the rate-limiter in-memory-fallback work (the suites mock the redis module without a `status` property, so the real path never runs; the fix is `status: 'ready'` in the mocks), and 2 predate it.
 
 ---
 
-## What's Missing (Remaining MVP Gaps)
+## What's Missing
 
-### P0 — Launch Blockers
-
-| Gap | Impact | Effort |
-|-----|--------|--------|
-| Production deployment | Docker images exist but no hosting is configured. Need a VPS/cloud instance, domain, SSL, and env vars provisioned. | Medium — deploy to a VPS with Docker Compose, or Railway/Render. |
-
-### P1 — First-Month Retention
-
-_No P1 gaps remaining._
-
-### P2 — Growth & Polish (Post-Launch)
+### P0 — blockers
 
 | Gap | Impact | Effort |
-|-----|--------|--------|
-| Content-based detection (HTML diffing) | Catches subtle defacements that don't change visual appearance. | Medium |
-| Alert preferences / escalation rules | Per-domain or per-severity routing. | Medium |
-| Slack/Telegram channels | Expand beyond WhatsApp. | Small per channel |
-| On-demand report export / CSV download | Enterprise customers expect this. | Small |
-| Screenshot storage cleanup / retention policy | Storage costs grow unbounded. | Small |
-| Worker health monitoring / heartbeat | Ops visibility. | Small |
-| Frontend tests | Quality gate. | Medium |
-| DNS/WHOIS monitoring | Domain hijacking detection. | Large |
-| Multi-region checks | Reduce false positives. | Large |
+|---|---|---|
+| Production deployment | Docker/Compose/Caddy are all ready but nothing is provisioned: no host, domain, TLS, or production env vars. Still the sole barrier to first MRR. | Medium |
+| CI is red | `.github/workflows/ci.yml` runs `npm test`, which fails on the 17 baseline tests, so every push fails. Either fix the four suites (mock `status: 'ready'`) or the pipeline stays permanently ignored. | Small |
+| `db/schema.sql` is stale and README points at it | `db/schema.sql` + `db/migrations/` still describe the pre-rename world (`clients`, no `groups`, no `profiles`). The canonical schema is `supabase/migrations/`. A new install following the README today gets a schema the code cannot run against. | Small — delete or clearly deprecate `db/`, repoint the README. |
+
+### P1 — correctness / promise gaps
+
+| Gap | Impact | Effort |
+|---|---|---|
+| Backend i18n is a 1-string stub | `src/i18n/catalogs/en.js` holds 3 keys and exactly one route (`groups.fetchFailed`) calls `t()`; ~114 raw error strings remain. Meanwhile Settings exposes a "notification language" control and `contentLanguage` middleware negotiates a locale — the plumbing is in place, the content is not. | Medium |
+| Alerts are English-only | No alert path reads `workspace.locale`, so an Arabic workspace still receives English email/WhatsApp/PDF. This is what the Settings control actually promises. | Medium |
+| Notification feed UI dropped | Two working endpoints have no consumer since the NotificationBell was not rebuilt. Either restore it in the dossier Layout or retire the endpoints. | Small |
+| Skip-to-content link dropped | Keyboard/screen-reader users can no longer bypass the sidebar; `#main-content` is an orphan target. | Trivial |
+| Uncommitted dependency bump | `package.json`/`package-lock.json` carry an uncommitted upgrade (node-cron 3→4, nodemailer 8→9, added `thread-stream`). Tests and lint pass with it, but it is undeclared work sitting in the working tree. | Trivial — commit or revert. |
+| Unused dependency | `next-themes` is in `frontend/package.json` but `ui/sonner.jsx` explicitly notes the app has no theme provider. | Trivial |
+| Frontend tests absent from CI | `frontend/npm test` (Vitest) is never invoked by the pipeline; only lint and build run. | Trivial |
+| No code splitting | Single 1.15 MB / 333 KB gzip JS chunk (Recharts + all Radix in the entry bundle); Vite warns on every build. | Small — lazy-load charts and admin routes. |
+
+### P2 — growth & polish
+
+| Gap | Value | Effort |
+|---|---|---|
+| Content-based detection (HTML diffing) | Catches defacements that don't change pixels. | Medium |
+| Maintenance windows | Suppress alerts during scheduled deploys — top roadmap ask. | Medium |
+| Alert preferences / escalation rules | Per-domain, per-severity channel routing. | Medium |
+| Slack / Telegram channels | Beyond WhatsApp. | Small per channel |
+| CSV / on-demand report export | Enterprise expectation. | Small |
+| Screenshot retention policy | Storage grows unbounded. | Small |
+| Worker heartbeat / health monitoring | Ops visibility into the queue. | Small |
+| Component/page-level frontend tests | Current suite tests i18n and design policy, not page behaviour. | Medium |
+| Light theme | Dark-only today; no tokens exist for a second theme. | Medium |
+| DNS / WHOIS monitoring | Hijacking detection. | Large |
+| Multi-region checks | Fewer false positives. | Large |
 
 ---
 
 ## Schema
 
-Fresh schema: `db/schema.sql` — Workspace + Memberships RBAC model.
+Canonical: **`supabase/migrations/`** — `00000000000001_base_schema.sql`, `…02_notification_read_tracking.sql`, `…03_grants.sql`, `…04_fix_rls_recursion.sql`.
 
-Tables: workspaces, memberships, clients, domains, incident_logs, invoices, invitations, audit_logs.
+Tables (9): `workspaces`, `memberships`, `groups`, `domains`, `incident_logs`, `invoices`, `invitations`, `audit_logs`, `profiles`.
 
-Migrations: 002 (billing lifecycle), 003 (workspace pivot), 004 (baseline management), 005 (invitations), 006 (notification read tracking).
+RLS enabled on every table; policies use the `(select auth.uid())` subselect pattern for per-query evaluation. Triggers: `on_auth_user_created`, `trg_domain_audit`, plus `updated_at` triggers per table. Storage buckets: `baselines`, `incidents` (both private, 5 MB, png/jpeg).
 
-### Supabase MCP Sync (2026-03-12, updated)
-
-- All repo migrations synced to Supabase via MCP: `002`, `003`, `004`, `005`, `006`.
-- Migration ledger (9 entries): `optimize_rls_and_function_search_path`, `repo_002_billing_lifecycle`, `repo_003_workspace_pivot`, `repo_004_baseline_management`, `repo_006_notification_read_tracking_v2`, `repo_005_invitations`, `add_auth_trigger_and_missing_index`, `optimize_rls_initplan_subselect`.
-- **Tables verified** (8): `workspaces`, `memberships`, `clients`, `domains`, `incident_logs`, `invoices`, `invitations`, `audit_logs`. All columns, constraints, and check constraints match `db/schema.sql`.
-- **Functions verified** (4): `handle_new_user`, `log_domain_changes`, `update_updated_at`, `rls_auto_enable`. All have `SECURITY DEFINER` + `search_path = public` where applicable.
-- **Triggers verified** (6): `on_auth_user_created` (auth.users), `trg_domain_audit` (domains), `trg_workspaces_updated_at`, `trg_memberships_updated_at`, `trg_clients_updated_at`, `trg_domains_updated_at`.
-- **RLS policies verified** (20): All 8 tables have RLS enabled. All policies use `(select auth.uid())` subselect pattern for optimal per-query (not per-row) evaluation.
-- **Indexes verified** (38): All indexes from schema.sql + migrations present, including `idx_audit_workspace` (was missing, now added).
-- **Storage buckets created** (2): `baselines` (private, 5MB, png/jpeg), `incidents` (private, 5MB, png/jpeg).
-- **Security advisor**: clean (0 issues).
-- **Performance advisor**: clean (0 warnings). Only INFO-level unused-index notices remain (expected — no data yet).
+`db/schema.sql` and `db/migrations/002–006` are **historical only** and describe the pre-rename schema. Do not apply them.
 
 ---
 
-## API Surface Summary
+## API Surface
 
-| Route prefix | Endpoints | Auth | Notes |
-|-------------|-----------|------|-------|
-| `/health` | 1 | None | Health check |
-| `/api/auth` | 8 | Mixed | signup, login, logout, me, workspaces, forgot-password, reset-password, update-workspace |
-| `/api/billing` | 7 | Mixed | plans (public), current, checkout, webhook (no auth), cancel, reactivate, invoices |
-| `/api/clients` | 5 | Auth + workspace | Full CRUD |
-| `/api/domains` | 7 | Auth + workspace | CRUD + on-demand check + uptime history |
-| `/api/baselines` | 2 | Auth + workspace | View (any member), reset (owner/admin) |
-| `/api/incidents` | 2 | Auth + workspace | List + stats |
-| `/api/notifications` | 2 | Auth + workspace header | List recent (20) + mark all read |
-| `/api/workspaces/:id/invites` | 3 | Auth + owner/admin | Create, list, revoke |
-| `/api/invites/accept` | 1 | Auth only | Token-based accept |
-| `/api/admin` | 6 | Auth + admin email | Stats, workspaces CRUD, domains, incidents |
+| Prefix | Endpoints | Auth | Notes |
+|---|---|---|---|
+| `/health` | 1 | none | Health check |
+| `/api/auth` | 9 | mixed | signup, login, logout, forgot-password, refresh, me, workspaces, update-workspace, update-profile |
+| `/api/billing` | 7 | mixed | plans (public), current, checkout, webhook (unauthenticated, signature-verified), cancel, reactivate, invoices |
+| `/api/groups` | 5 | auth + workspace | Full CRUD |
+| `/api/domains` | 7 | auth + workspace | CRUD + on-demand check + uptime history |
+| `/api/baselines` | 2 | auth + workspace | View (member), reset (owner/admin) |
+| `/api/incidents` | 2 | auth + workspace | List + stats |
+| `/api/notifications` | 2 | auth + workspace | List recent + mark all read (**no UI consumer**) |
+| `/api/workspaces/:id/invites` | 3 | auth + owner/admin | Create, list, revoke |
+| `/api/invites/accept` | 1 | auth | Token-based accept |
+| `/api/admin` | 6 | auth + admin email | Stats, workspaces (list/get/patch), domains, incidents |
 
-**Total: 44 endpoints.**
+**Total: 45 endpoints across 10 route files.**
 
 ---
 
 ## Summary
 
-The product is launch-ready. Backend is feature-complete (44 endpoints across 10 route files, 0 stubs or TODOs). Every route file, middleware, worker, and alert mechanism has been verified as complete and functional. The core product loop works end-to-end: workspaces sign up → add clients and domains → BullMQ worker monitors on schedule → detects downtime, defacement, and SSL issues → logs incidents → sends WhatsApp alerts + real-time email alerts + weekly PDF reports → in-app notification feed with unread tracking. Multi-tenant isolation via membership-based RLS is solid. Full billing lifecycle with Tap Payments.
+The product loop is complete end to end: sign up → optionally group domains → add domains → the BullMQ worker checks on schedule → detects downtime, defacement, and SSL problems → logs incidents with screenshots → sends WhatsApp and email alerts plus a weekly PDF → full Tap Payments billing lifecycle. Multi-tenant isolation rests on membership-based RLS and is intact after the workspace/groups renames.
 
-**Frontend: 17/17 pages (100%) on Tailwind v4 design system + shared UI component library.** All pages — including the 4 admin pages — use the design system exclusively. Zero legacy CSS remains. `index.css` is 509 lines: design tokens, animations, and reusable form utility classes (`.form-input`, `.form-select`, `.form-textarea`). A full accessibility pass has been applied: skip-to-content link, `aria-expanded`/`aria-haspopup` on dropdowns, `aria-busy`/`role="status"` on skeleton loaders, `role="alert"` on all dynamic error/success messages, `htmlFor`/`id` pairs on all form fields, `aria-label` on all icon-only buttons.
+The `feat/ui-redesign` branch (55 commits, unmerged) is a complete visual and linguistic rebuild: dossier design system, 19 routes, a public landing page, and full Arabic/RTL support with policy tests to keep it that way. Build and lint are green on both sides; the frontend suite is fully green; the backend suite carries 17 long-standing failures concentrated in the rate-limiter mocks.
 
-**Backend tests: 7 files** (3 unit: auth middleware, rate limiter, SSRF; 3 integration: auth flows, domain CRUD, health; 1 setup). No frontend tests exist.
-
-**ESLint is configured** for both backend (`eslint.config.js`, ESLint 9 flat config) and frontend (`frontend/eslint.config.js`). CI lint steps are functional.
-
-**Infrastructure is production-ready**: Docker multi-stage builds for both API and frontend, Docker Compose orchestration (api + worker + nginx), GitHub Actions CI pipeline (lint, test, build, docker), and structured Pino logging.
-
-**The sole P0 blocker to first MRR is production deployment** — provisioning a VPS/cloud instance, domain, SSL, and environment variables.
+Three things are worth doing before merge, and none are large: fix the four failing suites so CI means something, deprecate `db/schema.sql` and repoint the README, and close the two redesign regressions (notification bell, skip link). The one genuine product gap is that the Arabic story stops at the browser — backend errors and all outbound alerts are still English despite a settings control that implies otherwise.
