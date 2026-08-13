@@ -196,15 +196,15 @@ defacement-monitor/
 
 ## Testing
 
-Backend: `npm test` runs 11 suites (unit, integration, security). **17 tests currently
-fail as a known baseline** — 15 in the rate-limiter suites, which mock the Redis module
-without a `status` property so the in-memory-fallback path is never exercised, plus 2
-older failures in `unit/ssrf` and `integration/auth`. Establish this baseline before
-assuming a change broke something.
+Backend: `npm test` runs 11 suites (unit, integration, security) — **124 tests, all
+passing**. Redis and Supabase are mocked, so no live services are required.
 
-Frontend: `cd frontend && npm test` runs 10 Vitest suites (34 tests, all passing) —
+Frontend: `cd frontend && npm test` runs 10 Vitest suites (**34 tests, all passing**) —
 locale context, catalog parity, bidi/RTL behaviour, font loading, typography policy, and
 a hardcoded-string guard that fails the build if user-visible copy bypasses `t()`.
+
+If a Jest run hangs past ~180s on open handles from the Redis or Supabase config
+imports, use `npx jest --coverage=false --forceExit`.
 
 ## Internationalization
 

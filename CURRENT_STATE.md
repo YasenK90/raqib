@@ -1,11 +1,13 @@
 # Current State — Sentinel (Defacement & Uptime Monitor)
 
-> Snapshot updated **2026-08-13** on branch `feat/ui-redesign` (55 commits ahead of `main`).
+> Snapshot updated **2026-08-13**. The dossier UI / groups / i18n work has been
+> **merged into `main`** (fast-forward, 58 commits from `feat/ui-redesign`). `main` is
+> 59 commits ahead of `origin/main` and has not been pushed.
 >
-> **Backend:** 45 endpoints across 10 route files, 0 stubs/TODOs. Lint clean. 11 Jest suites — 89 pass / 17 fail (all 17 are a known baseline, see Testing).
-> **Frontend:** complete rebuild in the "dossier" design language (navy/gold, shadcn/Radix, 3-font system). 19 routes, 31 UI primitives/composites. Public marketing landing page at `/`. Full en/ar i18n with RTL. `npm run build` and `npm run lint` both pass. 10 Vitest files — 34/34 pass.
+> **Backend:** 45 endpoints across 10 route files, 0 stubs/TODOs. Lint clean. **124/124 tests pass across 11 suites.**
+> **Frontend:** complete rebuild in the "dossier" design language (navy/gold, shadcn/Radix, 3-font system). 19 routes, 31 UI primitives/composites. Public marketing landing page at `/`. Full en/ar i18n with RTL. Build and lint pass. **34/34 tests pass across 10 files.**
 > **Infra:** Docker Compose (redis + api + worker + frontend + caddy), GitHub Actions CI, Pino logging.
-> **Top blockers:** (1) production deployment still not provisioned; (2) CI is red because `npm test` runs the 17 known-failing tests; (3) `db/schema.sql` is stale and README points new installs at it; (4) backend i18n is a 1-string stub while the UI already offers an Arabic notification-language setting.
+> **Top blockers:** (1) production deployment still not provisioned; (2) `main` is unpushed, so CI has not yet run on any of this; (3) `db/schema.sql` is stale — kept for history, README now warns against it; (4) backend i18n is a 1-string stub while the UI already offers an Arabic notification-language setting.
 
 ---
 
@@ -81,12 +83,37 @@ Multi-stage Docker builds for API (node:20-alpine + Chromium, non-root, `/health
 
 | Suite | Files | Result |
 |---|---|---|
-| Backend unit | 4 — auth middleware, rate limiter, SSRF, i18n | see below |
-| Backend integration | 4 — auth, domains, health, i18n locale | see below |
-| Backend security | 3 — IDOR, rate limit, SSRF | see below |
+| Backend unit | 4 — auth middleware, rate limiter, SSRF, i18n | **all pass** |
+| Backend integration | 4 — auth, domains, health, i18n locale | **all pass** |
+| Backend security | 3 — IDOR, rate limit, SSRF | **all pass** |
 | Frontend (Vitest + Testing Library) | 10 — LocaleContext ×3, catalogs, bidi, fonts, i18n policy, no-hardcoded-strings, typography, sanity | **34/34 pass** |
 
-Backend total: **106 tests, 89 pass, 17 fail** in 4 suites (`unit/rateLimiter`, `security/ratelimit`, `unit/ssrf`, `integration/auth`). These are a **known baseline, not regressions** — 15 of them come from the rate-limiter in-memory-fallback work (the suites mock the redis module without a `status` property, so the real path never runs; the fix is `status: 'ready'` in the mocks), and 2 predate it.
+Backend total: **124 tests, 124 pass, 11 suites** — green as of 2026-08-13.
+
+Until then the suite reported 89 pass / 17 fail. All 17 were stale test-side
+assumptions rather than product bugs, and 15 of them were a regression on the
+redesign branch rather than a long-standing baseline (`main` passed them):
+
+- **15 failures** in `unit/rateLimiter` + `security/ratelimit` — the branch added a
+  `redis.status !== 'ready'` short-circuit so a down Redis falls through to the
+  in-memory limiter immediately; both suites mocked the redis module without a
+  `status` property, so every request took the fallback path and no assertion about
+  the Redis path could hold. Fixed by mocking `status: 'ready'`, plus a new test
+  covering the short-circuit itself, which had no coverage at all.
+- **`unit/ssrf`** failed to load entirely (`dns.Resolver is not a constructor`) because
+  the source resolves through a dedicated `Resolver` instance the mock didn't provide,
+  contributing zero tests while appearing as one failure.
+- **3 failures** in `integration/auth` — written against the pre-rename API: the mock
+  omitted the `supabaseAuth` client the login route actually signs in through, so
+  logins threw 500 instead of 401/200, and signup still sent `agency_name`.
+
+Note for future audits: the old snapshot and the stored session memory both described
+all 17 as "known baseline, not regressions". That was wrong for 15 of them. Establish a
+baseline by running the suite against `main` in a scratch worktree rather than trusting
+a recorded number.
+
+Frontend caveat: the current suite tests i18n, bidi, and design policy — not page
+behaviour. There are no component or interaction tests.
 
 ---
 
@@ -97,8 +124,7 @@ Backend total: **106 tests, 89 pass, 17 fail** in 4 suites (`unit/rateLimiter`, 
 | Gap | Impact | Effort |
 |---|---|---|
 | Production deployment | Docker/Compose/Caddy are all ready but nothing is provisioned: no host, domain, TLS, or production env vars. Still the sole barrier to first MRR. | Medium |
-| CI is red | `.github/workflows/ci.yml` runs `npm test`, which fails on the 17 baseline tests, so every push fails. Either fix the four suites (mock `status: 'ready'`) or the pipeline stays permanently ignored. | Small |
-| `db/schema.sql` is stale and README points at it | `db/schema.sql` + `db/migrations/` still describe the pre-rename world (`clients`, no `groups`, no `profiles`). The canonical schema is `supabase/migrations/`. A new install following the README today gets a schema the code cannot run against. | Small — delete or clearly deprecate `db/`, repoint the README. |
+| `main` is unpushed | 59 commits ahead of `origin/main`. CI has never run on any of the dossier/groups/i18n work, so the newly-green suite is unverified on a clean checkout. | Trivial — push and watch the pipeline. |
 
 ### P1 — correctness / promise gaps
 
@@ -108,7 +134,7 @@ Backend total: **106 tests, 89 pass, 17 fail** in 4 suites (`unit/rateLimiter`, 
 | Alerts are English-only | No alert path reads `workspace.locale`, so an Arabic workspace still receives English email/WhatsApp/PDF. This is what the Settings control actually promises. | Medium |
 | Notification feed UI dropped | Two working endpoints have no consumer since the NotificationBell was not rebuilt. Either restore it in the dossier Layout or retire the endpoints. | Small |
 | Skip-to-content link dropped | Keyboard/screen-reader users can no longer bypass the sidebar; `#main-content` is an orphan target. | Trivial |
-| Uncommitted dependency bump | `package.json`/`package-lock.json` carry an uncommitted upgrade (node-cron 3→4, nodemailer 8→9, added `thread-stream`). Tests and lint pass with it, but it is undeclared work sitting in the working tree. | Trivial — commit or revert. |
+| `db/` is stale but still present | `db/schema.sql` + `db/migrations/` describe the pre-rename schema. The README now warns against them, but leaving them in the tree invites a wrong `psql` run. | Trivial — delete or move under `docs/history/`. |
 | Unused dependency | `next-themes` is in `frontend/package.json` but `ui/sonner.jsx` explicitly notes the app has no theme provider. | Trivial |
 | Frontend tests absent from CI | `frontend/npm test` (Vitest) is never invoked by the pipeline; only lint and build run. | Trivial |
 | No code splitting | Single 1.15 MB / 333 KB gzip JS chunk (Recharts + all Radix in the entry bundle); Vite warns on every build. | Small — lazy-load charts and admin routes. |
@@ -124,8 +150,8 @@ Backend total: **106 tests, 89 pass, 17 fail** in 4 suites (`unit/rateLimiter`, 
 | CSV / on-demand report export | Enterprise expectation. | Small |
 | Screenshot retention policy | Storage grows unbounded. | Small |
 | Worker heartbeat / health monitoring | Ops visibility into the queue. | Small |
-| Component/page-level frontend tests | Current suite tests i18n and design policy, not page behaviour. | Medium |
 | Light theme | Dark-only today; no tokens exist for a second theme. | Medium |
+| Component/page-level frontend tests | Current suite tests i18n and design policy, not page behaviour. | Medium |
 | DNS / WHOIS monitoring | Hijacking detection. | Large |
 | Multi-region checks | Fewer false positives. | Large |
 
@@ -167,6 +193,6 @@ RLS enabled on every table; policies use the `(select auth.uid())` subselect pat
 
 The product loop is complete end to end: sign up → optionally group domains → add domains → the BullMQ worker checks on schedule → detects downtime, defacement, and SSL problems → logs incidents with screenshots → sends WhatsApp and email alerts plus a weekly PDF → full Tap Payments billing lifecycle. Multi-tenant isolation rests on membership-based RLS and is intact after the workspace/groups renames.
 
-The `feat/ui-redesign` branch (55 commits, unmerged) is a complete visual and linguistic rebuild: dossier design system, 19 routes, a public landing page, and full Arabic/RTL support with policy tests to keep it that way. Build and lint are green on both sides; the frontend suite is fully green; the backend suite carries 17 long-standing failures concentrated in the rate-limiter mocks.
+The dossier redesign has landed on `main`: a complete visual and linguistic rebuild across 19 routes, a public landing page, and full Arabic/RTL support with policy tests to keep it that way. Both test suites are green for the first time — 124/124 backend, 34/34 frontend — after repairing four suites whose mocks had drifted behind the source. Lint and build pass on both sides.
 
-Three things are worth doing before merge, and none are large: fix the four failing suites so CI means something, deprecate `db/schema.sql` and repoint the README, and close the two redesign regressions (notification bell, skip link). The one genuine product gap is that the Arabic story stops at the browser — backend errors and all outbound alerts are still English despite a settings control that implies otherwise.
+Two of the three things worth doing before this reaches users are now done (the test suite means something again; the schema documentation no longer misleads). What remains: **push `main` so CI actually runs**, provision production, and close the two redesign regressions — the notification bell and the skip-to-content link, both dropped in the rebuild. The one genuine product gap is that the Arabic story stops at the browser: backend errors and all outbound alerts are still English despite a settings control that implies otherwise.
