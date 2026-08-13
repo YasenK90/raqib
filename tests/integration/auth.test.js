@@ -1,8 +1,11 @@
 const request = require('supertest');
 const app = require('../../server');
-const { supabaseAdmin } = require('../../src/config/supabase');
+const { supabaseAdmin, supabaseAuth } = require('../../src/config/supabase');
 
-// Mock supabase admin client
+// Two clients, two roles: routes sign in through `supabaseAuth` (anon key) and
+// read workspaces through `supabaseAdmin` (service role). Mocking only the
+// admin client left supabaseAuth undefined, so every login threw and returned
+// 500 instead of the 401/200 these tests assert.
 jest.mock('../../src/config/supabase', () => ({
     supabaseAdmin: {
         auth: {
@@ -10,10 +13,14 @@ jest.mock('../../src/config/supabase', () => ({
                 createUser: jest.fn(),
                 deleteUser: jest.fn()
             },
-            signInWithPassword: jest.fn(),
             refreshSession: jest.fn()
         },
         from: jest.fn()
+    },
+    supabaseAuth: {
+        auth: {
+            signInWithPassword: jest.fn()
+        }
     },
     createUserClient: jest.fn()
 }));
@@ -22,6 +29,31 @@ jest.mock('../../src/config/supabase', () => ({
 jest.mock('../../src/middleware/rateLimiter', () => ({
     rateLimiter: () => (req, res, next) => next()
 }));
+
+// Workspaces are provisioned by the handle_new_user DB trigger and read back
+// through memberships, so both routes end at .single() on a membership row that
+// embeds its workspace. This builds that chain for either call shape:
+// signup uses .select().eq().eq().single(), login uses .select().eq().limit().single().
+function mockMembershipQuery(workspace) {
+    const single = jest.fn().mockResolvedValue({
+        data: { workspace_id: workspace.id, role: 'owner', workspace },
+        error: null
+    });
+    const chain = {};
+    chain.select = jest.fn(() => chain);
+    chain.eq = jest.fn(() => chain);
+    chain.limit = jest.fn(() => chain);
+    chain.single = single;
+    return chain;
+}
+
+const TEST_WORKSPACE = {
+    id: 'ws_1',
+    name: 'Test Workspace',
+    plan_tier: 'starter',
+    subscription_status: 'trialing',
+    max_domains: 10
+};
 
 describe('Auth API Integration', () => {
     beforeEach(() => {
@@ -35,44 +67,40 @@ describe('Auth API Integration', () => {
             expect(res.body.error).toBe('Bad Request');
         });
 
-        it('creates user and agency successfully', async () => {
-            // Mock auth creation
+        it('creates user and workspace successfully', async () => {
             supabaseAdmin.auth.admin.createUser.mockResolvedValue({
                 data: { user: { id: 'usr_1', email: 'test@example.com' } },
                 error: null
             });
-
-            // Mock agency insertion
-            const mockInsert = jest.fn().mockReturnValue({
-                select: jest.fn().mockReturnValue({
-                    single: jest.fn().mockResolvedValue({
-                        data: { id: 'ag_1', name: 'Test Agency', plan_tier: 'starter', subscription_status: 'trialing', max_domains: 10 },
-                        error: null
-                    })
-                })
-            });
-            supabaseAdmin.from.mockReturnValue({ insert: mockInsert });
-
-            // Mock sign in
-            supabaseAdmin.auth.signInWithPassword.mockResolvedValue({
+            supabaseAdmin.from.mockReturnValue(mockMembershipQuery(TEST_WORKSPACE));
+            supabaseAuth.auth.signInWithPassword.mockResolvedValue({
                 data: { session: { access_token: 'acc_token', refresh_token: 'ref_token' } },
                 error: null
             });
 
             const res = await request(app)
                 .post('/api/auth/signup')
-                .send({ email: 'test@example.com', password: 'password123', agency_name: 'Test Agency' });
+                .send({ email: 'test@example.com', password: 'password123', workspace_name: 'Test Workspace' });
 
             expect(res.status).toBe(201);
             expect(res.body.success).toBe(true);
             expect(res.body.user.id).toBe('usr_1');
-            expect(res.body.agency.name).toBe('Test Agency');
+            expect(res.body.workspace.name).toBe('Test Workspace');
+        });
+
+        it('returns 400 when the password is under 8 characters', async () => {
+            const res = await request(app)
+                .post('/api/auth/signup')
+                .send({ email: 'test@example.com', password: 'short', workspace_name: 'Test Workspace' });
+
+            expect(res.status).toBe(400);
+            expect(supabaseAdmin.auth.admin.createUser).not.toHaveBeenCalled();
         });
     });
 
     describe('POST /api/auth/login', () => {
         it('returns 401 on invalid credentials', async () => {
-            supabaseAdmin.auth.signInWithPassword.mockResolvedValue({
+            supabaseAuth.auth.signInWithPassword.mockResolvedValue({
                 data: null,
                 error: new Error('Invalid login credentials')
             });
@@ -85,24 +113,15 @@ describe('Auth API Integration', () => {
             expect(res.body.error).toBe('Unauthorized');
         });
 
-        it('logs in and returns user and agency', async () => {
-            supabaseAdmin.auth.signInWithPassword.mockResolvedValue({
+        it('logs in and returns user and workspace', async () => {
+            supabaseAuth.auth.signInWithPassword.mockResolvedValue({
                 data: {
                     user: { id: 'usr_1', email: 'test@example.com' },
                     session: { access_token: 'acc_token', refresh_token: 'ref_token' }
                 },
                 error: null
             });
-
-            const mockSelect = jest.fn().mockReturnValue({
-                eq: jest.fn().mockReturnValue({
-                    single: jest.fn().mockResolvedValue({
-                        data: { id: 'ag_1', name: 'Test Agency' },
-                        error: null
-                    })
-                })
-            });
-            supabaseAdmin.from.mockReturnValue({ select: mockSelect });
+            supabaseAdmin.from.mockReturnValue(mockMembershipQuery(TEST_WORKSPACE));
 
             const res = await request(app)
                 .post('/api/auth/login')
@@ -111,7 +130,8 @@ describe('Auth API Integration', () => {
             expect(res.status).toBe(200);
             expect(res.body.success).toBe(true);
             expect(res.body.user.id).toBe('usr_1');
-            expect(res.body.agency.name).toBe('Test Agency');
+            expect(res.body.workspace.name).toBe('Test Workspace');
+            expect(res.body.access_token).toBe('acc_token');
         });
     });
 

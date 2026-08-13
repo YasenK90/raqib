@@ -1,10 +1,23 @@
 const { isBlockedIP, isBlockedIPv4, isBlockedIPv6, validateTargetUrl } = require('../../src/worker/ssrf');
 const dns = require('dns');
 
-jest.mock('dns', () => ({
-    resolve4: jest.fn(),
-    resolve6: jest.fn()
-}));
+// src/worker/ssrf.js resolves through a dedicated `new dns.Resolver()` instance
+// rather than the module-level dns.resolve4/6, so mocking those functions alone
+// intercepts nothing — and omitting Resolver made the whole suite fail to load
+// with "dns.Resolver is not a constructor". The mock therefore supplies the
+// constructor and getServers, and routes instance methods to shared jest.fn()s.
+// They are created inside the factory because jest hoists this call above the
+// const declarations below, so any outer binding would still be in TDZ here.
+jest.mock('dns', () => {
+    const resolve4 = jest.fn();
+    const resolve6 = jest.fn();
+    class Resolver {
+        setServers() {}
+        resolve4(...args) { return resolve4(...args); }
+        resolve6(...args) { return resolve6(...args); }
+    }
+    return { Resolver, getServers: () => ['8.8.8.8'], resolve4, resolve6 };
+});
 
 describe('SSRF Validator', () => {
     beforeEach(() => {
@@ -71,7 +84,13 @@ describe('SSRF Validator', () => {
             dns.resolve4.mockImplementation((hostname, cb) => cb(null, ['8.8.8.8']));
             dns.resolve6.mockImplementation((hostname, cb) => cb(new Error('ENOTFOUND'), null));
 
-            await expect(validateTargetUrl('https://example.com')).resolves.toBe('example.com');
+            // Resolves to { hostname, resolvedIPs } rather than a bare hostname:
+            // processor.js pins the returned IPs for the actual request so a second
+            // DNS lookup cannot rebind to a private address after validation.
+            await expect(validateTargetUrl('https://example.com')).resolves.toEqual({
+                hostname: 'example.com',
+                resolvedIPs: ['8.8.8.8']
+            });
         });
 
         it('blocks domains that resolve to private IPs', async () => {

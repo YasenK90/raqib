@@ -11,7 +11,10 @@
 const { rateLimiter } = require('../../src/middleware/rateLimiter');
 const redis = require('../../src/config/redis');
 
+// `status: 'ready'` is load-bearing — see the note in tests/unit/rateLimiter.test.js.
+// Without it the middleware never reaches Redis and these assertions are vacuous.
 jest.mock('../../src/config/redis', () => ({
+    status: 'ready',
     eval: jest.fn(),
     set: jest.fn(),
     ttl: jest.fn(),
