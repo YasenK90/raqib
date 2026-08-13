@@ -22,44 +22,12 @@ RUN rm /etc/nginx/conf.d/default.conf
 # SPA-friendly nginx config: try files, then fallback to index.html
 COPY --from=build /app/dist /usr/share/nginx/html
 
-RUN cat > /etc/nginx/conf.d/default.conf << 'EOF'
-server {
-    listen 80;
-    server_name _;
-    root /usr/share/nginx/html;
-    index index.html;
-
-    # Gzip
-    gzip on;
-    gzip_types text/plain text/css application/json application/javascript text/xml image/svg+xml;
-    gzip_min_length 256;
-
-    # Cache static assets aggressively (Vite hashes filenames)
-    location /assets/ {
-        expires 1y;
-        add_header Cache-Control "public, immutable";
-    }
-
-    # SPA fallback
-    location / {
-        try_files $uri $uri/ /index.html;
-    }
-
-    # Proxy API calls to backend
-    location /api/ {
-        proxy_pass http://api:3000;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-
-    # Proxy health check
-    location /health {
-        proxy_pass http://api:3000;
-    }
-}
-EOF
+# Nginx config lives in its own file rather than a heredoc in the Dockerfile:
+# BuildKit parses a RUN << 'EOF' heredoc line-by-line as Dockerfile
+# instructions, so `server {` is read as "unknown instruction: server" and the
+# build fails. The classic builder tolerated it, which is why this only broke
+# in CI (GitHub Actions uses BuildKit by default). See frontend/nginx.conf.
+COPY nginx.conf /etc/nginx/conf.d/default.conf
 
 EXPOSE 80
 
