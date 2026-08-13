@@ -32,7 +32,12 @@ jobs:
           NODE_ENV: test
 
       - name: Verify server starts
-        run: node -e "require('./server.js')"
+        # Load .env.example so the module-load smoke check has the same config
+        # the test step gets via tests/setup.js (which runs dotenv on the same
+        # file). Without it, createClient() throws `supabaseUrl is required` and
+        # cookie-session throws `.keys required` — both at require() time. This
+        # is a boot-smoke check, not a connectivity check; no live calls are made.
+        run: node -e "require('dotenv').config({ path: '.env.example' }); require('./server.js')"
         env:
           NODE_ENV: test
 
