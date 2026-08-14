@@ -196,7 +196,7 @@ defacement-monitor/
 
 ## Testing
 
-Backend: `npm test` runs 11 suites (unit, integration, security) — **124 tests, all
+Backend: `npm test` runs 12 suites (unit, integration, security) — **141 tests, all
 passing**. Redis and Supabase are mocked, so no live services are required.
 
 Frontend: `cd frontend && npm test` runs 12 Vitest suites (**45 tests, all passing**) —
@@ -223,8 +223,9 @@ setting. See [CURRENT_STATE.md](CURRENT_STATE.md) for details.
 
 `docker compose up -d` builds and runs five services: `redis`, `api` (Express + billing
 and report crons), `worker` (BullMQ processor), `frontend` (Nginx-served SPA), and
-`caddy` (reverse proxy). GitHub Actions (`.github/workflows/ci.yml`) lints and tests the
-backend, lints and builds the frontend, and verifies both Docker images build.
+`caddy` (reverse proxy). GitHub Actions (`.github/workflows/ci.yml`) lints, tests and
+smoke-boots the backend, lints, tests and builds the frontend, and verifies both Docker
+images build.
 
 **For production, follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** — a step-by-step
 runbook covering host provisioning, the Supabase checklist, TLS setup, every environment

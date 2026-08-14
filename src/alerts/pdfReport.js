@@ -280,7 +280,6 @@ function startReportCron() {
     log.info({ cron: REPORT_CRON }, 'Starting weekly report cron');
 
     cron.schedule(REPORT_CRON, generateWeeklyReports, {
-        scheduled: true,
         timezone: 'Asia/Dubai'
     });
 }

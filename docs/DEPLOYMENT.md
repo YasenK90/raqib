@@ -10,34 +10,26 @@ Work top to bottom. Step 0 is not optional.
 
 ## Step 0 — Rotate the leaked Supabase service-role key (do this first)
 
-`.env.example` is committed to the repository and contains a **real, signed
-`service_role` JWT** for Supabase project `icvrqotterqoqanjcqkr`, valid until
-2036-03-03. `.env` on this machine points at the same project.
+`.env.example` **was** committed to the repository containing a real, signed
+`service_role` JWT for Supabase project `icvrqotterqoqanjcqkr`, valid until
+2036-03-03. The file has since been scrubbed to placeholders, but **git history
+still holds the key** and `.env` on this machine may still point at that project.
 
-The `service_role` key bypasses Row Level Security completely. Anyone who has
-read the public repo can read and write every workspace's data.
+The `service_role` key bypasses Row Level Security completely. Anyone who read
+the public repo before the scrub can read and write every workspace's data.
 
 Nothing else in this runbook matters until this is closed out:
 
 1. Supabase dashboard → **Project Settings → API → Service role** → **Reveal**,
-   then rotate/regenerate the key (or create a fresh project — see Step 2 — and
-   abandon this one, which is cleaner if the project holds no data you need).
-2. Replace the value in your local `.env`.
-3. Scrub the committed placeholder so it cannot be copied back in:
+   then rotate/regenerate the key. Cleaner still: create a fresh project
+   (Step 2) and abandon `icvrqotterqoqanjcqkr` entirely, which you can do freely
+   if it holds no data you need.
+2. Put the new key in your local `.env` only. Never in `.env.example`.
+3. Rotating invalidates the old key. History cannot be un-published, so treat
+   the old key as permanently burned — **rotation, not history rewriting, is the
+   fix**.
 
-   ```bash
-   # Replace the real keys in .env.example with obvious placeholders
-   # SUPABASE_URL=https://YOUR-PROJECT-REF.supabase.co
-   # SUPABASE_ANON_KEY=your-anon-key
-   # SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
-   git add .env.example && git commit -m "fix(security): scrub real Supabase keys from .env.example"
-   ```
-
-4. `.mcp.json` also hardcodes the same `project_ref`. Update or remove it.
-5. Rotating invalidates the old key. Git history still contains it, so treat the
-   old key as permanently burned — rotation, not history rewriting, is the fix.
-
-> The `anon` key is safe to expose by design (it is shipped to the browser and
+> The `anon` key is safe to expose by design (it ships to the browser and is
 > constrained by RLS). Only the `service_role` key is the emergency.
 
 ---
@@ -257,7 +249,30 @@ fine and monitors nothing.
 ```bash
 docker compose ps worker                          # State must be "Up (healthy)"
 docker compose logs worker | grep -i "scheduler"  # expect "Starting domain-check scheduler"
+docker compose logs worker | grep -i "heartbeat"  # expect "Worker heartbeat started"
 ```
+
+The worker publishes a liveness heartbeat to Redis every
+`WORKER_HEARTBEAT_INTERVAL_MS` (default 30s) under a TTL of three intervals, so a
+dead worker's key expires on its own and absence is the signal. Two ways to read
+it:
+
+```bash
+# Worker liveness plus the last scheduling cycle's counts
+curl -s https://app.yourdomain.com/health | jq .worker
+
+# 503 once the heartbeat goes stale — point your uptime monitor HERE
+curl -si https://app.yourdomain.com/health/worker | head -1
+```
+
+`/health` deliberately stays 200 when the worker is down: it is the `api`
+container's own healthcheck, and `worker` declares
+`depends_on: api: service_healthy`, so failing it would block the worker from
+restarting. `/health/worker` is the endpoint that goes red.
+
+The container healthcheck reads the same heartbeat rather than `pgrep`, because a
+worker hung on a Puppeteer page keeps its PID and would pass a process check
+forever while checking nothing.
 
 The scheduler runs once at startup and then on `MONITOR_CRON`, and only enqueues
 domains whose workspace is `trialing` or `active` — a `past_due` workspace is
@@ -473,9 +488,13 @@ These are real and worth knowing before customers hit them:
 | Gap | Consequence |
 |---|---|
 | No screenshot retention policy | Storage grows without bound. Prune old `incidents/` objects periodically. |
-| No worker heartbeat/alerting | If the worker dies, nothing tells you — the UI looks healthy and silently stops monitoring. Watch `docker compose ps worker`, or add an uptime check against a heartbeat endpoint. |
 | Backend errors and all alerts are English-only | The Settings page offers an Arabic notification language, but the backend does not honour it yet. Arabic-preferring customers get English email/WhatsApp/PDF. |
 | Single host, single region | One VPS is a single point of failure, and checks originate from one network vantage point (occasional false-positive downtime). |
+
+**Worker liveness is covered** — point an uptime monitor at
+`https://app.yourdomain.com/health/worker`, which returns 503 once the heartbeat
+goes stale. That is the one alert worth wiring before customers arrive: every
+other failure is visible in the UI, but a dead worker is not.
 
 ---
 
@@ -488,7 +507,8 @@ These are real and worth knowing before customers hit them:
 | Frontend loads, every API call fails CORS | `FRONTEND_URL` ≠ the browser's origin | Match exactly, including scheme and no trailing slash. |
 | Login works, then all requests 401 | Frontend built with a different Supabase project than the API uses | Rebuild frontend with matching build args (Step 4). |
 | Signup returns 500 "Workspace auto-provisioning failed" | `on_auth_user_created` trigger missing | Re-apply `00000000000001_base_schema.sql`. |
-| Domains stay pending forever | Worker not running, or workspace is `past_due` | `docker compose ps worker`; check `workspaces.subscription_status`. |
+| Domains stay pending forever | Worker not running, or workspace is `past_due` | `curl -s .../health/worker`; check `workspaces.subscription_status`. |
+| `worker` container shows unhealthy | Heartbeat stale: worker wedged, or Redis unreachable from it | `docker compose logs worker`; `curl -s .../health \| jq .worker` for the last cycle counts. |
 | Checks run but no screenshot | Storage bucket missing, or Chromium OOM | Create `baselines`/`incidents`; check `docker compose logs worker` for OOM; raise RAM or lower `MAX_CONCURRENT_CHECKS`. |
 | Caddy serves HTTP, never HTTPS | `Caddyfile` still `:80`, or 443 unmapped | Step 3. |
 | Caddy TLS fails repeatedly | DNS not resolving to this host, or rate-limited | `dig +short app.yourdomain.com`; wait out the Let's Encrypt limit (5 duplicate certs/week). |
@@ -515,6 +535,7 @@ Copy this into an issue and tick it off.
 - [ ] `https://.../health` returns 200 over a valid certificate
 - [ ] `.env` complete; `SESSION_SECRET` generated; `ADMIN_EMAILS` set
 - [ ] All five containers healthy, worker included
+- [ ] `/health/worker` returns 200, and an uptime monitor is pointed at it
 - [ ] 8.1 signup + provisioning
 - [ ] 8.2 first domain + baseline screenshot
 - [ ] 8.3 scheduled cycle observed

@@ -464,7 +464,6 @@ function startWorker() {
 
     // Then schedule via cron
     cron.schedule(MONITOR_CRON, runMonitoringCycle, {
-        scheduled: true,
         timezone: 'Asia/Dubai'     // MENA-centric default
     });
 }

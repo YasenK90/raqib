@@ -222,13 +222,11 @@ function startBillingCrons() {
 
     // Trial expiry — every hour at :15
     cron.schedule('15 * * * *', expireTrials, {
-        scheduled: true,
         timezone: 'Asia/Dubai'
     });
 
     // Renewal / period end — daily at 3:00 AM Dubai time
     cron.schedule('0 3 * * *', processRenewals, {
-        scheduled: true,
         timezone: 'Asia/Dubai'
     });
 

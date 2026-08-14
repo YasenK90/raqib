@@ -3,7 +3,7 @@
 > Snapshot updated **2026-08-13**. The dossier UI / groups / i18n work is merged
 > into `main` and **pushed**; CI is green end to end (backend, frontend, Docker).
 >
-> **Backend:** 45 endpoints across 10 route files, 0 stubs/TODOs. Lint clean. **124/124 tests pass across 11 suites.**
+> **Backend:** 46 endpoints across 10 route files, 0 stubs/TODOs. Lint clean. **141/141 tests pass across 12 suites.**
 > **Frontend:** complete rebuild in the "dossier" design language (navy/gold, shadcn/Radix, 3-font system). 19 routes, 31 UI primitives/composites. Public marketing landing page at `/`. Full en/ar i18n with RTL. Build and lint pass. **45/45 tests pass across 12 files.**
 > **Infra:** Docker Compose (redis + api + worker + frontend + caddy), GitHub Actions CI green, Pino logging.
 > **Deployment:** not provisioned. Runbook at [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
@@ -52,6 +52,7 @@
 | Weekly PDF report | Done | PDFKit + Nodemailer, white-labeled per workspace, Monday 09:00 Dubai. |
 | SSRF protection | Done | IPv4/IPv6 blacklist + DNS resolution validation on domain create, on-demand check, baseline reset. |
 | Alert localization | **Missing** | No alert path reads `workspace.locale`. Emails, WhatsApp captions and PDFs are English-only. |
+| Worker liveness | Done | Heartbeat published to Redis every 30s under a 3-interval TTL. `GET /health` reports it; `GET /health/worker` returns 503 once stale — point an uptime monitor there. The worker container healthcheck reads the heartbeat rather than `pgrep`, which could not detect a process wedged on a hung page. |
 
 ### Billing (Tap Payments)
 
@@ -83,12 +84,12 @@ Multi-stage Docker builds for API (node:20-alpine + Chromium, non-root, `/health
 
 | Suite | Files | Result |
 |---|---|---|
-| Backend unit | 4 — auth middleware, rate limiter, SSRF, i18n | **all pass** |
+| Backend unit | 5 — auth middleware, rate limiter, SSRF, i18n, worker heartbeat | **all pass** |
 | Backend integration | 4 — auth, domains, health, i18n locale | **all pass** |
 | Backend security | 3 — IDOR, rate limit, SSRF | **all pass** |
 | Frontend (Vitest + Testing Library) | 12 — LocaleContext ×3, catalogs, bidi, fonts, i18n policy, no-hardcoded-strings, typography, sanity, NotificationBell, Layout skip-link | **45/45 pass** |
 
-Backend total: **124 tests, 124 pass, 11 suites** — green as of 2026-08-13.
+Backend total: **141 tests, 141 pass, 12 suites** — green as of 2026-08-13.
 
 Until then the suite reported 89 pass / 17 fail. All 17 were stale test-side
 assumptions rather than product bugs, and 15 of them were a regression on the
@@ -124,7 +125,7 @@ page-level behaviour (forms, tables, dialogs, data fetching).
 
 | Gap | Impact | Effort |
 |---|---|---|
-| **Leaked Supabase `service_role` key** | `.env.example` is committed and contains a real, signed `service_role` JWT for project `icvrqotterqoqanjcqkr`, valid to 2036-03-03 — and `.env` points at the same project. That key bypasses RLS entirely, so anyone who read the public repo can read and write every workspace. Rotate before anything else. | Trivial to rotate; see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) Step 0 |
+| **Leaked Supabase `service_role` key** | `.env.example` was committed with a real, signed `service_role` JWT for project `icvrqotterqoqanjcqkr`, valid to 2036-03-03. The file is now scrubbed to placeholders, but **git history keeps the key** — it must be rotated in Supabase, because history cannot be un-published. That key bypasses RLS entirely. | Trivial to rotate; see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) Step 0 |
 | Production deployment | Nothing provisioned: no host, domain, TLS, or production env vars. Runbook written; execution needs your accounts. | Medium — [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) |
 | Caddy cannot issue TLS as shipped | `Caddyfile` opens a hostname-less `:80` block and compose maps only `80:80`. Caddy's automatic HTTPS needs a real hostname in the site address, so the stack serves plain HTTP and never requests a certificate. | Trivial — runbook Step 3 gives the exact diff |
 
@@ -136,9 +137,7 @@ page-level behaviour (forms, tables, dialogs, data fetching).
 | Alerts are English-only | No alert path reads `workspace.locale`, so an Arabic workspace still receives English email/WhatsApp/PDF. This is what the Settings control actually promises. | Medium |
 | `db/` is stale but still present | `db/schema.sql` + `db/migrations/` describe the pre-rename schema. The README and runbook both warn against them, but leaving them in the tree invites a wrong `psql` run. | Trivial — delete or move under `docs/history/`. |
 | Unused dependency | `next-themes` is in `frontend/package.json` but `ui/sonner.jsx` explicitly notes the app has no theme provider. | Trivial |
-| Frontend tests absent from CI | `frontend/npm test` (Vitest) is never invoked by the pipeline; only lint and build run — so the 45 frontend tests never gate a merge. | Trivial |
 | No code splitting | Single ~1.15 MB / 333 KB gzip JS chunk (Recharts + all Radix in the entry bundle); Vite warns on every build. | Small — lazy-load charts and admin routes. |
-| No worker heartbeat | If the worker container dies, nothing signals it: the UI looks healthy and silently stops monitoring. | Small |
 
 ### P2 — growth & polish
 
@@ -174,7 +173,7 @@ RLS enabled on every table; policies use the `(select auth.uid())` subselect pat
 
 | Prefix | Endpoints | Auth | Notes |
 |---|---|---|---|
-| `/health` | 1 | none | Health check |
+| `/health` | 2 | none | API liveness (+ worker state, informational) and `/health/worker` which 503s on a stale heartbeat |
 | `/api/auth` | 9 | mixed | signup, login, logout, forgot-password, refresh, me, workspaces, update-workspace, update-profile |
 | `/api/billing` | 7 | mixed | plans (public), current, checkout, webhook (unauthenticated, signature-verified), cancel, reactivate, invoices |
 | `/api/groups` | 5 | auth + workspace | Full CRUD |
@@ -186,7 +185,7 @@ RLS enabled on every table; policies use the `(select auth.uid())` subselect pat
 | `/api/invites/accept` | 1 | auth | Token-based accept |
 | `/api/admin` | 6 | auth + admin email | Stats, workspaces (list/get/patch), domains, incidents |
 
-**Total: 45 endpoints across 10 route files.**
+**Total: 46 endpoints across 10 route files.**
 
 ---
 
@@ -194,8 +193,10 @@ RLS enabled on every table; policies use the `(select auth.uid())` subselect pat
 
 The product loop is complete end to end: sign up → optionally group domains → add domains → the BullMQ worker checks on schedule → detects downtime, defacement, and SSL problems → logs incidents with screenshots → sends WhatsApp and email alerts plus a weekly PDF → full Tap Payments billing lifecycle. Multi-tenant isolation rests on membership-based RLS and is intact after the workspace/groups renames.
 
-The dossier redesign is merged and pushed, CI passes on all three jobs, and both suites are green — 124/124 backend, 45/45 frontend. The two regressions the redesign left behind are closed: the notification bell is back (now on Radix DropdownMenu, mounted once per viewport) and the skip-to-content link is the first focusable element again. Onboarding was shortened too: a new user gets a first-run card under the page title instead of an empty dashboard with its only CTA three sections down, and that CTA deep-links straight into the add-domain form.
+The dossier redesign is merged and pushed, CI passes on all three jobs, and both suites are green — 141/141 backend, 45/45 frontend. The two regressions the redesign left behind are closed: the notification bell is back (now on Radix DropdownMenu, mounted once per viewport) and the skip-to-content link is the first focusable element again. Onboarding was shortened too: a new user gets a first-run card under the page title instead of an empty dashboard with its only CTA three sections down, and that CTA deep-links straight into the add-domain form.
 
-What stands between here and paying customers is deployment, and it is now written down rather than improvised — [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) covers host provisioning, the Supabase checklist, the Caddy changes needed for TLS to work at all, every env var, and a numbered end-to-end verification of the payment → monitoring → alert path against real services. Two things in it are not optional: **rotate the `service_role` key committed in `.env.example`**, and fix the `Caddyfile`/compose port mapping, because as shipped Caddy serves plain HTTP and will never request a certificate.
+Two operational gaps closed since: the frontend's 45 tests now gate CI (they previously ran nowhere), and the worker publishes a liveness heartbeat — `GET /health/worker` returns 503 once it goes stale, which is the one alert worth wiring before customers arrive, since every other failure shows up in the UI but a dead worker does not.
+
+What stands between here and paying customers is deployment, and it is now written down rather than improvised — [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) covers host provisioning, the Supabase checklist, the Caddy changes needed for TLS to work at all, every env var, and a numbered end-to-end verification of the payment → monitoring → alert path against real services. Two things in it are not optional: **rotate the `service_role` key that was committed in `.env.example`** (the file is scrubbed now, but git history keeps the value), and fix the `Caddyfile`/compose port mapping, because as shipped Caddy serves plain HTTP and will never request a certificate.
 
 The one genuine remaining product gap is that the Arabic story stops at the browser: backend errors and all outbound alerts are still English despite a settings control that implies otherwise.

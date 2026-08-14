@@ -4,6 +4,7 @@ const cron = require('node-cron');
 const { supabaseAdmin } = require('../config/supabase');
 const { domainCheckQueue } = require('./queue');
 const { logger, createCycleLogger } = require('../config/logger');
+const { startHeartbeat, recordCycle } = require('./heartbeat');
 
 const MONITOR_CRON = process.env.MONITOR_CRON || '*/5 * * * *';
 
@@ -25,11 +26,13 @@ async function enqueueDueChecks() {
 
         if (error) {
             log.error({ err: error }, 'Failed to fetch domains');
+            await recordCycle({ ok: false });
             return;
         }
 
         if (!domains || domains.length === 0) {
             log.info('No active domains to check');
+            await recordCycle({ total: 0, due: 0, enqueued: 0 });
             return;
         }
 
@@ -42,7 +45,10 @@ async function enqueueDueChecks() {
 
         log.info({ total: domains.length, due: dueDomains.length }, 'Domains evaluated');
 
-        if (dueDomains.length === 0) return;
+        if (dueDomains.length === 0) {
+            await recordCycle({ total: domains.length, due: 0, enqueued: 0 });
+            return;
+        }
 
         const jobs = dueDomains.map(d => ({
             name: 'check',
@@ -62,19 +68,24 @@ async function enqueueDueChecks() {
 
         await domainCheckQueue.addBulk(jobs);
         log.info({ enqueued: jobs.length }, 'Jobs enqueued');
+        await recordCycle({ total: domains.length, due: dueDomains.length, enqueued: jobs.length });
     } catch (err) {
         log.error({ err }, 'Scheduling cycle failed');
+        await recordCycle({ ok: false });
     }
 }
 
 function startScheduler() {
     logger.info({ cron: MONITOR_CRON }, 'Starting domain-check scheduler');
 
+    // Liveness first: if the very first cycle throws, /health should still be
+    // able to say the process came up rather than reporting nothing at all.
+    startHeartbeat();
+
     // Run once immediately on startup
     enqueueDueChecks();
 
     cron.schedule(MONITOR_CRON, enqueueDueChecks, {
-        scheduled: true,
         timezone: 'Asia/Dubai'
     });
 }

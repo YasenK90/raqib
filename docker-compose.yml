@@ -74,11 +74,15 @@ services:
         condition: service_healthy
       api:
         condition: service_healthy
-    # Worker is a BullMQ consumer, not an HTTP server — override Dockerfile healthcheck
+    # Worker is a BullMQ consumer, not an HTTP server. `pgrep -f processor.js`
+    # only proved a PID existed — a worker wedged on a hung Puppeteer page or a
+    # dropped Redis connection keeps its PID and passes forever while monitoring
+    # silently stops. Read the heartbeat it publishes to Redis instead.
     healthcheck:
-      test: ["CMD", "pgrep", "-f", "processor.js"]
+      test: ["CMD", "node", "-e", "require('/app/src/worker/heartbeat').readStatus().then(s=>process.exit(s.alive?0:1))"]
       interval: 30s
-      timeout: 5s
+      timeout: 10s
+      start_period: 45s
       retries: 3
 
   # ── Vite Frontend (Nginx SPA) ──

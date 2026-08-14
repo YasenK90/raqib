@@ -67,6 +67,11 @@ jobs:
       - name: Lint
         run: npm run lint --if-present
 
+      # Vitest existed for months without ever gating a merge: only lint and
+      # build ran here, so a broken component test could not fail the pipeline.
+      - name: Run tests
+        run: npm test
+
       - name: Build
         run: npm run build
 
