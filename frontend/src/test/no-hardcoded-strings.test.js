@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync, globSync } from 'fs';
+import { readFileSync } from 'fs';
 import { resolve, dirname, relative } from 'path';
 import { fileURLToPath } from 'url';
+import { filesIn } from './helpers/files';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -9,12 +10,23 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // locale and marketing copy is out of scope (spec 2026-08-09).
 const appFiles = () =>
   [
-    ...globSync(resolve(root, 'pages/*.jsx')),
-    ...globSync(resolve(root, 'pages/admin/*.jsx')),
+    ...filesIn(resolve(root, 'pages')),
+    ...filesIn(resolve(root, 'pages/admin')),
     resolve(root, 'components/Layout.jsx'),
   ].filter((f) => !f.includes('/landing/'));
 
 describe('no hardcoded user-visible strings', () => {
+  it('sweeps the pages it claims to sweep', () => {
+    // Both gates below pass trivially on an empty file list, so pin the sweep
+    // itself: 14 app pages + 4 admin + Layout, minus nothing (landing is
+    // excluded by path, and lives in its own subdirectory).
+    const files = appFiles();
+    expect(files.length).toBeGreaterThan(15);
+    expect(files.some((f) => f.endsWith('Layout.jsx'))).toBe(true);
+    expect(files.some((f) => f.includes('/admin/'))).toBe(true);
+    expect(files.every((f) => !f.includes('/landing/'))).toBe(true);
+  });
+
   it('finds no multi-word capitalised JSX text in pages or Layout', () => {
     // Heuristic on purpose: multi-word Capitalised text between tags is
     // almost always prose, while single words ("Save") collide with JSX

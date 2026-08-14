@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync, globSync } from 'fs';
+import { readFileSync } from 'fs';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
+import { filesIn } from './helpers/files';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -20,7 +21,10 @@ describe('Arabic typographic register', () => {
     // Letterspacing severs Arabic letter joining, so every tracking value must
     // flow through a variable the [dir=rtl] block can zero. A hardcoded
     // tracking-[0.15em] silently escapes that override.
-    const files = globSync(resolve(root, 'components/ui/*.jsx'));
+    const files = filesIn(resolve(root, 'components/ui'));
+    // A sweep that finds nothing passes while proving nothing — assert it
+    // actually looked at something before trusting the empty offender list.
+    expect(files.length).toBeGreaterThan(20);
     const offenders = files
       .filter((f) => /tracking-\[[0-9.]+em\]/.test(readFileSync(f, 'utf8')))
       .map((f) => f.replace(root, ''));
@@ -29,10 +33,11 @@ describe('Arabic typographic register', () => {
 
   it('leaves no hardcoded tracking- arbitrary values in Layout or pages', () => {
     const files = [
-      ...globSync(resolve(root, 'components/*.jsx')),
-      ...globSync(resolve(root, 'pages/*.jsx')),
-      ...globSync(resolve(root, 'pages/admin/*.jsx')),
+      ...filesIn(resolve(root, 'components')),
+      ...filesIn(resolve(root, 'pages')),
+      ...filesIn(resolve(root, 'pages/admin')),
     ];
+    expect(files.length).toBeGreaterThan(15);
     const offenders = files
       .filter((f) => /tracking-\[[0-9.]+em\]/.test(readFileSync(f, 'utf8')))
       .map((f) => f.replace(root, ''));

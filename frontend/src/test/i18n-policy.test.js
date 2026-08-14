@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync, globSync } from 'fs';
+import { readFileSync } from 'fs';
 import { resolve, dirname, relative } from 'path';
 import { fileURLToPath } from 'url';
+import { filesUnder } from './helpers/files';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -14,9 +15,12 @@ describe('i18n policy gates', () => {
     // tracking-[0.15em] bypasses the [dir="rtl"] override, so Arabic would
     // render with severed letter joins in exactly that one spot.
     const files = [
-      ...globSync(resolve(root, 'components/**/*.jsx')),
-      ...globSync(resolve(root, 'pages/**/*.jsx')),
+      ...filesUnder(resolve(root, 'components')),
+      ...filesUnder(resolve(root, 'pages')),
     ];
+    // Guard against a vacuous pass: an empty sweep satisfies the assertion
+    // below while checking nothing at all.
+    expect(files.length).toBeGreaterThan(30);
     const offenders = files
       .filter((f) => /tracking-\[[0-9.]+em\]/.test(readFileSync(f, 'utf8')))
       .map((f) => relative(root, f));
@@ -27,7 +31,9 @@ describe('i18n policy gates', () => {
     // Arabic is a convenience locale, not co-primary; marketing copy is out of
     // scope. The landing page does use the tracking variables, which is fine —
     // in LTR they resolve to the same Latin values as before.
-    const localised = globSync(resolve(root, 'pages/landing/**/*.jsx'))
+    const landing = filesUnder(resolve(root, 'pages/landing'));
+    expect(landing.length).toBeGreaterThan(0);
+    const localised = landing
       .filter((f) => readFileSync(f, 'utf8').includes('useLocale'))
       .map((f) => relative(root, f));
     expect(localised).toEqual([]);
@@ -39,9 +45,10 @@ describe('i18n policy gates', () => {
     // or a one-off variable) escapes it.
     const allowed = /^tracking-\((--tracking-(kicker|header|badge|button))\)$/;
     const files = [
-      ...globSync(resolve(root, 'components/**/*.jsx')),
-      ...globSync(resolve(root, 'pages/**/*.jsx')),
+      ...filesUnder(resolve(root, 'components')),
+      ...filesUnder(resolve(root, 'pages')),
     ];
+    expect(files.length).toBeGreaterThan(30);
     const offenders = [];
     for (const f of files) {
       for (const cls of readFileSync(f, 'utf8').match(/tracking-[^\s"'`]+/g) || []) {
