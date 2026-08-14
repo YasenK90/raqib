@@ -31,6 +31,7 @@ import {
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { Toaster } from '@/components/ui/sonner';
+import { NotificationBell } from './NotificationBell';
 
 // DOSSIER LAYOUT (CLAUDE.md v2.2 — Acceptance Criteria → Layout):
 // bg-card sidebar, 1px border-r, mono uppercase nav (11px floor), gold left rule
@@ -181,7 +182,10 @@ function NavItem({ item, onClick }) {
   );
 }
 
-function Sidebar({ onClose }) {
+// `showBell` is false for the mobile Sheet instance: the mobile topbar renders
+// its own bell, and two mounted bells would mean two 60s pollers hitting
+// /api/notifications for one user.
+function Sidebar({ onClose, showBell = true }) {
   const { workspace, workspaces, isAdmin, logout, switchWorkspace } = useAuth();
   const { t } = useLocale();
   const navigate = useNavigate();
@@ -194,9 +198,12 @@ function Sidebar({ onClose }) {
         <BrandBlock />
       </div>
 
-      {/* Workspace switcher */}
-      <div className="shrink-0 px-3 pb-2 pt-3">
-        <WorkspaceSwitcher workspace={workspace} workspaces={workspaces} onSwitch={switchWorkspace} />
+      {/* Workspace switcher + notifications */}
+      <div className="flex shrink-0 items-center gap-1 px-3 pb-2 pt-3">
+        <div className="min-w-0 flex-1">
+          <WorkspaceSwitcher workspace={workspace} workspaces={workspaces} onSwitch={switchWorkspace} />
+        </div>
+        {showBell && <NotificationBell />}
       </div>
 
       {/* Main nav */}
@@ -241,6 +248,16 @@ export function Layout() {
 
   return (
     <div className="flex h-screen overflow-hidden bg-background">
+      {/* Skip to content — first focusable element on the page. Restores the
+          bypass link the redesign dropped while leaving #main-content in place.
+          Off-screen until focused, then pinned over the sidebar. */}
+      <a
+        href="#main-content"
+        className="sr-only z-50 focus:not-sr-only focus:absolute focus:start-4 focus:top-4 focus:rounded-[2px] focus:border focus:border-primary focus:bg-card focus:px-4 focus:py-2 focus:font-mono focus:text-[0.6875rem] focus:font-semibold focus:uppercase focus:tracking-(--tracking-button) focus:text-primary focus:no-underline focus:outline-2 focus:outline-ring"
+      >
+        {t('nav.skipToContent')}
+      </a>
+
       {/* Desktop sidebar */}
       <div className="hidden lg:flex">
         <Sidebar onClose={() => {}} />
@@ -257,12 +274,13 @@ export function Layout() {
               </Button>
             </SheetTrigger>
             <SheetContent side="left" className="w-72 p-0">
-              <Sidebar onClose={() => setMobileOpen(false)} />
+              <Sidebar onClose={() => setMobileOpen(false)} showBell={false} />
             </SheetContent>
           </Sheet>
           <div className="flex-1">
             <BrandBlock />
           </div>
+          <NotificationBell />
           {user && (
             <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[2px] bg-primary font-mono text-[0.6875rem] font-bold text-primary-foreground">
               {user.email?.charAt(0)?.toUpperCase() || '?'}

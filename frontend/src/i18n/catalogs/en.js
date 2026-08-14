@@ -26,6 +26,15 @@ export default {
   'nav.section.admin': 'Admin',
   'nav.openMenu': 'Open menu',
   'nav.signOut': 'Sign out',
+  'nav.skipToContent': 'Skip to content',
+
+  // ── Notification bell ───────────────────────────────────────────────
+  'notifications.title': 'Notifications',
+  'notifications.aria': 'Notifications',
+  'notifications.ariaWithCount': 'Notifications ({n} unread)',
+  'notifications.viewAll': 'View all',
+  'notifications.empty': 'No notifications yet',
+  'notifications.emptyHint': 'Alerts appear here when an incident is detected on one of your domains.',
 
   // ── Shared vocabulary ───────────────────────────────────────────────
   'common.save': 'Save',
@@ -425,6 +434,10 @@ export default {
   'dashboard.kicker.telemetry': 'Signal telemetry',
   'dashboard.kicker.feed': 'Signal feed',
   'dashboard.kicker.fleet': 'Fleet status',
+  'dashboard.noDomainsEnrolled': 'No domains enrolled yet',
+  'dashboard.onboarding.kicker': 'Get started',
+  'dashboard.onboarding.title': 'Add your first domain',
+  'dashboard.onboarding.body': 'Monitoring begins as soon as a domain is enrolled. We capture a baseline screenshot, then check uptime, visual changes, and SSL expiry every five minutes — and alert you when something moves.',
   'dashboard.stat.domainsMonitored': 'Domains monitored',
   'dashboard.stat.globalUptime': 'Global uptime',
   'dashboard.stat.defacements': 'Defacements',

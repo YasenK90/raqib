@@ -30,6 +30,15 @@ export default {
   'nav.section.admin': 'الإدارة',
   'nav.openMenu': 'فتح القائمة',
   'nav.signOut': 'تسجيل الخروج',
+  'nav.skipToContent': 'الانتقال إلى المحتوى',
+
+  // ── Notification bell ───────────────────────────────────────────────
+  'notifications.title': 'التنبيهات',
+  'notifications.aria': 'التنبيهات',
+  'notifications.ariaWithCount': 'التنبيهات ({n} غير مقروءة)',
+  'notifications.viewAll': 'عرض الكل',
+  'notifications.empty': 'لا توجد تنبيهات بعد',
+  'notifications.emptyHint': 'تظهر التنبيهات هنا عند رصد حادث على أحد نطاقاتك.',
 
   // ── Shared vocabulary ───────────────────────────────────────────────
   'common.save': 'حفظ',
@@ -449,6 +458,10 @@ export default {
   'dashboard.kicker.telemetry': 'بيانات الإشارات',
   'dashboard.kicker.feed': 'تدفق الإشارات',
   'dashboard.kicker.fleet': 'حالة الأسطول',
+  'dashboard.noDomainsEnrolled': 'لم يُضف أي نطاق بعد',
+  'dashboard.onboarding.kicker': 'البداية',
+  'dashboard.onboarding.title': 'أضف نطاقك الأول',
+  'dashboard.onboarding.body': 'تبدأ المراقبة بمجرد إضافة نطاق. نحتفظ بصورة مرجعية له، ثم نتحقق من التوافر والتغييرات المرئية وانتهاء شهادة SSL كل خمس دقائق — وننبهك عند حدوث أي تغيير.',
   'dashboard.stat.domainsMonitored': 'النطاقات المراقبة',
   'dashboard.stat.globalUptime': 'التوافر الإجمالي',
   'dashboard.stat.defacements': 'عمليات التشويه',

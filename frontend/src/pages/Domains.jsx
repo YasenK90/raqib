@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Plus, Trash2, Globe } from 'lucide-react';
 import { api } from '../lib/api';
 import { useLocale } from '../contexts/LocaleContext';
@@ -51,14 +51,27 @@ function statusBadge(status) {
 
 export const Domains = () => {
   const { t, plural } = useLocale();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [domains, setDomains] = useState([]);
   const [groups, setGroups] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [isAddOpen, setIsAddOpen] = useState(false);
+  // ?add=1 opens the form on arrival, so the onboarding CTAs on the Dashboard
+  // land a new user in the add-domain form instead of on a page with another
+  // button to find. The param is consumed immediately: it should not survive a
+  // reload or a back-navigation into this page.
+  const [isAddOpen, setIsAddOpen] = useState(() => searchParams.get('add') === '1');
   const [newUrl, setNewUrl] = useState('');
   const [newGroupId, setNewGroupId] = useState('');
   const [addError, setAddError] = useState('');
+
+  useEffect(() => {
+    if (searchParams.get('add') === '1') {
+      const next = new URLSearchParams(searchParams);
+      next.delete('add');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const fetchData = useCallback(async () => {
     try {

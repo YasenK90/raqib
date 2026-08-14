@@ -24,6 +24,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Reveal } from '@/components/ui/reveal';
+import { Kicker } from '@/components/ui/kicker';
 
 // DOSSIER DASHBOARD (CLAUDE.md v2.2 Phase 4 — BT6 register).
 // Logic preserved verbatim from Dashboard.jsx.legacy (useEffect + Promise.all).
@@ -142,6 +143,31 @@ export const Dashboard = () => {
           <AlertTitle>{t('common.fetchFailed')}</AlertTitle>
           <AlertDescription>{error}</AlertDescription>
         </Alert>
+      )}
+
+      {/* ── First-run onboarding ──
+          Signup lands here, and with no domains every section below is an empty
+          shell — the only call to action used to be the fleet-map placeholder at
+          the very bottom of the page, three empty sections down. This puts the
+          first step directly under the page title and links straight to the open
+          add-domain form rather than to the Domains page. */}
+      {!loading && !error && domains.length === 0 && (
+        <Card className="border-s-2 border-s-primary">
+          <CardContent className="flex flex-col gap-4 py-6 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-2">
+              <Kicker>{t('dashboard.onboarding.kicker')}</Kicker>
+              <h2 className="font-display text-2xl font-medium text-foreground">
+                {t('dashboard.onboarding.title')}
+              </h2>
+              <p className="max-w-xl text-sm leading-relaxed text-muted-foreground">
+                {t('dashboard.onboarding.body')}
+              </p>
+            </div>
+            <Link to="/domains?add=1" className="shrink-0 no-underline">
+              <Button variant="magnetic">{t('domains.addFirst')}</Button>
+            </Link>
+          </CardContent>
+        </Card>
       )}
 
       {/* ── Stat strip — 1px-rule DossierGrid ── */}
@@ -362,10 +388,10 @@ export const Dashboard = () => {
           ) : (
             <div className="border border-border bg-card p-8 text-center">
               <p className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-muted-foreground">
-                No domains enrolled — add your first domain to begin surveillance
+                {t('dashboard.noDomainsEnrolled')}
               </p>
-              <Link to="/domains" className="mt-4 inline-block no-underline">
-                <Button>{t('domains.add')}</Button>
+              <Link to="/domains?add=1" className="mt-4 inline-block no-underline">
+                <Button>{t('domains.addFirst')}</Button>
               </Link>
             </div>
           )}

@@ -13,7 +13,7 @@ describe('catalogs', () => {
 
   it('uses only known namespaces', () => {
     const allowed =
-      /^(nav|common|auth|settings|domains|incidents|groups|team|billing|invoices|dashboard|admin|empty|errors)\./;
+      /^(nav|common|auth|settings|domains|incidents|groups|team|billing|invoices|dashboard|admin|notifications|empty|errors)\./;
     const bad = Object.keys(en).filter((k) => !allowed.test(k));
     expect(bad).toEqual([]);
   });

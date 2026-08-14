@@ -1,0 +1,542 @@
+# Production Deployment Runbook — Sentinel
+
+Everything needed to take Sentinel from a green CI build to a live, TLS-served
+product with real Supabase, Redis, Tap Payments, WhatsApp, and SMTP — and to
+prove the payment → monitoring → alert path works end to end.
+
+Work top to bottom. Step 0 is not optional.
+
+---
+
+## Step 0 — Rotate the leaked Supabase service-role key (do this first)
+
+`.env.example` is committed to the repository and contains a **real, signed
+`service_role` JWT** for Supabase project `icvrqotterqoqanjcqkr`, valid until
+2036-03-03. `.env` on this machine points at the same project.
+
+The `service_role` key bypasses Row Level Security completely. Anyone who has
+read the public repo can read and write every workspace's data.
+
+Nothing else in this runbook matters until this is closed out:
+
+1. Supabase dashboard → **Project Settings → API → Service role** → **Reveal**,
+   then rotate/regenerate the key (or create a fresh project — see Step 2 — and
+   abandon this one, which is cleaner if the project holds no data you need).
+2. Replace the value in your local `.env`.
+3. Scrub the committed placeholder so it cannot be copied back in:
+
+   ```bash
+   # Replace the real keys in .env.example with obvious placeholders
+   # SUPABASE_URL=https://YOUR-PROJECT-REF.supabase.co
+   # SUPABASE_ANON_KEY=your-anon-key
+   # SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
+   git add .env.example && git commit -m "fix(security): scrub real Supabase keys from .env.example"
+   ```
+
+4. `.mcp.json` also hardcodes the same `project_ref`. Update or remove it.
+5. Rotating invalidates the old key. Git history still contains it, so treat the
+   old key as permanently burned — rotation, not history rewriting, is the fix.
+
+> The `anon` key is safe to expose by design (it is shipped to the browser and
+> constrained by RLS). Only the `service_role` key is the emergency.
+
+---
+
+## Step 1 — Provision the host
+
+A single VPS is enough: 2 vCPU / 4 GB RAM / 40 GB disk. Puppeteer and Chromium
+are the memory floor — below 2 GB, screenshot capture gets OOM-killed.
+
+```bash
+# On a fresh Ubuntu 24.04 host, as root
+apt update && apt upgrade -y
+curl -fsSL https://get.docker.com | sh          # Docker + compose plugin
+apt install -y git ufw
+
+# Firewall: only SSH and web
+ufw allow OpenSSH && ufw allow 80 && ufw allow 443 && ufw --force enable
+
+# Deploy as a non-root user
+adduser --disabled-password --gecos "" sentinel
+usermod -aG docker sentinel
+```
+
+Then, as `sentinel`:
+
+```bash
+git clone https://github.com/YasenK90/defacement-monitor.git
+cd defacement-monitor
+cp .env.example .env     # you will overwrite every value below
+```
+
+Verify Docker works without sudo: `docker run --rm hello-world`.
+
+---
+
+## Step 2 — Supabase
+
+You are handling this yourself; this is the checklist the app actually requires.
+
+1. **Create the project.** Pick a region near your users (Frankfurt or Bahrain
+   for MENA). Save the database password.
+
+2. **Apply migrations, in filename order** — the canonical schema is
+   `supabase/migrations/`, **not** `db/schema.sql` (that file predates the
+   clients→groups rename and has no `profiles` table; applying it produces a
+   schema the code cannot run against):
+
+   | Order | File |
+   |---|---|
+   | 1 | `00000000000001_base_schema.sql` |
+   | 2 | `00000000000002_notification_read_tracking.sql` |
+   | 3 | `00000000000003_grants.sql` |
+   | 4 | `00000000000004_fix_rls_recursion.sql` |
+
+   ```bash
+   # The CLI is a devDependency; `npx supabase` does not resolve it here
+   ./node_modules/.bin/supabase link --project-ref <your-ref>
+   ./node_modules/.bin/supabase db push
+   ```
+
+   Or paste each file into the dashboard SQL editor in that order.
+
+3. **Verify the schema landed.** Table Editor should show nine tables:
+   `workspaces`, `memberships`, `groups`, `domains`, `incident_logs`,
+   `invoices`, `invitations`, `audit_logs`, `profiles`. RLS must be enabled on
+   all nine (the migrations do this; confirm rather than assume).
+
+4. **Create two private storage buckets**, 5 MB limit, allowing `image/png` and
+   `image/jpeg`:
+   - `baselines` — reference screenshots per domain
+   - `incidents` — screenshots attached to incidents
+
+   Without these, baseline capture and incident screenshots fail silently at
+   upload and alerts arrive with no image.
+
+5. **Confirm the signup trigger exists.** `on_auth_user_created` on `auth.users`
+   calls `handle_new_user()`, which provisions a workspace plus an owner
+   membership. If it is missing, signup returns 500 with
+   "Workspace auto-provisioning failed" and deletes the auth user it just made.
+
+6. **Authentication → URL Configuration** → set **Site URL** to your production
+   frontend origin (`https://app.yourdomain.com`). Add the same to redirect
+   allow-list. Google OAuth is optional; enable it under Providers if wanted.
+
+7. Copy from **Project Settings → API**: Project URL, `anon` key,
+   `service_role` key (freshly rotated per Step 0).
+
+---
+
+## Step 3 — Domain and TLS (the shipped config does NOT do TLS yet)
+
+`Caddyfile` currently opens a site block on `:80` with no hostname, and
+`docker-compose.yml` maps only `80:80`. Caddy's automatic HTTPS requires a real
+hostname in the site address, so **as shipped this serves plain HTTP and will
+never request a certificate.** Fix both files before going live.
+
+1. Point DNS at the host: an `A` record for `app.yourdomain.com` → your VPS IP.
+   Wait for it to resolve (`dig +short app.yourdomain.com`) before starting
+   Caddy — ACME validation fails if the name does not resolve to this host.
+
+2. Edit `Caddyfile` — replace the `:80 {` line with your hostname:
+
+   ```caddyfile
+   app.yourdomain.com {
+       handle /api/*  { reverse_proxy api:3000 }
+       handle /health { reverse_proxy api:3000 }
+       handle         { reverse_proxy frontend:80 }
+       header {
+           X-Content-Type-Options nosniff
+           X-Frame-Options DENY
+           Referrer-Policy strict-origin-when-cross-origin
+           Strict-Transport-Security "max-age=31536000; includeSubDomains"
+           -Server
+       }
+       log { output stdout
+             format console }
+   }
+   ```
+
+3. Open 443 in `docker-compose.yml` under the `caddy` service, and give ACME an
+   email for expiry notices:
+
+   ```yaml
+     caddy:
+       image: caddy:2-alpine
+       ports:
+         - "80:80"
+         - "443:443"          # ← add: required for TLS
+         - "443:443/udp"      # ← add: HTTP/3 (optional)
+       environment:
+         - ACME_EMAIL=you@yourdomain.com
+   ```
+
+   (Reference `{$ACME_EMAIL}` in a global Caddyfile block if you want Caddy to
+   register it: `{ email {$ACME_EMAIL} }` above the site block.)
+
+4. After first start, confirm the certificate:
+   `curl -sI https://app.yourdomain.com | head -1` → `HTTP/2 200`.
+   Caddy renews automatically; certificates persist in the `caddy_data` volume,
+   so do not delete that volume casually or you will re-request from scratch and
+   can hit Let's Encrypt rate limits (5 duplicate certs per week).
+
+---
+
+## Step 4 — Fill in `.env`
+
+Every value below is read at runtime. `docker-compose.yml` injects
+`NODE_ENV=production`, `PORT=3000`, and `REDIS_URL=redis://redis:6379` itself —
+do not fight it in `.env`.
+
+| Variable | Value | Notes |
+|---|---|---|
+| `FRONTEND_URL` | `https://app.yourdomain.com` | CORS allow-list. No wildcards, no trailing slash. A mismatch here is the usual cause of "blocked by CORS" after deploy. |
+| `SUPABASE_URL` | `https://<ref>.supabase.co` | From Step 2.7 |
+| `SUPABASE_ANON_KEY` | `eyJ…` | Safe to expose; also baked into the frontend bundle |
+| `SUPABASE_SERVICE_ROLE_KEY` | `eyJ…` | **Rotated key from Step 0.** Server-side only |
+| `SESSION_SECRET` | 64 random chars | `openssl rand -hex 32`. Required in production — the app refuses to boot without it (non-production falls back to a dev value) |
+| `ADMIN_EMAILS` | `you@yourdomain.com` | Comma-separated. Grants `/admin` and `/api/admin/*`. Must match the signup email exactly, lowercased |
+| `TAP_SECRET_KEY` | `sk_test_…` then `sk_live_…` | Start in test mode |
+| `TAP_PUBLIC_KEY` | `pk_test_…` | |
+| `TAP_WEBHOOK_SECRET` | `whsec_…` | From the Tap webhook config |
+| `TAP_CURRENCY` | `USD` (or `AED`/`SAR`) | Must be enabled on your Tap account |
+| `TAP_REDIRECT_URL` | `https://app.yourdomain.com/billing/success` | Where Tap returns the user post-3DS |
+| `WEBHOOK_URL` | `https://app.yourdomain.com/api/billing/webhook` | Replace the ngrok placeholder |
+| `WHATSAPP_ACCESS_TOKEN` | `EAA…` | Meta Cloud API. Use a permanent System User token, not a 24h test token |
+| `WHATSAPP_PHONE_NUMBER_ID` | numeric | From Meta → WhatsApp → API Setup |
+| `SMTP_HOST` / `PORT` / `USER` / `PASS` / `FROM` | your provider | Gmail needs an App Password, not the account password |
+| `LOG_LEVEL` | `info` | `debug` in production is very noisy |
+| `MONITOR_CRON` | `*/5 * * * *` | Check cadence |
+| `DEFACEMENT_THRESHOLD` | `40` | % visual variance that counts as defacement |
+| `SSL_WARNING_DAYS` | `14` | Days before expiry to warn |
+| `MAX_CONCURRENT_CHECKS` | `5` | Raise only with more RAM — each check may spawn Chromium |
+
+### One gotcha worth knowing before you build
+
+The frontend is a **static bundle**. `SUPABASE_URL` and `SUPABASE_ANON_KEY` are
+baked in at image-build time via build args (see `docker-compose.yml` →
+`frontend.build.args`). Changing them in `.env` afterwards has no effect on the
+running SPA until you rebuild:
+
+```bash
+docker compose build --no-cache frontend && docker compose up -d frontend
+```
+
+---
+
+## Step 5 — Bring it up
+
+```bash
+cd ~/defacement-monitor
+docker compose build            # first build pulls Chromium; expect 5-10 min
+docker compose up -d
+docker compose ps               # all five services should be healthy
+```
+
+Five services: `redis`, `api`, `worker`, `frontend`, `caddy`. The worker starts
+only after `api` reports healthy, and `api` only after `redis` does — a stuck
+startup usually means Redis never passed its healthcheck.
+
+```bash
+# Watch for boot errors
+docker compose logs -f api worker | head -50
+
+# Direct health check, bypassing Caddy
+docker compose exec api curl -sf http://localhost:3000/health && echo OK
+
+# Through Caddy + TLS
+curl -sf https://app.yourdomain.com/health && echo OK
+```
+
+### The worker is a separate process — confirm it is actually running
+
+The monitoring worker (`src/worker/processor.js`) is its own container. It is the
+thing that does the product. If `api` is up and `worker` is not, the app looks
+fine and monitors nothing.
+
+```bash
+docker compose ps worker                          # State must be "Up (healthy)"
+docker compose logs worker | grep -i "scheduler"  # expect "Starting domain-check scheduler"
+```
+
+The scheduler runs once at startup and then on `MONITOR_CRON`, and only enqueues
+domains whose workspace is `trialing` or `active` — a `past_due` workspace is
+skipped by design, which is a common "why did checks stop" answer.
+
+---
+
+## Step 6 — Configure Tap Payments
+
+1. Tap dashboard → **Webhooks** → add endpoint
+   `https://app.yourdomain.com/api/billing/webhook`, subscribed to charge
+   events. Copy the signing secret into `TAP_WEBHOOK_SECRET`.
+
+2. The webhook route is deliberately **unauthenticated** — Tap has no session.
+   It is protected by re-fetching the charge from the Tap API and verifying the
+   signature over the raw body. `server.js` mounts
+   `express.raw()` on that path *before* `express.json()`; if you ever reorder
+   middleware there, signature verification breaks silently.
+
+3. Plans are defined in code (`src/config/plans.js`), not in Tap: Starter
+   (free, 10 domains), Professional ($49, 50), Enterprise ($149, 200). If you
+   change prices, change them there — `GET /api/billing/plans` is the source the
+   frontend reads.
+
+4. Stay in **test mode** (`sk_test_…`) until the end-to-end test in Step 8
+   passes. Switch to live keys and re-run the payment leg once.
+
+---
+
+## Step 7 — Configure WhatsApp and SMTP
+
+**WhatsApp (Meta Cloud API).** Alerts send an image plus a caption. Two things
+bite here:
+
+- Use a **permanent System User token**. The default token in Meta's test UI
+  expires in 24 hours, and alerts will simply stop with a 401 in the worker log.
+- Outside the 24-hour customer-service window, Meta only allows **approved
+  template messages**. Free-form alert text to a number that has not messaged
+  you recently will be rejected. For internal alerting to your own number,
+  message the business number once to open the window; for customer-facing
+  alerts, submit a template for approval.
+
+**SMTP.** Used for per-incident emails and the weekly PDF report. Gmail requires
+an App Password with 2FA enabled. Verify from inside the container, where DNS
+and egress actually apply:
+
+```bash
+docker compose exec api node -e "
+  require('dotenv').config();
+  const nm=require('nodemailer');
+  nm.createTransport({host:process.env.SMTP_HOST,port:+process.env.SMTP_PORT,
+    secure:false,auth:{user:process.env.SMTP_USER,pass:process.env.SMTP_PASS}})
+    .verify().then(()=>console.log('SMTP OK')).catch(e=>console.error('SMTP FAIL',e.message));
+"
+```
+
+Many VPS providers block outbound port 25; use 587 with STARTTLS (the default
+here) or 465. If `verify()` hangs rather than failing, it is a blocked port.
+
+---
+
+## Step 8 — End-to-end verification with real services
+
+Run these in order. Each step has an observable pass condition; do not move on
+from a step that did not produce it.
+
+### 8.1 Signup and workspace provisioning
+
+1. Visit `https://app.yourdomain.com` → the landing page renders.
+2. Sign up with your `ADMIN_EMAILS` address.
+3. **Pass:** you land on `/dashboard` and see the "Add your first domain" card
+   directly under the page title.
+4. Confirm in Supabase: one row in `workspaces`, one in `memberships` with
+   `role = 'owner'`, one in `profiles`.
+5. **Pass:** the sidebar shows an **Admin** section (proves `ADMIN_EMAILS`
+   matched).
+
+### 8.2 First monitored domain — the core loop
+
+1. Click **Add your first domain** → the add form opens immediately (the CTA
+   deep-links to `/domains?add=1`).
+2. Enter a domain you control and can take down deliberately.
+3. **Pass:** the row appears with status pending.
+4. Open the domain → **Check Now**.
+5. **Pass, within ~30s:** status becomes healthy, "last checked" populates, and
+   a **baseline screenshot** renders on the page. A missing screenshot means the
+   `baselines` bucket is absent or misconfigured (Step 2.4).
+6. Confirm in Supabase Storage: an object under
+   `baselines/<workspace>/<domain>/<ts>.png`.
+
+### 8.3 Scheduled monitoring (not just on-demand)
+
+1. Wait for one `MONITOR_CRON` tick (≤5 min).
+2. ```bash
+   docker compose logs worker | grep -i "scheduling cycle"
+   ```
+3. **Pass:** a cycle logged without you clicking anything, and
+   `domains.last_checked_at` advanced.
+
+### 8.4 Downtime detection → alert
+
+1. Take the domain offline (stop its web server, or point DNS at a black hole).
+2. Wait for two cycles — the double-tap retry waits `DOUBLE_TAP_DELAY_MS`
+   (30s) before confirming, so a single failed check does not alert.
+3. **Pass, all four:**
+   - `incident_logs` gains a `downtime` row with severity `high`
+   - an **email** arrives at the workspace address
+   - a **WhatsApp** message arrives with a screenshot
+   - the **notification bell** in the sidebar shows a red dot, and opening it
+     lists the incident and clears the dot
+4. Bring the domain back up → **Pass:** status returns to healthy.
+
+### 8.5 Defacement detection
+
+1. Change the monitored page's visible content substantially — more than
+   `DEFACEMENT_THRESHOLD` (40%) of the rendered pixels.
+2. Wait one cycle.
+3. **Pass:** a `defacement` incident with severity `critical`, plus email and
+   WhatsApp alerts carrying the *changed* screenshot and a variance percentage.
+4. Reset the baseline from the domain page → **Pass:** subsequent checks are
+   clean against the new baseline.
+
+### 8.6 Payment path (test mode first)
+
+1. Go to **Billing** → upgrade to Professional.
+2. Complete Tap's 3DS flow with a Tap test card.
+3. **Pass, all four:**
+   - Tap dashboard shows a captured charge
+   - `docker compose logs api | grep -i webhook` shows the webhook received and
+     signature-verified
+   - `workspaces.subscription_status = 'active'`, `plan_tier = 'professional'`,
+     `max_domains = 50`
+   - an `invoices` row exists and appears at `/billing/invoices` with a receipt
+     link
+4. Cancel → **Pass:** `cancel_at_period_end = true`, features still available.
+   Reactivate → **Pass:** the flag clears.
+5. Repeat step 1–3 **once with live keys** before taking real customers.
+
+### 8.7 Plan limits actually bind
+
+1. On Starter (10 domains), add domains up to the limit.
+2. **Pass:** the 11th is rejected with a limit error, not silently accepted.
+
+### 8.8 Multi-tenant isolation (do not skip — this is the whole security model)
+
+1. Sign up a second workspace with a different email.
+2. From that account, request the first workspace's domain by ID:
+   `GET /api/domains/<other-workspace-domain-id>`.
+3. **Pass:** 404 or 403, never the record. RLS plus the workspace middleware
+   should make this impossible; `tests/security/idor.test.js` covers it in CI,
+   but verify once against real data.
+
+### 8.9 Weekly report
+
+`REPORT_CRON` is Monday 09:00 Dubai. Rather than waiting:
+
+```bash
+docker compose exec api node -e "
+  require('dotenv').config();
+  require('./src/alerts/pdfReport').generateWeeklyReports()
+    .then(()=>console.log('report run complete'));
+"
+```
+
+**Pass:** a white-labeled PDF arrives by email.
+
+---
+
+## Step 9 — Operations
+
+### Deploying an update
+
+```bash
+cd ~/defacement-monitor
+git pull
+docker compose build
+docker compose up -d
+docker compose ps
+```
+
+If the change touched the frontend's Supabase build args, add
+`--no-cache frontend` to the build (see Step 4).
+
+### Logs
+
+```bash
+docker compose logs -f api          # requests, billing, webhooks
+docker compose logs -f worker       # check cycles, detections, alert sends
+docker compose logs -f caddy        # TLS issuance, proxy errors
+```
+
+Logs are structured JSON in production (Pino). Pipe through `jq` for filtering:
+`docker compose logs worker --no-log-prefix | jq 'select(.level >= 40)'`.
+
+### Backups
+
+Supabase handles Postgres backups on paid plans — check the retention on your
+tier. Two things Supabase does **not** cover:
+
+- **Storage buckets** (`baselines`, `incidents`) — screenshots. Losing baselines
+  means every domain re-baselines on next check and you lose defacement history
+  comparison points.
+- **`.env`** — keep it in a password manager. It is gitignored, so a lost host
+  means reconstructing every credential.
+
+The `redis_data` volume holds only queue state and rate-limit counters; it is
+safe to lose.
+
+### Known operational gaps
+
+These are real and worth knowing before customers hit them:
+
+| Gap | Consequence |
+|---|---|
+| No screenshot retention policy | Storage grows without bound. Prune old `incidents/` objects periodically. |
+| No worker heartbeat/alerting | If the worker dies, nothing tells you — the UI looks healthy and silently stops monitoring. Watch `docker compose ps worker`, or add an uptime check against a heartbeat endpoint. |
+| Backend errors and all alerts are English-only | The Settings page offers an Arabic notification language, but the backend does not honour it yet. Arabic-preferring customers get English email/WhatsApp/PDF. |
+| Single host, single region | One VPS is a single point of failure, and checks originate from one network vantage point (occasional false-positive downtime). |
+
+---
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `Error: .keys required.` on boot | `SESSION_SECRET` unset in production | Set it. Non-production has a fallback; production intentionally does not. |
+| `supabaseUrl is required` on boot | `.env` not loaded or `SUPABASE_URL` empty | Confirm `env_file: .env` resolves and the file is in the compose working dir. |
+| Frontend loads, every API call fails CORS | `FRONTEND_URL` ≠ the browser's origin | Match exactly, including scheme and no trailing slash. |
+| Login works, then all requests 401 | Frontend built with a different Supabase project than the API uses | Rebuild frontend with matching build args (Step 4). |
+| Signup returns 500 "Workspace auto-provisioning failed" | `on_auth_user_created` trigger missing | Re-apply `00000000000001_base_schema.sql`. |
+| Domains stay pending forever | Worker not running, or workspace is `past_due` | `docker compose ps worker`; check `workspaces.subscription_status`. |
+| Checks run but no screenshot | Storage bucket missing, or Chromium OOM | Create `baselines`/`incidents`; check `docker compose logs worker` for OOM; raise RAM or lower `MAX_CONCURRENT_CHECKS`. |
+| Caddy serves HTTP, never HTTPS | `Caddyfile` still `:80`, or 443 unmapped | Step 3. |
+| Caddy TLS fails repeatedly | DNS not resolving to this host, or rate-limited | `dig +short app.yourdomain.com`; wait out the Let's Encrypt limit (5 duplicate certs/week). |
+| WhatsApp alerts stop after a day | Meta test token expired | Use a permanent System User token. |
+| WhatsApp returns 400 on send | Outside 24h window, template not approved | Message the business number, or get a template approved. |
+| Email `verify()` hangs | VPS blocks the SMTP port | Use 587, or ask the provider to unblock. |
+| Webhook received but subscription unchanged | Signature verification failing | Confirm `TAP_WEBHOOK_SECRET`; confirm `express.raw()` still precedes `express.json()` for that path in `server.js`. |
+| Rate limiter returns 429 unexpectedly | Redis unreachable → in-memory fallback with per-process counters | `docker compose logs api \| grep "in-memory fallback"`; fix Redis. |
+
+---
+
+## Pre-launch checklist
+
+Copy this into an issue and tick it off.
+
+- [ ] Step 0: `service_role` key rotated; `.env.example` scrubbed and committed
+- [ ] Supabase project created; all four migrations applied in order
+- [ ] Nine tables present, RLS enabled on all nine
+- [ ] `baselines` and `incidents` buckets created (private, 5 MB, png/jpeg)
+- [ ] `on_auth_user_created` trigger verified
+- [ ] Supabase Site URL set to the production origin
+- [ ] DNS A record resolves to the host
+- [ ] `Caddyfile` names the real hostname; 443 mapped in compose
+- [ ] `https://.../health` returns 200 over a valid certificate
+- [ ] `.env` complete; `SESSION_SECRET` generated; `ADMIN_EMAILS` set
+- [ ] All five containers healthy, worker included
+- [ ] 8.1 signup + provisioning
+- [ ] 8.2 first domain + baseline screenshot
+- [ ] 8.3 scheduled cycle observed
+- [ ] 8.4 downtime → email + WhatsApp + bell
+- [ ] 8.5 defacement detected
+- [ ] 8.6 payment path in test mode, then once live
+- [ ] 8.7 plan limit enforced
+- [ ] 8.8 cross-workspace access denied
+- [ ] 8.9 weekly PDF delivered
+- [ ] Backup plan for storage buckets and `.env`
+- [ ] Tap switched to live keys
+
+Related: [`README.md`](../README.md) for local development,
+[`CURRENT_STATE.md`](../CURRENT_STATE.md) for feature and gap status,
+[`THREAT_MODEL.md`](../THREAT_MODEL.md) for the security posture,
+[`LOCAL_DEPLOYMENT_GUIDE.md`](../LOCAL_DEPLOYMENT_GUIDE.md) for a local Docker run.
+
+
+
+
+
+
+
+
+
