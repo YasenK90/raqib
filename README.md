@@ -196,7 +196,7 @@ defacement-monitor/
 
 ## Testing
 
-Backend: `npm test` runs 12 suites (unit, integration, security) — **141 tests, all
+Backend: `npm test` runs 15 suites (unit, integration, security) — **167 tests, all
 passing**. Redis and Supabase are mocked, so no live services are required.
 
 Frontend: `cd frontend && npm test` runs 12 Vitest suites (**45 tests, all passing**) —
@@ -214,10 +214,23 @@ CSS properties, mirrored directional icons, IBM Plex Sans Arabic for the Arabic 
 and machine-readable data (URLs, timestamps, hashes) pinned LTR. The marketing landing
 page is deliberately English-only.
 
+The backend is localized too, from two different sources on purpose:
+
+- **API responses** follow the caller's own UI language (`profiles.locale`). Every
+  response carries a stable machine-readable `error` code plus a localized `message`;
+  clients branch on the code, users read the message.
+- **Alerts** follow the workspace's notification language (`workspaces.locale`), not the
+  locale of whoever triggered the check — a shared inbox and a single WhatsApp number
+  each have exactly one language. Incident emails render RTL with bidi isolation on URLs
+  and timestamps, so a hostname can never be visually reordered.
+
+Two deliberate exceptions: the Tap webhook replies in English (it is read by Tap, not a
+person, and has no authenticated caller), and the weekly PDF report is English because
+PDFKit silently drops Arabic — correct output would need an embedded TTF plus glyph
+shaping plus bidi reordering. The reasoning is recorded in `src/alerts/pdfReport.js`.
+
 Language is set per user in **Settings** (UI language) and per workspace (notification
-language). Note that backend localization is currently a stub: API error strings and all
-outbound alerts (email, WhatsApp, PDF) are still English regardless of the workspace
-setting. See [CURRENT_STATE.md](CURRENT_STATE.md) for details.
+language).
 
 ## Deployment
 

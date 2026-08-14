@@ -3,7 +3,7 @@
 > Snapshot updated **2026-08-13**. The dossier UI / groups / i18n work is merged
 > into `main` and **pushed**; CI is green end to end (backend, frontend, Docker).
 >
-> **Backend:** 46 endpoints across 10 route files, 0 stubs/TODOs. Lint clean. **141/141 tests pass across 12 suites.**
+> **Backend:** 46 endpoints across 10 route files, 0 stubs/TODOs. Lint clean. Fully localised (en/ar) API surface and alerts. **167/167 tests pass across 15 suites.**
 > **Frontend:** complete rebuild in the "dossier" design language (navy/gold, shadcn/Radix, 3-font system). 19 routes, 31 UI primitives/composites. Public marketing landing page at `/`. Full en/ar i18n with RTL. Build and lint pass. **45/45 tests pass across 12 files.**
 > **Infra:** Docker Compose (redis + api + worker + frontend + caddy), GitHub Actions CI green, Pino logging.
 > **Deployment:** not provisioned. Runbook at [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
@@ -51,7 +51,7 @@
 | Per-incident email | Done | Nodemailer SMTP, fires on downtime (high) and defacement (critical), failures logged not thrown. |
 | Weekly PDF report | Done | PDFKit + Nodemailer, white-labeled per workspace, Monday 09:00 Dubai. |
 | SSRF protection | Done | IPv4/IPv6 blacklist + DNS resolution validation on domain create, on-demand check, baseline reset. |
-| Alert localization | **Missing** | No alert path reads `workspace.locale`. Emails, WhatsApp captions and PDFs are English-only. |
+| Alert localization | Done | Incident emails and WhatsApp captions render in `workspace.locale` with RTL direction and bidi isolation on URLs/timestamps. The weekly PDF stays English by decision — PDFKit silently drops Arabic and correct output needs an embedded TTF plus shaping plus bidi; reasoning is recorded in `src/alerts/pdfReport.js`. |
 | Worker liveness | Done | Heartbeat published to Redis every 30s under a 3-interval TTL. `GET /health` reports it; `GET /health/worker` returns 503 once stale — point an uptime monitor there. The worker container healthcheck reads the heartbeat rather than `pgrep`, which could not detect a process wedged on a hung page. |
 
 ### Billing (Tap Payments)
@@ -84,12 +84,12 @@ Multi-stage Docker builds for API (node:20-alpine + Chromium, non-root, `/health
 
 | Suite | Files | Result |
 |---|---|---|
-| Backend unit | 5 — auth middleware, rate limiter, SSRF, i18n, worker heartbeat | **all pass** |
+| Backend unit | 8 — auth middleware, rate limiter, SSRF, i18n t(), catalog parity, API-surface guard, alert localisation, worker heartbeat | **all pass** |
 | Backend integration | 4 — auth, domains, health, i18n locale | **all pass** |
 | Backend security | 3 — IDOR, rate limit, SSRF | **all pass** |
 | Frontend (Vitest + Testing Library) | 12 — LocaleContext ×3, catalogs, bidi, fonts, i18n policy, no-hardcoded-strings, typography, sanity, NotificationBell, Layout skip-link | **45/45 pass** |
 
-Backend total: **141 tests, 141 pass, 12 suites** — green as of 2026-08-13.
+Backend total: **167 tests, 167 pass, 15 suites** — green as of 2026-08-14.
 
 Until then the suite reported 89 pass / 17 fail. All 17 were stale test-side
 assumptions rather than product bugs, and 15 of them were a regression on the
@@ -133,11 +133,11 @@ page-level behaviour (forms, tables, dialogs, data fetching).
 
 | Gap | Impact | Effort |
 |---|---|---|
-| Backend i18n is a 1-string stub | `src/i18n/catalogs/en.js` holds 3 keys and exactly one route (`groups.fetchFailed`) calls `t()`; ~114 raw error strings remain. Meanwhile Settings exposes a "notification language" control and `contentLanguage` middleware negotiates a locale — the plumbing is in place, the content is not. | Medium |
-| Alerts are English-only | No alert path reads `workspace.locale`, so an Arabic workspace still receives English email/WhatsApp/PDF. This is what the Settings control actually promises. | Medium |
 | `db/` is stale but still present | `db/schema.sql` + `db/migrations/` describe the pre-rename schema. The README and runbook both warn against them, but leaving them in the tree invites a wrong `psql` run. | Trivial — delete or move under `docs/history/`. |
 | Unused dependency | `next-themes` is in `frontend/package.json` but `ui/sonner.jsx` explicitly notes the app has no theme provider. | Trivial |
 | No code splitting | Single ~1.15 MB / 333 KB gzip JS chunk (Recharts + all Radix in the entry bundle); Vite warns on every build. | Small — lazy-load charts and admin routes. |
+| Node 20 is EOL | CI pins it, `Dockerfile` uses `node:20-alpine`, `engines` says `>=20`. Maintenance ended April 2026. Bumping to 22 LTS touches base images and the engines field. | Small, but a platform decision worth timing deliberately. |
+| Weekly PDF is English-only | Deliberate — see Alert localization above. Revisit only if Arabic PDFs are asked for; it needs an embedded TTF plus shaping plus bidi. | Medium |
 
 ### P2 — growth & polish
 
@@ -199,4 +199,6 @@ Two operational gaps closed since: the frontend's 45 tests now gate CI (they pre
 
 What stands between here and paying customers is deployment, and it is now written down rather than improvised — [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) covers host provisioning, the Supabase checklist, the Caddy changes needed for TLS to work at all, every env var, and a numbered end-to-end verification of the payment → monitoring → alert path against real services. Two things in it are not optional: **rotate the `service_role` key that was committed in `.env.example`** (the file is scrubbed now, but git history keeps the value), and fix the `Caddyfile`/compose port mapping, because as shipped Caddy serves plain HTTP and will never request a certificate.
 
-The one genuine remaining product gap is that the Arabic story stops at the browser: backend errors and all outbound alerts are still English despite a settings control that implies otherwise.
+The one genuine remaining product gap is closed: the API surface and both real-time alert channels now render in the right language. Backend errors follow the caller's UI locale; incident emails and WhatsApp captions follow the workspace's notification language, which is the setting Settings actually exposes. The weekly PDF stays English, deliberately and for a documented reason.
+
+What is left is deployment plus housekeeping — nothing in the tree blocks a launch.
