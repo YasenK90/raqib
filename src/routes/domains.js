@@ -8,6 +8,7 @@ const { getPlan } = require('../config/plans');
 const { validateTargetUrl } = require('../worker/ssrf');
 const { domainCheckQueue } = require('../worker/queue');
 const { logger } = require('../config/logger');
+const { t } = require('../i18n');
 const redis = require('../config/redis');
 
 const log = logger.child({ component: 'domains' });
@@ -60,7 +61,10 @@ router.get('/', async (req, res) => {
         });
     } catch (err) {
         log.error({ err }, 'List error');
-        return res.status(500).json({ error: 'Failed to fetch domains.' });
+        return res.status(500).json({
+            error: 'DomainsFetchFailed',
+            message: t('errors.domains.fetchFailed', req.locale)
+        });
     }
 });
 
@@ -86,13 +90,19 @@ router.get('/:id', async (req, res) => {
             .single();
 
         if (error || !domain) {
-            return res.status(404).json({ error: 'Domain not found.' });
+            return res.status(404).json({
+                error: 'DomainNotFound',
+                message: t('errors.domains.notFound', req.locale)
+            });
         }
 
         return res.status(200).json({ success: true, domain });
     } catch (err) {
         log.error({ err }, 'Get error');
-        return res.status(500).json({ error: 'Failed to fetch domain.' });
+        return res.status(500).json({
+            error: 'DomainFetchFailed',
+            message: t('errors.domains.fetchOneFailed', req.locale)
+        });
     }
 });
 
@@ -105,7 +115,8 @@ router.post('/', async (req, res) => {
 
         if (!url) {
             return res.status(400).json({
-                error: 'url is required.'
+                error: 'UrlRequired',
+                message: t('errors.domains.urlRequired', req.locale)
             });
         }
 
@@ -113,10 +124,16 @@ router.post('/', async (req, res) => {
         try {
             const parsed = new URL(url);
             if (!['http:', 'https:'].includes(parsed.protocol)) {
-                return res.status(400).json({ error: 'Only HTTP/HTTPS URLs are allowed.' });
+                return res.status(400).json({
+                    error: 'SchemeNotAllowed',
+                    message: t('errors.domains.schemeNotAllowed', req.locale)
+                });
             }
         } catch {
-            return res.status(400).json({ error: 'Invalid URL format.' });
+            return res.status(400).json({
+                error: 'InvalidUrl',
+                message: t('errors.domains.invalidUrl', req.locale)
+            });
         }
 
         const workspace = req.workspace;
@@ -124,7 +141,8 @@ router.post('/', async (req, res) => {
         // Gate: reject if subscription is past_due or canceled
         if (['past_due', 'canceled'].includes(workspace.subscription_status)) {
             return res.status(403).json({
-                error: 'Your subscription is inactive. Please update your billing to add domains.'
+                error: 'SubscriptionInactive',
+                message: t('errors.domains.subscriptionInactive', req.locale)
             });
         }
 
@@ -161,7 +179,10 @@ router.post('/', async (req, res) => {
 
         if (insertErr) {
             if (insertErr.code === '23505') {    // unique violation
-                return res.status(409).json({ error: 'This domain is already being monitored.' });
+                return res.status(409).json({
+                    error: 'DomainAlreadyExists',
+                    message: t('errors.domains.alreadyExists', req.locale)
+                });
             }
             throw insertErr;
         }
@@ -169,7 +190,10 @@ router.post('/', async (req, res) => {
         return res.status(201).json({ success: true, domain });
     } catch (err) {
         log.error({ err }, 'Create error');
-        return res.status(500).json({ error: 'Failed to add domain.' });
+        return res.status(500).json({
+            error: 'DomainCreateFailed',
+            message: t('errors.domains.createFailed', req.locale)
+        });
     }
 });
 
@@ -189,7 +213,10 @@ router.patch('/:id', async (req, res) => {
         }
 
         if (Object.keys(updates).length === 0) {
-            return res.status(400).json({ error: 'No valid fields to update.' });
+            return res.status(400).json({
+                error: 'NoFieldsToUpdate',
+                message: t('errors.domains.noFieldsToUpdate', req.locale)
+            });
         }
 
         // SSRF validation when URL is being changed
@@ -197,7 +224,10 @@ router.patch('/:id', async (req, res) => {
             try {
                 const parsed = new URL(updates.url);
                 if (!['http:', 'https:'].includes(parsed.protocol)) {
-                    return res.status(400).json({ error: 'Only HTTP/HTTPS URLs are allowed.' });
+                    return res.status(400).json({
+                    error: 'SchemeNotAllowed',
+                    message: t('errors.domains.schemeNotAllowed', req.locale)
+                });
                 }
                 updates.url = updates.url.replace(/\/+$/, '');
                 await validateTargetUrl(updates.url);
@@ -210,7 +240,10 @@ router.patch('/:id', async (req, res) => {
         if (updates.check_interval !== undefined) {
             const interval = Number(updates.check_interval);
             if (!Number.isFinite(interval) || !Number.isInteger(interval) || interval < 30 || interval > 86400) {
-                return res.status(400).json({ error: 'check_interval must be an integer between 30 and 86400 seconds.' });
+                return res.status(400).json({
+                    error: 'InvalidCheckInterval',
+                    message: t('errors.domains.invalidInterval', req.locale)
+                });
             }
             updates.check_interval = interval;
             const { data: membership } = await supabaseAdmin
@@ -238,13 +271,19 @@ router.patch('/:id', async (req, res) => {
             .single();
 
         if (error || !domain) {
-            return res.status(404).json({ error: 'Domain not found.' });
+            return res.status(404).json({
+                error: 'DomainNotFound',
+                message: t('errors.domains.notFound', req.locale)
+            });
         }
 
         return res.status(200).json({ success: true, domain });
     } catch (err) {
         log.error({ err }, 'Update error');
-        return res.status(500).json({ error: 'Failed to update domain.' });
+        return res.status(500).json({
+            error: 'DomainUpdateFailed',
+            message: t('errors.domains.updateFailed', req.locale)
+        });
     }
 });
 
@@ -262,10 +301,13 @@ router.delete('/:id', async (req, res) => {
 
         if (error) throw error;
 
-        return res.status(200).json({ success: true, message: 'Domain removed.' });
+        return res.status(200).json({ success: true, message: t('messages.domains.removed', req.locale) });
     } catch (err) {
         log.error({ err }, 'Delete error');
-        return res.status(500).json({ error: 'Failed to delete domain.' });
+        return res.status(500).json({
+            error: 'DomainDeleteFailed',
+            message: t('errors.domains.deleteFailed', req.locale)
+        });
     }
 });
 
@@ -289,11 +331,17 @@ router.post('/:id/check', rateLimiter('strict'), async (req, res) => {
             .single();
 
         if (fetchErr || !domain) {
-            return res.status(404).json({ error: 'Domain not found.' });
+            return res.status(404).json({
+                error: 'DomainNotFound',
+                message: t('errors.domains.notFound', req.locale)
+            });
         }
 
         if (!domain.is_active) {
-            return res.status(400).json({ error: 'Domain is paused. Activate it before running a check.' });
+            return res.status(400).json({
+                error: 'DomainPaused',
+                message: t('errors.domains.paused', req.locale)
+            });
         }
 
         // ── Queue size cap — prevent BullMQ flooding ────────────────────
@@ -302,14 +350,18 @@ router.post('/:id/check', rateLimiter('strict'), async (req, res) => {
             if (queueSize >= MAX_QUEUE_SIZE) {
                 log.warn({ queueSize }, 'Queue full, rejecting manual check');
                 return res.status(503).json({
-                    error: 'System is busy processing checks. Please try again later.',
+                    error: 'QueueBusy',
+                    message: t('errors.domains.queueBusy', req.locale),
                     retry_after: 60
                 });
             }
         } catch (queueErr) {
             // If we can't check queue size, fail closed
             log.error({ err: queueErr }, 'Queue size check failed, rejecting request');
-            return res.status(503).json({ error: 'Service temporarily unavailable.' });
+            return res.status(503).json({
+                error: 'ServiceUnavailable',
+                message: t('errors.domains.serviceUnavailable', req.locale)
+            });
         }
 
         // ── Per-domain cooldown — fail closed when Redis is down ────────
@@ -325,7 +377,10 @@ router.post('/:id/check', rateLimiter('strict'), async (req, res) => {
             }
         } catch (redisErr) {
             log.warn({ err: redisErr }, 'Redis unavailable for cooldown check, failing closed');
-            return res.status(503).json({ error: 'Service temporarily unavailable. Please try again later.' });
+            return res.status(503).json({
+                error: 'ServiceUnavailable',
+                message: t('errors.domains.serviceUnavailable', req.locale)
+            });
         }
 
         // ── Per-workspace throttle — max N manual checks per window ─────
@@ -344,7 +399,10 @@ router.post('/:id/check', rateLimiter('strict'), async (req, res) => {
             }
         } catch (redisErr) {
             log.warn({ err: redisErr }, 'Redis unavailable for workspace throttle, failing closed');
-            return res.status(503).json({ error: 'Service temporarily unavailable. Please try again later.' });
+            return res.status(503).json({
+                error: 'ServiceUnavailable',
+                message: t('errors.domains.serviceUnavailable', req.locale)
+            });
         }
 
         // SSRF validation before enqueuing
@@ -377,11 +435,14 @@ router.post('/:id/check', rateLimiter('strict'), async (req, res) => {
         return res.status(202).json({
             success: true,
             job_id: job.id,
-            message: 'Check enqueued. Results will appear in the incidents list shortly.'
+            message: t('messages.domains.checkEnqueued', req.locale)
         });
     } catch (err) {
         log.error({ err, domainId: req.params.id }, 'Manual check error');
-        return res.status(500).json({ error: 'Failed to enqueue domain check.' });
+        return res.status(500).json({
+            error: 'DomainCheckFailed',
+            message: t('errors.domains.checkFailed', req.locale)
+        });
     }
 });
 
@@ -400,7 +461,10 @@ router.get('/:id/uptime', async (req, res) => {
             .single();
 
         if (domainErr || !domain) {
-            return res.status(404).json({ error: 'Domain not found.' });
+            return res.status(404).json({
+                error: 'DomainNotFound',
+                message: t('errors.domains.notFound', req.locale)
+            });
         }
 
         // Fetch downtime incidents for the last 30 days
@@ -458,7 +522,10 @@ router.get('/:id/uptime', async (req, res) => {
         return res.status(200).json({ success: true, days });
     } catch (err) {
         log.error({ err, domainId: req.params.id }, 'Uptime history error');
-        return res.status(500).json({ error: 'Failed to fetch uptime history.' });
+        return res.status(500).json({
+            error: 'UptimeFetchFailed',
+            message: t('errors.domains.uptimeFailed', req.locale)
+        });
     }
 });
 

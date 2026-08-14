@@ -1,5 +1,7 @@
 'use strict';
 
+const { t } = require('../i18n');
+
 /**
  * Admin authorization middleware.
  * Checks if the authenticated user's email is in the ADMIN_EMAILS env var.
@@ -14,7 +16,7 @@ function requireAdmin(req, res, next) {
     if (!req.user || !req.user.email) {
         return res.status(401).json({
             error: 'Unauthorized',
-            message: 'Authentication required.'
+            message: t('errors.auth.missingToken', req.locale)
         });
     }
 
@@ -23,7 +25,7 @@ function requireAdmin(req, res, next) {
     if (!adminEmails.includes(userEmail)) {
         return res.status(403).json({
             error: 'Forbidden',
-            message: 'Admin access required.'
+            message: t('errors.auth.adminOnly', req.locale)
         });
     }
 

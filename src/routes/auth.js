@@ -5,7 +5,7 @@ const { supabaseAdmin, supabaseAuth } = require('../config/supabase');
 const { requireAuth, stampSession } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
 const { logger } = require('../config/logger');
-const { SUPPORTED_LOCALES } = require('../i18n');
+const { t, SUPPORTED_LOCALES } = require('../i18n');
 
 const log = logger.child({ component: 'auth' });
 const router = express.Router();
@@ -26,14 +26,14 @@ router.post('/signup', rateLimiter('strict'), async (req, res) => {
         if (!email || !password || !workspace_name) {
             return res.status(400).json({
                 error: 'Bad Request',
-                message: 'email, password, and workspace_name are required.'
+                message: t('errors.auth.credentialsRequired', req.locale)
             });
         }
 
         if (password.length < 8) {
             return res.status(400).json({
                 error: 'Bad Request',
-                message: 'Password must be at least 8 characters.'
+                message: t('errors.auth.passwordTooShort', req.locale)
             });
         }
 
@@ -50,7 +50,7 @@ router.post('/signup', rateLimiter('strict'), async (req, res) => {
             if (authError.message.includes('already registered')) {
                 return res.status(409).json({
                     error: 'Conflict',
-                    message: 'An account with this email already exists.'
+                    message: t('errors.auth.emailTaken', req.locale)
                 });
             }
             throw authError;
@@ -110,7 +110,7 @@ router.post('/signup', rateLimiter('strict'), async (req, res) => {
         log.error({ err }, 'Signup error');
         return res.status(500).json({
             error: 'Registration Failed',
-            message: 'Unable to create account. Please try again.'
+            message: t('errors.auth.signupFailed', req.locale)
         });
     }
 });
@@ -125,7 +125,7 @@ router.post('/login', rateLimiter('strict'), async (req, res) => {
         if (!email || !password) {
             return res.status(400).json({
                 error: 'Bad Request',
-                message: 'email and password are required.'
+                message: t('errors.auth.loginRequired', req.locale)
             });
         }
 
@@ -137,7 +137,7 @@ router.post('/login', rateLimiter('strict'), async (req, res) => {
         if (error) {
             return res.status(401).json({
                 error: 'Unauthorized',
-                message: 'Invalid email or password.'
+                message: t('errors.auth.invalidCredentials', req.locale)
             });
         }
 
@@ -173,7 +173,7 @@ router.post('/login', rateLimiter('strict'), async (req, res) => {
         log.error({ err }, 'Login error');
         return res.status(500).json({
             error: 'Login Failed',
-            message: 'Unable to sign in. Please try again.'
+            message: t('errors.auth.loginFailed', req.locale)
         });
     }
 });
@@ -183,7 +183,7 @@ router.post('/login', rateLimiter('strict'), async (req, res) => {
 // ============================================================================
 router.post('/logout', rateLimiter('standard'), (req, res) => {
     req.session = null;
-    return res.status(200).json({ success: true, message: 'Logged out.' });
+    return res.status(200).json({ success: true, message: t('messages.auth.loggedOut', req.locale) });
 });
 
 // ============================================================================
@@ -195,7 +195,7 @@ router.post('/forgot-password', rateLimiter('strict'), async (req, res) => {
         if (!email || typeof email !== 'string') {
             return res.status(400).json({
                 error: 'Bad Request',
-                message: 'Email is required.'
+                message: t('errors.auth.emailRequired', req.locale)
             });
         }
         const redirectTo = (process.env.FRONTEND_URL || '').replace(/\/$/, '') + '/login?reset=success';
@@ -211,11 +211,14 @@ router.post('/forgot-password', rateLimiter('strict'), async (req, res) => {
         }
         return res.status(200).json({
             success: true,
-            message: 'If an account exists for this email, you will receive a password reset link.'
+            message: t('messages.auth.resetLinkSent', req.locale)
         });
     } catch (err) {
         log.error({ err }, 'Forgot password error');
-        return res.status(500).json({ error: 'Failed to send reset email.' });
+        return res.status(500).json({
+            error: 'PasswordResetFailed',
+            message: t('errors.auth.resetFailed', req.locale)
+        });
     }
 });
 
@@ -229,7 +232,7 @@ router.post('/refresh', rateLimiter('strict'), async (req, res) => {
         if (!refreshToken) {
             return res.status(401).json({
                 error: 'Unauthorized',
-                message: 'No refresh token available. Please log in again.'
+                message: t('errors.auth.noRefreshToken', req.locale)
             });
         }
 
@@ -241,7 +244,7 @@ router.post('/refresh', rateLimiter('strict'), async (req, res) => {
             req.session = null;
             return res.status(401).json({
                 error: 'Token Expired',
-                message: 'Session expired. Please log in again.'
+                message: t('errors.auth.refreshFailed', req.locale)
             });
         }
 
@@ -254,7 +257,10 @@ router.post('/refresh', rateLimiter('strict'), async (req, res) => {
         });
     } catch (err) {
         log.error({ err }, 'Refresh error');
-        return res.status(500).json({ error: 'Token refresh failed.' });
+        return res.status(500).json({
+            error: 'TokenRefreshFailed',
+            message: t('errors.auth.refreshFailed', req.locale)
+        });
     }
 });
 
@@ -294,7 +300,10 @@ router.get('/me', rateLimiter('standard'), requireAuth, async (req, res) => {
         });
     } catch (err) {
         log.error({ err }, 'Me error');
-        return res.status(500).json({ error: 'Failed to fetch profile.' });
+        return res.status(500).json({
+            error: 'ProfileFetchFailed',
+            message: t('errors.auth.profileFetchFailed', req.locale)
+        });
     }
 });
 
@@ -311,7 +320,10 @@ router.get('/workspaces', rateLimiter('standard'), requireAuth, async (req, res)
 
         if (error) {
             log.error({ err: error }, 'Failed to fetch workspaces');
-            return res.status(500).json({ error: 'Failed to fetch workspaces.' });
+            return res.status(500).json({
+                error: 'WorkspacesFetchFailed',
+                message: t('errors.auth.workspacesFetchFailed', req.locale)
+            });
         }
 
         const workspaces = (memberships || [])
@@ -328,7 +340,10 @@ router.get('/workspaces', rateLimiter('standard'), requireAuth, async (req, res)
         return res.status(200).json({ success: true, workspaces });
     } catch (err) {
         log.error({ err }, 'Workspaces list error');
-        return res.status(500).json({ error: 'Failed to fetch workspaces.' });
+        return res.status(500).json({
+                error: 'WorkspacesFetchFailed',
+                message: t('errors.auth.workspacesFetchFailed', req.locale)
+            });
     }
 });
 
@@ -345,12 +360,18 @@ router.patch('/workspace', requireAuth, async (req, res) => {
             }
         }
         if (Object.keys(updates).length === 0) {
-            return res.status(400).json({ error: 'No valid fields to update.' });
+            return res.status(400).json({
+                error: 'NoFieldsToUpdate',
+                message: t('errors.auth.noFieldsToUpdate', req.locale)
+            });
         }
         // locale drives notification rendering, so an unsupported value would
         // silently fall back at send time. Reject it here instead.
         if (updates.locale !== undefined && !SUPPORTED_LOCALES.includes(updates.locale)) {
-            return res.status(400).json({ error: 'Unsupported locale.' });
+            return res.status(400).json({
+                error: 'UnsupportedLocale',
+                message: t('errors.auth.unsupportedLocale', req.locale)
+            });
         }
 
         // Get workspace via membership (must be owner or admin)
@@ -363,7 +384,10 @@ router.patch('/workspace', requireAuth, async (req, res) => {
             .single();
 
         if (memberErr || !membership) {
-            return res.status(403).json({ error: 'You do not have permission to update this workspace.' });
+            return res.status(403).json({
+                error: 'CannotUpdateWorkspace',
+                message: t('errors.auth.cannotUpdateWorkspace', req.locale)
+            });
         }
 
         const { data: workspace, error } = await supabaseAdmin
@@ -375,12 +399,18 @@ router.patch('/workspace', requireAuth, async (req, res) => {
 
         if (error) throw error;
         if (!workspace) {
-            return res.status(404).json({ error: 'Workspace not found.' });
+            return res.status(404).json({
+                error: 'WorkspaceNotFound',
+                message: t('errors.admin.workspaceNotFound', req.locale)
+            });
         }
         return res.status(200).json({ success: true, workspace });
     } catch (err) {
         log.error({ err }, 'Update workspace error');
-        return res.status(500).json({ error: 'Failed to update workspace.' });
+        return res.status(500).json({
+            error: 'WorkspaceUpdateFailed',
+            message: t('errors.auth.workspaceUpdateFailed', req.locale)
+        });
     }
 });
 
@@ -392,10 +422,16 @@ router.patch('/profile', requireAuth, async (req, res) => {
         const { locale } = req.body;
 
         if (locale === undefined) {
-            return res.status(400).json({ error: 'No valid fields to update.' });
+            return res.status(400).json({
+                error: 'NoFieldsToUpdate',
+                message: t('errors.auth.noFieldsToUpdate', req.locale)
+            });
         }
         if (!SUPPORTED_LOCALES.includes(locale)) {
-            return res.status(400).json({ error: 'Unsupported locale.' });
+            return res.status(400).json({
+                error: 'UnsupportedLocale',
+                message: t('errors.auth.unsupportedLocale', req.locale)
+            });
         }
 
         // Scoped to req.user.id, so a caller can only ever update their own row.
@@ -409,13 +445,19 @@ router.patch('/profile', requireAuth, async (req, res) => {
 
         if (error) throw error;
         if (!profile) {
-            return res.status(404).json({ error: 'Profile not found.' });
+            return res.status(404).json({
+                error: 'ProfileNotFound',
+                message: t('errors.auth.profileNotFound', req.locale)
+            });
         }
 
         return res.status(200).json({ success: true, profile });
     } catch (err) {
         log.error({ err }, 'Update profile error');
-        return res.status(500).json({ error: 'Failed to update profile.' });
+        return res.status(500).json({
+            error: 'ProfileUpdateFailed',
+            message: t('errors.auth.profileUpdateFailed', req.locale)
+        });
     }
 });
 

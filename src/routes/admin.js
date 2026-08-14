@@ -6,6 +6,7 @@ const { requireAuth } = require('../middleware/auth');
 const { requireAdmin } = require('../middleware/adminAuth');
 const { rateLimiter } = require('../middleware/rateLimiter');
 const { logger } = require('../config/logger');
+const { t } = require('../i18n');
 
 const log = logger.child({ component: 'admin' });
 const router = express.Router();
@@ -96,7 +97,10 @@ router.get('/stats', async (req, res) => {
         });
     } catch (err) {
         log.error({ err }, 'Stats error');
-        return res.status(500).json({ error: 'Failed to fetch admin stats.' });
+        return res.status(500).json({
+            error: 'AdminStatsFailed',
+            message: t('errors.admin.statsFailed', req.locale)
+        });
     }
 });
 
@@ -130,7 +134,10 @@ router.get('/workspaces', async (req, res) => {
         return res.json({ success: true, workspaces: enriched });
     } catch (err) {
         log.error({ err }, 'List workspaces error');
-        return res.status(500).json({ error: 'Failed to list workspaces.' });
+        return res.status(500).json({
+            error: 'AdminWorkspacesFailed',
+            message: t('errors.admin.workspacesFailed', req.locale)
+        });
     }
 });
 
@@ -146,7 +153,10 @@ router.get('/workspaces/:id', async (req, res) => {
             .single();
 
         if (error || !workspace) {
-            return res.status(404).json({ error: 'Workspace not found.' });
+            return res.status(404).json({
+                error: 'WorkspaceNotFound',
+                message: t('errors.admin.workspaceNotFound', req.locale)
+            });
         }
 
         // Get domains for this workspace
@@ -179,7 +189,10 @@ router.get('/workspaces/:id', async (req, res) => {
         });
     } catch (err) {
         log.error({ err }, 'Get workspace error');
-        return res.status(500).json({ error: 'Failed to get workspace.' });
+        return res.status(500).json({
+            error: 'AdminWorkspaceFetchFailed',
+            message: t('errors.admin.workspaceFetchFailed', req.locale)
+        });
     }
 });
 
@@ -198,7 +211,10 @@ router.patch('/workspaces/:id', async (req, res) => {
         }
 
         if (Object.keys(updates).length === 0) {
-            return res.status(400).json({ error: 'No valid fields to update.' });
+            return res.status(400).json({
+                error: 'NoFieldsToUpdate',
+                message: t('errors.admin.noFieldsToUpdate', req.locale)
+            });
         }
 
         const { data: workspace, error } = await supabaseAdmin
@@ -213,7 +229,10 @@ router.patch('/workspaces/:id', async (req, res) => {
         return res.json({ success: true, workspace });
     } catch (err) {
         log.error({ err }, 'Update workspace error');
-        return res.status(500).json({ error: 'Failed to update workspace.' });
+        return res.status(500).json({
+            error: 'AdminWorkspaceUpdateFailed',
+            message: t('errors.admin.workspaceUpdateFailed', req.locale)
+        });
     }
 });
 
@@ -268,7 +287,10 @@ router.get('/domains', async (req, res) => {
         });
     } catch (err) {
         log.error({ err }, 'List domains error');
-        return res.status(500).json({ error: 'Failed to list domains.' });
+        return res.status(500).json({
+            error: 'AdminDomainsFailed',
+            message: t('errors.admin.domainsFailed', req.locale)
+        });
     }
 });
 
@@ -328,7 +350,10 @@ router.get('/incidents', async (req, res) => {
         });
     } catch (err) {
         log.error({ err }, 'List incidents error');
-        return res.status(500).json({ error: 'Failed to list incidents.' });
+        return res.status(500).json({
+            error: 'AdminIncidentsFailed',
+            message: t('errors.admin.incidentsFailed', req.locale)
+        });
     }
 });
 

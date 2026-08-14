@@ -8,6 +8,7 @@ const { validateTargetUrl } = require('../worker/ssrf');
 const { captureScreenshot } = require('../worker/puppeteer');
 const { computeHash } = require('../native/index');
 const { logger } = require('../config/logger');
+const { t } = require('../i18n');
 
 const log = logger.child({ component: 'baselines' });
 const router = express.Router();
@@ -31,7 +32,10 @@ router.get('/:domainId', async (req, res) => {
             .single();
 
         if (error || !domain) {
-            return res.status(404).json({ error: 'Domain not found in this workspace.' });
+            return res.status(404).json({
+                error: 'DomainNotFound',
+                message: t('errors.domains.notFound', req.locale)
+            });
         }
 
         return res.status(200).json({
@@ -49,7 +53,10 @@ router.get('/:domainId', async (req, res) => {
         });
     } catch (err) {
         log.error({ err, domainId: req.params.domainId }, 'Get baseline error');
-        return res.status(500).json({ error: 'Failed to fetch baseline.' });
+        return res.status(500).json({
+            error: 'BaselineFetchFailed',
+            message: t('errors.baselines.fetchFailed', req.locale)
+        });
     }
 });
 
@@ -70,7 +77,10 @@ router.post('/:domainId/reset', requireRole('owner', 'admin'), async (req, res) 
             .single();
 
         if (fetchErr || !domain) {
-            return res.status(404).json({ error: 'Domain not found in this workspace.' });
+            return res.status(404).json({
+                error: 'DomainNotFound',
+                message: t('errors.domains.notFound', req.locale)
+            });
         }
 
         // SSRF guard
@@ -134,7 +144,10 @@ router.post('/:domainId/reset', requireRole('owner', 'admin'), async (req, res) 
         });
     } catch (err) {
         log.error({ err, domainId: req.params.domainId }, 'Reset baseline error');
-        return res.status(500).json({ error: 'Failed to reset baseline.' });
+        return res.status(500).json({
+            error: 'BaselineResetFailed',
+            message: t('errors.baselines.resetFailed', req.locale)
+        });
     }
 });
 

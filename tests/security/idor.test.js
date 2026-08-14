@@ -376,7 +376,10 @@ describe('IDOR / Cross-Workspace Isolation', () => {
                 .send({ locale: 'fr' });
 
             expect(res.status).toBe(400);
-            expect(res.body.error).toBe('Unsupported locale.');
+            // Prose moved to `message` when the API was localised; `error` is now
+            // a stable code so clients can branch on it in any language.
+            expect(res.body.error).toBe('UnsupportedLocale');
+            expect(res.body.message).toBe('Unsupported locale.');
         });
 
         it('rejects a profile update without auth', async () => {

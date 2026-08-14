@@ -437,7 +437,23 @@ docker compose exec api node -e "
 "
 ```
 
-**Pass:** a white-labeled PDF arrives by email.
+**Pass:** a white-labeled PDF arrives by email. It is English regardless of the
+workspace's notification language — see the known-gaps table below.
+
+### 8.10 Alert language follows the workspace setting
+
+1. **Settings → Notification language → العربية.** This is the *workspace*
+   control, not the personal UI-language one directly above it; they are
+   deliberately separate, because a shared inbox has one language.
+2. Trigger a downtime incident again (§8.4).
+3. **Pass:** the incident email arrives in Arabic, right-aligned, with the
+   domain and timestamp still reading left-to-right rather than transposed. The
+   WhatsApp caption is Arabic too.
+4. **Pass:** the URL in the email is the real hostname. If bidi isolation were
+   missing, `example.com/login` would render with its parts reordered — the
+   reader would see a different address than the one that went down, which is
+   worse than an untranslated alert.
+5. Set it back to English and confirm the next alert follows.
 
 ---
 
@@ -488,7 +504,7 @@ These are real and worth knowing before customers hit them:
 | Gap | Consequence |
 |---|---|
 | No screenshot retention policy | Storage grows without bound. Prune old `incidents/` objects periodically. |
-| Backend errors and all alerts are English-only | The Settings page offers an Arabic notification language, but the backend does not honour it yet. Arabic-preferring customers get English email/WhatsApp/PDF. |
+| Weekly PDF report is English-only | Incident emails and WhatsApp captions follow the workspace's notification language; the PDF does not. PDFKit's built-in fonts silently drop Arabic, and rendering it properly needs an embedded TTF plus Arabic shaping and bidi reordering. See the note at the top of `src/alerts/pdfReport.js`. Arabic-preferring customers get an English PDF, not a broken one. |
 | Single host, single region | One VPS is a single point of failure, and checks originate from one network vantage point (occasional false-positive downtime). |
 
 **Worker liveness is covered** — point an uptime monitor at
@@ -545,6 +561,7 @@ Copy this into an issue and tick it off.
 - [ ] 8.7 plan limit enforced
 - [ ] 8.8 cross-workspace access denied
 - [ ] 8.9 weekly PDF delivered
+- [ ] 8.10 alerts follow the workspace notification language
 - [ ] Backup plan for storage buckets and `.env`
 - [ ] Tap switched to live keys
 

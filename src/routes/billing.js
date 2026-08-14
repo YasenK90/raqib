@@ -8,6 +8,7 @@ const { requireAuth, requireWorkspace, requireRole } = require('../middleware/au
 const { rateLimiter } = require('../middleware/rateLimiter');
 const { PLANS, getPlan, isDowngrade } = require('../config/plans');
 const { logger } = require('../config/logger');
+const { t } = require('../i18n');
 
 const log = logger.child({ component: 'billing' });
 const router = express.Router();
@@ -47,7 +48,10 @@ router.get('/current', requireAuth, requireWorkspace, async (req, res) => {
         });
     } catch (err) {
         log.error({ err }, 'Failed to fetch billing state');
-        return res.status(500).json({ error: 'Failed to fetch billing state.' });
+        return res.status(500).json({
+            error: 'BillingStateFailed',
+            message: t('errors.billing.stateFailed', req.locale)
+        });
     }
 });
 
@@ -60,13 +64,19 @@ router.post('/checkout', requireAuth, requireWorkspace, requireRole('owner'), as
         const { target_tier } = req.body;
 
         if (!target_tier || !getPlan(target_tier)) {
-            return res.status(400).json({ error: 'Invalid target_tier.' });
+            return res.status(400).json({
+                error: 'InvalidTargetTier',
+                message: t('errors.billing.invalidTargetTier', req.locale)
+            });
         }
 
         const ws = req.workspace;
 
         if (target_tier === ws.plan_tier) {
-            return res.status(400).json({ error: 'Already on this plan.' });
+            return res.status(400).json({
+                error: 'AlreadyOnPlan',
+                message: t('errors.billing.alreadyOnPlan', req.locale)
+            });
         }
 
         const targetPlan = getPlan(target_tier);
@@ -85,7 +95,7 @@ router.post('/checkout', requireAuth, requireWorkspace, requireRole('owner'), as
                 success: true,
                 downgrade_scheduled: true,
                 effective_at: ws.current_period_end,
-                message: `Downgrade to ${target_tier} will take effect at the end of your current billing period.`
+                message: t('messages.billing.downgradeScheduled', req.locale, { plan: target_tier })
             });
         }
 
@@ -132,12 +142,19 @@ router.post('/checkout', requireAuth, requireWorkspace, requireRole('owner'), as
         });
     } catch (err) {
         log.error({ err: err.response?.data || err.message }, 'Checkout error');
-        return res.status(500).json({ error: 'Unable to create checkout session.' });
+        return res.status(500).json({
+            error: 'CheckoutFailed',
+            message: t('errors.billing.checkoutFailed', req.locale)
+        });
     }
 });
 
 // ============================================================================
 // POST /api/billing/webhook — Tap Payments async charge notification
+//
+// Every response below is read by Tap, not by a person, so these strings stay
+// English deliberately: they are diagnostic codes for a machine, and there is no
+// authenticated caller on this route, so `req.locale` does not exist.
 // ============================================================================
 router.post('/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
     try {
@@ -299,11 +316,17 @@ router.post('/cancel', requireAuth, requireWorkspace, requireRole('owner'), asyn
         const ws = req.workspace;
 
         if (ws.subscription_status !== 'active') {
-            return res.status(400).json({ error: 'Only active subscriptions can be canceled.' });
+            return res.status(400).json({
+                error: 'OnlyActiveCancellable',
+                message: t('errors.billing.onlyActiveCancellable', req.locale)
+            });
         }
 
         if (ws.cancel_at_period_end) {
-            return res.status(400).json({ error: 'Cancellation already pending.' });
+            return res.status(400).json({
+                error: 'CancellationPending',
+                message: t('errors.billing.cancellationPending', req.locale)
+            });
         }
 
         const { error: updateErr } = await supabaseAdmin
@@ -318,11 +341,14 @@ router.post('/cancel', requireAuth, requireWorkspace, requireRole('owner'), asyn
             success: true,
             cancel_at_period_end: true,
             current_period_end: ws.current_period_end,
-            message: 'Your subscription will be canceled at the end of the current billing period.'
+            message: t('messages.billing.cancelScheduled', req.locale)
         });
     } catch (err) {
         log.error({ err }, 'Cancel error');
-        return res.status(500).json({ error: 'Failed to cancel subscription.' });
+        return res.status(500).json({
+            error: 'CancelFailed',
+            message: t('errors.billing.cancelFailed', req.locale)
+        });
     }
 });
 
@@ -335,7 +361,10 @@ router.post('/reactivate', requireAuth, requireWorkspace, requireRole('owner'), 
         const ws = req.workspace;
 
         if (!ws.cancel_at_period_end) {
-            return res.status(400).json({ error: 'No pending cancellation to undo.' });
+            return res.status(400).json({
+                error: 'NotCancelled',
+                message: t('errors.billing.notCancelled', req.locale)
+            });
         }
 
         const { error: updateErr } = await supabaseAdmin
@@ -349,11 +378,14 @@ router.post('/reactivate', requireAuth, requireWorkspace, requireRole('owner'), 
         return res.status(200).json({
             success: true,
             cancel_at_period_end: false,
-            message: 'Your subscription will continue as normal.'
+            message: t('messages.billing.reactivated', req.locale)
         });
     } catch (err) {
         log.error({ err }, 'Reactivate error');
-        return res.status(500).json({ error: 'Failed to reactivate subscription.' });
+        return res.status(500).json({
+            error: 'ReactivateFailed',
+            message: t('errors.billing.reactivateFailed', req.locale)
+        });
     }
 });
 
@@ -387,7 +419,10 @@ router.get('/invoices', requireAuth, requireWorkspace, async (req, res) => {
         });
     } catch (err) {
         log.error({ err }, 'Invoices fetch error');
-        return res.status(500).json({ error: 'Failed to fetch invoices.' });
+        return res.status(500).json({
+            error: 'InvoicesFetchFailed',
+            message: t('errors.billing.invoicesFailed', req.locale)
+        });
     }
 });
 

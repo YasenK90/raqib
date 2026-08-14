@@ -2,6 +2,7 @@
 
 const axios = require('axios');
 const { logger } = require('../config/logger');
+const { t, DEFAULT_LOCALE } = require('../i18n');
 
 const log = logger.child({ component: 'whatsapp' });
 
@@ -54,11 +55,11 @@ async function sendDefacementAlert(domain, variance, screenshot) {
         return;
     }
 
-    // Lookup workspace WhatsApp number
+    // Lookup workspace WhatsApp number + notification language
     const { supabaseAdmin } = require('../config/supabase');
     const { data: workspace, error } = await supabaseAdmin
         .from('workspaces')
-        .select('whatsapp_number, name')
+        .select('whatsapp_number, name, locale')
         .eq('id', domain.workspace_id)
         .single();
 
@@ -67,11 +68,25 @@ async function sendDefacementAlert(domain, variance, screenshot) {
         return;
     }
 
+    // workspace.locale, not the actor's: one WhatsApp number, one language.
+    const locale = workspace.locale || DEFAULT_LOCALE;
+    const tr = (key, params) => t(key, locale, params);
+    // Gregorian in Dubai time for both locales — operators match these against
+    // server logs, and Latin digits stay legible inside an RTL caption.
+    const timestamp = new Date().toLocaleString(
+        locale === 'ar' ? 'ar-AE-u-ca-gregory-nu-latn' : 'en-AE',
+        { timeZone: 'Asia/Dubai' }
+    );
+
     try {
         // Step 1: Upload screenshot to WhatsApp media
         const mediaId = await uploadMedia(screenshot);
 
-        // Step 2: Send image message with alert caption
+        // Step 2: Send image message with alert caption.
+        // The URL and the percentage are wrapped in U+2066/U+2069 (LTR isolate)
+        // so an RTL caption cannot reorder them — without it, "example.com/a"
+        // and "40.2%" render with their parts transposed in Arabic.
+        const ltr = (s) => (locale === 'ar' ? `⁦${s}⁩` : String(s));
         const messagePayload = {
             messaging_product: 'whatsapp',
             recipient_type: 'individual',
@@ -80,13 +95,12 @@ async function sendDefacementAlert(domain, variance, screenshot) {
             image: {
                 id: mediaId,
                 caption:
-                    `🚨 *DEFACEMENT ALERT*\n\n` +
-                    `*Domain:* ${domain.url}\n` +
-                    `*Variance:* ${variance.toFixed(1)}%\n` +
-                    `*Workspace:* ${workspace.name}\n` +
-                    `*Time:* ${new Date().toLocaleString('en-AE', { timeZone: 'Asia/Dubai' })}\n\n` +
-                    `⚠️ Immediate investigation required. ` +
-                    `The visual fingerprint of this website has changed beyond the safe threshold.`
+                    `🚨 *${tr('alerts.whatsapp.title')}*\n\n` +
+                    `*${tr('alerts.whatsapp.domain')}:* ${ltr(domain.url)}\n` +
+                    `*${tr('alerts.whatsapp.variance')}:* ${ltr(`${variance.toFixed(1)}%`)}\n` +
+                    `*${tr('alerts.whatsapp.workspace')}:* ${workspace.name}\n` +
+                    `*${tr('alerts.whatsapp.time')}:* ${ltr(timestamp)}\n\n` +
+                    `⚠️ ${tr('alerts.whatsapp.action')}`
             }
         };
 
@@ -102,7 +116,7 @@ async function sendDefacementAlert(domain, variance, screenshot) {
             }
         );
 
-        log.info({ to: workspace.whatsapp_number, domain: domain.url }, 'Alert sent');
+        log.info({ to: workspace.whatsapp_number, domain: domain.url, locale }, 'Alert sent');
     } catch (err) {
         log.error({ err: err.response?.data || err.message, domain: domain.url }, 'Failed to send alert');
         throw err;

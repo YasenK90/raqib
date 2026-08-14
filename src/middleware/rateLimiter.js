@@ -1,6 +1,7 @@
 'use strict';
 
 const redis = require('../config/redis');
+const { t } = require('../i18n');
 const { logger } = require('../config/logger');
 
 const log = logger.child({ component: 'rateLimiter' });
@@ -68,7 +69,10 @@ function rateLimiter(preset = 'standard') {
                 if (entry.count > maxTokens) {
                     const retryAfter = Math.ceil((60000 - (now - entry.start)) / 1000);
                     res.set('Retry-After', String(retryAfter));
-                    return res.status(429).json({ error: 'Too Many Requests', message: `Rate limit exceeded. Retry after ${retryAfter}s.` });
+                    return res.status(429).json({
+                        error: 'Too Many Requests',
+                        message: t('errors.generic.rateLimited', req.locale, { seconds: retryAfter })
+                    });
                 }
             } else {
                 inMemoryFallback.set(key, { count: 1, start: now });
@@ -98,7 +102,7 @@ function rateLimiter(preset = 'standard') {
                 res.set('Retry-After', String(Math.ceil(retryAfter / 1000)));
                 return res.status(429).json({
                     error: 'Too Many Requests',
-                    message: `Rate limit exceeded. Retry after ${Math.ceil(retryAfter / 1000)}s.`,
+                    message: t('errors.generic.rateLimited', req.locale, { seconds: Math.ceil(retryAfter / 1000) }),
                     retryAfterMs: retryAfter
                 });
             }
@@ -119,7 +123,7 @@ function rateLimiter(preset = 'standard') {
                     res.set('Retry-After', String(retryAfter));
                     return res.status(429).json({
                         error: 'Too Many Requests',
-                        message: `Rate limit exceeded. Retry after ${retryAfter}s.`
+                        message: t('errors.generic.rateLimited', req.locale, { seconds: retryAfter })
                     });
                 }
             } else {

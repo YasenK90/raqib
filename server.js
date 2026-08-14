@@ -7,6 +7,7 @@ const express = require('express');
 const sessionConfig = require('./src/config/session');
 const { helmetMiddleware, corsMiddleware } = require('./src/middleware/security');
 const { contentLanguage } = require('./src/middleware/contentLanguage');
+const { t } = require('./src/i18n');
 const { logger } = require('./src/config/logger');
 
 const log = logger.child({ component: 'server' });
@@ -93,7 +94,7 @@ app.use('/api', inviteRoutes);
 app.use((req, res) => {
     res.status(404).json({
         error: 'Not Found',
-        message: `Route ${req.method} ${req.path} does not exist.`
+        message: t('errors.generic.notFoundRoute', req.locale)
     });
 });
 
@@ -107,8 +108,9 @@ app.use((err, req, res, _next) => {
     // Never leak stack traces to the client
     res.status(err.status || 500).json({
         error: 'Internal Server Error',
+        // Never leak internals in production; the raw message is a dev aid only.
         message: process.env.NODE_ENV === 'production'
-            ? 'An unexpected error occurred.'
+            ? t('errors.generic.internal', req.locale)
             : err.message
     });
 });

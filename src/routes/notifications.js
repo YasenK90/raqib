@@ -5,6 +5,7 @@ const { supabaseAdmin } = require('../config/supabase');
 const { requireAuth, requireWorkspace } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
 const { logger } = require('../config/logger');
+const { t } = require('../i18n');
 
 const log = logger.child({ component: 'notifications' });
 const router = express.Router();
@@ -53,7 +54,10 @@ router.get('/', async (req, res) => {
         });
     } catch (err) {
         log.error({ err }, 'Fetch notifications error');
-        return res.status(500).json({ error: 'Failed to fetch notifications.' });
+        return res.status(500).json({
+            error: 'NotificationsFetchFailed',
+            message: t('errors.notifications.fetchFailed', req.locale)
+        });
     }
 });
 
@@ -73,7 +77,10 @@ router.put('/read', async (req, res) => {
         return res.status(200).json({ success: true });
     } catch (err) {
         log.error({ err }, 'Mark read error');
-        return res.status(500).json({ error: 'Failed to mark notifications as read.' });
+        return res.status(500).json({
+            error: 'NotificationsMarkReadFailed',
+            message: t('errors.notifications.markReadFailed', req.locale)
+        });
     }
 });
 

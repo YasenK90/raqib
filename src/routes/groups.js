@@ -70,13 +70,19 @@ router.get('/:id', async (req, res) => {
             .single();
 
         if (error || !group) {
-            return res.status(404).json({ error: 'Group not found.' });
+            return res.status(404).json({
+                error: 'GroupNotFound',
+                message: t('errors.groups.notFound', req.locale)
+            });
         }
 
         return res.status(200).json({ success: true, group });
     } catch (err) {
         log.error({ err }, 'Get error');
-        return res.status(500).json({ error: 'Failed to fetch group.' });
+        return res.status(500).json({
+            error: 'GroupFetchFailed',
+            message: t('errors.groups.fetchOneFailed', req.locale)
+        });
     }
 });
 
@@ -88,16 +94,28 @@ router.post('/', async (req, res) => {
         const { name, contact_email, contact_phone, notes } = req.body;
 
         if (!name || typeof name !== 'string' || name.trim().length === 0 || name.length > 255) {
-            return res.status(400).json({ error: 'Group name is required (max 255 characters).' });
+            return res.status(400).json({
+                error: 'GroupNameInvalid',
+                message: t('errors.groups.nameTooLong', req.locale)
+            });
         }
         if (contact_email && (typeof contact_email !== 'string' || contact_email.length > 255)) {
-            return res.status(400).json({ error: 'Email must be 255 characters or fewer.' });
+            return res.status(400).json({
+                error: 'GroupEmailTooLong',
+                message: t('errors.groups.emailTooLong', req.locale)
+            });
         }
         if (contact_phone && (typeof contact_phone !== 'string' || contact_phone.length > 30)) {
-            return res.status(400).json({ error: 'Phone must be 30 characters or fewer.' });
+            return res.status(400).json({
+                error: 'GroupPhoneTooLong',
+                message: t('errors.groups.phoneTooLong', req.locale)
+            });
         }
         if (notes && (typeof notes !== 'string' || notes.length > 5000)) {
-            return res.status(400).json({ error: 'Notes must be 5000 characters or fewer.' });
+            return res.status(400).json({
+                error: 'GroupNotesTooLong',
+                message: t('errors.groups.notesTooLong', req.locale)
+            });
         }
 
         const { data: group, error: insertErr } = await req.userClient
@@ -117,7 +135,10 @@ router.post('/', async (req, res) => {
         return res.status(201).json({ success: true, group });
     } catch (err) {
         log.error({ err }, 'Create error');
-        return res.status(500).json({ error: 'Failed to create group.' });
+        return res.status(500).json({
+            error: 'GroupCreateFailed',
+            message: t('errors.groups.createFailed', req.locale)
+        });
     }
 });
 
@@ -137,31 +158,46 @@ router.patch('/:id', async (req, res) => {
         }
 
         if (Object.keys(updates).length === 0) {
-            return res.status(400).json({ error: 'No valid fields to update.' });
+            return res.status(400).json({
+                error: 'NoFieldsToUpdate',
+                message: t('errors.groups.noFieldsToUpdate', req.locale)
+            });
         }
 
         // Validate field lengths (same constraints as POST)
         if (updates.name !== undefined) {
             if (typeof updates.name !== 'string' || updates.name.trim().length === 0 || updates.name.length > 255) {
-                return res.status(400).json({ error: 'Group name is required (max 255 characters).' });
+                return res.status(400).json({
+                    error: 'GroupNameInvalid',
+                    message: t('errors.groups.nameTooLong', req.locale)
+                });
             }
             updates.name = updates.name.trim();
         }
         if (updates.contact_email !== undefined && updates.contact_email !== null) {
             if (typeof updates.contact_email !== 'string' || updates.contact_email.length > 255) {
-                return res.status(400).json({ error: 'Email must be 255 characters or fewer.' });
+                return res.status(400).json({
+                    error: 'GroupEmailTooLong',
+                    message: t('errors.groups.emailTooLong', req.locale)
+                });
             }
             updates.contact_email = updates.contact_email.trim() || null;
         }
         if (updates.contact_phone !== undefined && updates.contact_phone !== null) {
             if (typeof updates.contact_phone !== 'string' || updates.contact_phone.length > 30) {
-                return res.status(400).json({ error: 'Phone must be 30 characters or fewer.' });
+                return res.status(400).json({
+                    error: 'GroupPhoneTooLong',
+                    message: t('errors.groups.phoneTooLong', req.locale)
+                });
             }
             updates.contact_phone = updates.contact_phone.trim() || null;
         }
         if (updates.notes !== undefined && updates.notes !== null) {
             if (typeof updates.notes !== 'string' || updates.notes.length > 5000) {
-                return res.status(400).json({ error: 'Notes must be 5000 characters or fewer.' });
+                return res.status(400).json({
+                    error: 'GroupNotesTooLong',
+                    message: t('errors.groups.notesTooLong', req.locale)
+                });
             }
         }
 
@@ -173,13 +209,19 @@ router.patch('/:id', async (req, res) => {
             .single();
 
         if (error || !group) {
-            return res.status(404).json({ error: 'Group not found.' });
+            return res.status(404).json({
+                error: 'GroupNotFound',
+                message: t('errors.groups.notFound', req.locale)
+            });
         }
 
         return res.status(200).json({ success: true, group });
     } catch (err) {
         log.error({ err }, 'Update error');
-        return res.status(500).json({ error: 'Failed to update group.' });
+        return res.status(500).json({
+            error: 'GroupUpdateFailed',
+            message: t('errors.groups.updateFailed', req.locale)
+        });
     }
 });
 
@@ -197,10 +239,13 @@ router.delete('/:id', async (req, res) => {
 
         if (error) throw error;
 
-        return res.status(200).json({ success: true, message: 'Group removed.' });
+        return res.status(200).json({ success: true, message: t('messages.groups.removed', req.locale) });
     } catch (err) {
         log.error({ err }, 'Delete error');
-        return res.status(500).json({ error: 'Failed to delete group.' });
+        return res.status(500).json({
+            error: 'GroupDeleteFailed',
+            message: t('errors.groups.deleteFailed', req.locale)
+        });
     }
 });
 

@@ -92,7 +92,11 @@ describe('Domains API Integration', () => {
 
             const res = await request(app).get('/api/domains');
             expect(res.status).toBe(500);
-            expect(res.body.error).toBe('Failed to fetch domains.');
+            // `error` is a stable machine code; `message` carries the localised
+            // prose. Asserting both pins the contract i18n introduced: clients
+            // may switch on the code, users read the message.
+            expect(res.body.error).toBe('DomainsFetchFailed');
+            expect(res.body.message).toBe('Failed to fetch domains.');
         });
     });
 
@@ -140,7 +144,8 @@ describe('Domains API Integration', () => {
                 .send({ group_id: 'grp_1', url: 'not-a-url' });
 
             expect(res.status).toBe(400);
-            expect(res.body.error).toBe('Invalid URL format.');
+            expect(res.body.error).toBe('InvalidUrl');
+            expect(res.body.message).toBe('That does not look like a valid URL.');
         });
 
         it('creates a domain with no group', async () => {
@@ -189,7 +194,8 @@ describe('Domains API Integration', () => {
                 .send({ group_id: 'grp_1' });
 
             expect(res.status).toBe(400);
-            expect(res.body.error).toBe('url is required.');
+            expect(res.body.error).toBe('UrlRequired');
+            expect(res.body.message).toBe('url is required.');
         });
     });
 

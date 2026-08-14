@@ -28,8 +28,32 @@ const transporter = nodemailer.createTransport({
 // PDF GENERATION
 // ============================================================================
 
+// DELIBERATELY ENGLISH-ONLY — this is the one alert channel that does not follow
+// workspace.locale, and the reason is a hard PDFKit constraint rather than an
+// oversight.
+//
+// Verified rather than assumed: PDFKit's built-in Helvetica is WinAnsi-encoded
+// and silently drops Arabic. Rendering Arabic through it throws nothing and
+// produces a PDF containing no Arabic codepoints at all — a blank report, with no
+// error to notice. Fixing it properly needs three things we have not taken on:
+//
+//   1. An embedded Arabic TTF/OTF. The only Arabic face in this repo is
+//      @fontsource's IBM Plex Sans Arabic, which ships woff/woff2 only —
+//      PDFKit cannot embed either format.
+//   2. Arabic shaping. PDFKit does no glyph joining, so even with a font
+//      embedded, letters render isolated instead of connected.
+//   3. Bidi reordering. PDFKit lays text out left-to-right regardless.
+//
+// Shipping 1 without 2 and 3 would produce disconnected, backwards Arabic —
+// worse for an Arabic reader than the English report they get today. So the
+// weekly PDF stays English until it is worth doing properly, and
+// docs/DEPLOYMENT.md says so where a customer-facing promise might otherwise be
+// inferred. Email and WhatsApp alerts DO follow workspace.locale.
+
 /**
  * Generate a white-labeled weekly PDF report for a workspace.
+ *
+ * English-only by design — see the note above.
  *
  * @param {Object} workspace — Workspace record
  * @param {Object[]} domains — Array of domain records with incidents

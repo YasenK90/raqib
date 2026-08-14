@@ -3,7 +3,7 @@
 const crypto = require('crypto');
 const { createUserClient, supabaseAdmin } = require('../config/supabase');
 const { logger } = require('../config/logger');
-const { SUPPORTED_LOCALES, DEFAULT_LOCALE } = require('../i18n');
+const { t, SUPPORTED_LOCALES, DEFAULT_LOCALE } = require('../i18n');
 
 const log = logger.child({ component: 'auth' });
 
@@ -31,9 +31,12 @@ async function requireAuth(req, res, next) {
         // ── Extract JWT from Authorization Header ───────────────────────────
         const authHeader = req.headers.authorization;
         if (!authHeader || !authHeader.startsWith('Bearer ')) {
+            // req.locale is resolved further down this same function, so it is
+            // still undefined here. t() falls back to English, which is correct:
+            // we do not know who the caller is yet, let alone their language.
             return res.status(401).json({
                 error: 'Unauthorized',
-                message: 'Missing or invalid Authorization header.'
+                message: t('errors.auth.malformedAuthHeader', req.locale)
             });
         }
 
@@ -46,7 +49,7 @@ async function requireAuth(req, res, next) {
         if (error || !user) {
             return res.status(401).json({
                 error: 'Unauthorized',
-                message: 'Invalid or expired token.'
+                message: t('errors.auth.invalidToken', req.locale)
             });
         }
 
@@ -78,7 +81,7 @@ async function requireAuth(req, res, next) {
         log.error({ err }, 'Middleware error');
         return res.status(500).json({
             error: 'Internal Server Error',
-            message: 'Authentication service unavailable.'
+            message: t('errors.auth.serviceUnavailable', req.locale)
         });
     }
 }
@@ -104,7 +107,7 @@ async function requireWorkspace(req, res, next) {
         if (!workspaceId) {
             return res.status(400).json({
                 error: 'Bad Request',
-                message: 'X-Workspace-Id header is required.'
+                message: t('errors.auth.workspaceHeaderRequired', req.locale)
             });
         }
 
@@ -113,7 +116,7 @@ async function requireWorkspace(req, res, next) {
         if (!uuidRegex.test(workspaceId)) {
             return res.status(400).json({
                 error: 'Bad Request',
-                message: 'Invalid workspace ID format.'
+                message: t('errors.auth.invalidWorkspaceId', req.locale)
             });
         }
 
@@ -128,7 +131,7 @@ async function requireWorkspace(req, res, next) {
         if (memberErr || !membership) {
             return res.status(403).json({
                 error: 'Forbidden',
-                message: 'You are not a member of this workspace.'
+                message: t('errors.auth.notAMember', req.locale)
             });
         }
 
@@ -142,7 +145,7 @@ async function requireWorkspace(req, res, next) {
         if (wsErr || !workspace) {
             return res.status(404).json({
                 error: 'Not Found',
-                message: 'Workspace not found.'
+                message: t('errors.admin.workspaceNotFound', req.locale)
             });
         }
 
@@ -154,7 +157,7 @@ async function requireWorkspace(req, res, next) {
         log.error({ err }, 'Workspace middleware error');
         return res.status(500).json({
             error: 'Internal Server Error',
-            message: 'Workspace validation failed.'
+            message: t('errors.auth.workspaceValidationFailed', req.locale)
         });
     }
 }
@@ -170,7 +173,7 @@ function requireRole(...roles) {
         if (!req.membership || !roles.includes(req.membership.role)) {
             return res.status(403).json({
                 error: 'Forbidden',
-                message: `This action requires one of: ${roles.join(', ')}.`
+                message: t('errors.auth.insufficientRole', req.locale)
             });
         }
         next();

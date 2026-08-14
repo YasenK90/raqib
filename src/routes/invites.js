@@ -6,6 +6,7 @@ const { supabaseAdmin } = require('../config/supabase');
 const { requireAuth, requireWorkspace, requireRole } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
 const { logger } = require('../config/logger');
+const { t } = require('../i18n');
 
 const log = logger.child({ component: 'invites' });
 const router = express.Router();
@@ -29,7 +30,10 @@ router.post(
             const { email, role } = req.body;
 
             if (!email || typeof email !== 'string') {
-                return res.status(400).json({ error: 'email is required.' });
+                return res.status(400).json({
+                    error: 'EmailRequired',
+                    message: t('errors.invites.emailRequired', req.locale)
+                });
             }
 
             const normalizedEmail = email.trim().toLowerCase();
@@ -40,7 +44,10 @@ router.post(
 
             // Members can only invite other members
             if (req.membership.role === 'admin' && inviteRole === 'admin') {
-                return res.status(403).json({ error: 'Only owners can invite admins.' });
+                return res.status(403).json({
+                    error: 'OwnerOnlyInvitesAdmins',
+                    message: t('errors.invites.ownerOnlyInvitesAdmins', req.locale)
+                });
             }
 
             // Check if user is already a member
@@ -60,7 +67,10 @@ router.post(
                     .maybeSingle();
 
                 if (existingMember) {
-                    return res.status(409).json({ error: 'This user is already a member of this workspace.' });
+                    return res.status(409).json({
+                        error: 'AlreadyMember',
+                        message: t('errors.invites.alreadyMember', req.locale)
+                    });
                 }
             }
 
@@ -75,7 +85,10 @@ router.post(
             if (existingInvite) {
                 // If expired, delete and allow re-invite; otherwise reject
                 if (new Date(existingInvite.expires_at) > new Date()) {
-                    return res.status(409).json({ error: 'An active invitation already exists for this email.' });
+                    return res.status(409).json({
+                        error: 'AlreadyInvited',
+                        message: t('errors.invites.alreadyInvited', req.locale)
+                    });
                 }
                 await supabaseAdmin
                     .from('invitations')
@@ -103,7 +116,10 @@ router.post(
 
             if (insertErr) {
                 if (insertErr.code === '23505') {
-                    return res.status(409).json({ error: 'An invitation already exists for this email.' });
+                    return res.status(409).json({
+                        error: 'AlreadyInvited',
+                        message: t('errors.invites.alreadyInvited', req.locale)
+                    });
                 }
                 throw insertErr;
             }
@@ -126,7 +142,10 @@ router.post(
             });
         } catch (err) {
             log.error({ err }, 'Create invitation error');
-            return res.status(500).json({ error: 'Failed to create invitation.' });
+            return res.status(500).json({
+                error: 'InviteCreateFailed',
+                message: t('errors.invites.createFailed', req.locale)
+            });
         }
     }
 );
@@ -161,7 +180,10 @@ router.get(
             return res.status(200).json({ success: true, invitations: enriched });
         } catch (err) {
             log.error({ err }, 'List invitations error');
-            return res.status(500).json({ error: 'Failed to fetch invitations.' });
+            return res.status(500).json({
+                error: 'InvitesFetchFailed',
+                message: t('errors.invites.fetchFailed', req.locale)
+            });
         }
     }
 );
@@ -179,7 +201,10 @@ router.delete(
     async (req, res) => {
         try {
             if (!UUID_RE.test(req.params.inviteId)) {
-                return res.status(400).json({ error: 'Invalid invite ID format.' });
+                return res.status(400).json({
+                    error: 'InvalidInviteId',
+                    message: t('errors.invites.invalidInviteId', req.locale)
+                });
             }
 
             const { error } = await supabaseAdmin
@@ -191,10 +216,13 @@ router.delete(
             if (error) throw error;
 
             log.info({ inviteId: req.params.inviteId, workspaceId: req.workspace.id }, 'Invitation revoked');
-            return res.status(200).json({ success: true, message: 'Invitation revoked.' });
+            return res.status(200).json({ success: true, message: t('messages.invites.revoked', req.locale) });
         } catch (err) {
             log.error({ err }, 'Revoke invitation error');
-            return res.status(500).json({ error: 'Failed to revoke invitation.' });
+            return res.status(500).json({
+                error: 'InviteRevokeFailed',
+                message: t('errors.invites.revokeFailed', req.locale)
+            });
         }
     }
 );
@@ -212,7 +240,10 @@ router.post(
             const { token } = req.body;
 
             if (!token || typeof token !== 'string') {
-                return res.status(400).json({ error: 'token is required.' });
+                return res.status(400).json({
+                    error: 'TokenRequired',
+                    message: t('errors.invites.tokenRequired', req.locale)
+                });
             }
 
             // Fetch invitation
@@ -223,7 +254,10 @@ router.post(
                 .maybeSingle();
 
             if (fetchErr || !invitation) {
-                return res.status(404).json({ error: 'Invalid or expired invitation.' });
+                return res.status(404).json({
+                    error: 'InvalidInvite',
+                    message: t('errors.invites.invalidToken', req.locale)
+                });
             }
 
             // Check expiry
@@ -234,14 +268,18 @@ router.post(
                     .delete()
                     .eq('id', invitation.id);
 
-                return res.status(410).json({ error: 'This invitation has expired.' });
+                return res.status(410).json({
+                    error: 'InviteExpired',
+                    message: t('errors.invites.expired', req.locale)
+                });
             }
 
             // Verify the accepting user's email matches the invite
             const userEmail = (req.user.email || '').toLowerCase();
             if (userEmail !== invitation.email) {
                 return res.status(403).json({
-                    error: 'This invitation was sent to a different email address.'
+                    error: 'InviteEmailMismatch',
+                    message: t('errors.invites.emailMismatch', req.locale)
                 });
             }
 
@@ -262,7 +300,7 @@ router.post(
 
                 return res.status(200).json({
                     success: true,
-                    message: 'You are already a member of this workspace.',
+                    message: t('errors.invites.selfAlreadyMember', req.locale),
                     workspace_id: invitation.workspace_id
                 });
             }
@@ -286,7 +324,7 @@ router.post(
 
                     return res.status(200).json({
                         success: true,
-                        message: 'You are already a member of this workspace.',
+                        message: t('errors.invites.selfAlreadyMember', req.locale),
                         workspace_id: invitation.workspace_id
                     });
                 }
@@ -314,13 +352,19 @@ router.post(
 
             return res.status(200).json({
                 success: true,
-                message: `You have joined ${workspace?.name || 'the workspace'} as ${invitation.role}.`,
+                message: t('messages.invites.joined', req.locale, {
+                    workspace: workspace?.name || t('messages.invites.workspaceFallback', req.locale),
+                    role: invitation.role
+                }),
                 workspace_id: invitation.workspace_id,
                 role: invitation.role
             });
         } catch (err) {
             log.error({ err }, 'Accept invitation error');
-            return res.status(500).json({ error: 'Failed to accept invitation.' });
+            return res.status(500).json({
+                error: 'InviteAcceptFailed',
+                message: t('errors.invites.acceptFailed', req.locale)
+            });
         }
     }
 );
