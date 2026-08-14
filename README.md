@@ -199,9 +199,10 @@ defacement-monitor/
 Backend: `npm test` runs 11 suites (unit, integration, security) — **124 tests, all
 passing**. Redis and Supabase are mocked, so no live services are required.
 
-Frontend: `cd frontend && npm test` runs 10 Vitest suites (**34 tests, all passing**) —
-locale context, catalog parity, bidi/RTL behaviour, font loading, typography policy, and
-a hardcoded-string guard that fails the build if user-visible copy bypasses `t()`.
+Frontend: `cd frontend && npm test` runs 12 Vitest suites (**45 tests, all passing**) —
+locale context, catalog parity, bidi/RTL behaviour, font loading, typography policy, the
+notification bell, the skip-to-content link, and a hardcoded-string guard that fails the
+build if user-visible copy bypasses `t()`.
 
 If a Jest run hangs past ~180s on open handles from the Redis or Supabase config
 imports, use `npx jest --coverage=false --forceExit`.
@@ -222,11 +223,21 @@ setting. See [CURRENT_STATE.md](CURRENT_STATE.md) for details.
 
 `docker compose up -d` builds and runs five services: `redis`, `api` (Express + billing
 and report crons), `worker` (BullMQ processor), `frontend` (Nginx-served SPA), and
-`caddy` (reverse proxy with automatic Let's Encrypt TLS — replace `YOUR_DOMAIN_HERE` in
-`Caddyfile`). GitHub Actions (`.github/workflows/ci.yml`) lints and tests the backend,
-lints and builds the frontend, and verifies both Docker images build.
+`caddy` (reverse proxy). GitHub Actions (`.github/workflows/ci.yml`) lints and tests the
+backend, lints and builds the frontend, and verifies both Docker images build.
 
-Full walkthrough: [LOCAL_DEPLOYMENT_GUIDE.md](LOCAL_DEPLOYMENT_GUIDE.md).
+**For production, follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)** — a step-by-step
+runbook covering host provisioning, the Supabase checklist, TLS setup, every environment
+variable, and an end-to-end verification of the payment → monitoring → alert path against
+real services.
+
+> ⚠️ Two prerequisites are easy to miss. `.env.example` currently contains a **real
+> Supabase `service_role` key** that must be rotated (it bypasses RLS). And the shipped
+> `Caddyfile` uses a hostname-less `:80` block with only port 80 mapped, so Caddy serves
+> plain HTTP and never requests a certificate until you name your domain and map 443.
+> These are Step 0 and Step 3 of the runbook.
+
+Local Docker walkthrough: [LOCAL_DEPLOYMENT_GUIDE.md](LOCAL_DEPLOYMENT_GUIDE.md).
 Security posture: [THREAT_MODEL.md](THREAT_MODEL.md).
 
 ## Roadmap

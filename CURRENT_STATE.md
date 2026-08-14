@@ -1,13 +1,13 @@
 # Current State — Sentinel (Defacement & Uptime Monitor)
 
-> Snapshot updated **2026-08-13**. The dossier UI / groups / i18n work has been
-> **merged into `main`** (fast-forward, 58 commits from `feat/ui-redesign`). `main` is
-> 59 commits ahead of `origin/main` and has not been pushed.
+> Snapshot updated **2026-08-13**. The dossier UI / groups / i18n work is merged
+> into `main` and **pushed**; CI is green end to end (backend, frontend, Docker).
 >
 > **Backend:** 45 endpoints across 10 route files, 0 stubs/TODOs. Lint clean. **124/124 tests pass across 11 suites.**
-> **Frontend:** complete rebuild in the "dossier" design language (navy/gold, shadcn/Radix, 3-font system). 19 routes, 31 UI primitives/composites. Public marketing landing page at `/`. Full en/ar i18n with RTL. Build and lint pass. **34/34 tests pass across 10 files.**
-> **Infra:** Docker Compose (redis + api + worker + frontend + caddy), GitHub Actions CI, Pino logging.
-> **Top blockers:** (1) production deployment still not provisioned; (2) `main` is unpushed, so CI has not yet run on any of this; (3) `db/schema.sql` is stale — kept for history, README now warns against it; (4) backend i18n is a 1-string stub while the UI already offers an Arabic notification-language setting.
+> **Frontend:** complete rebuild in the "dossier" design language (navy/gold, shadcn/Radix, 3-font system). 19 routes, 31 UI primitives/composites. Public marketing landing page at `/`. Full en/ar i18n with RTL. Build and lint pass. **45/45 tests pass across 12 files.**
+> **Infra:** Docker Compose (redis + api + worker + frontend + caddy), GitHub Actions CI green, Pino logging.
+> **Deployment:** not provisioned. Runbook at [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
+> **Top blocker:** a real `service_role` key is committed in `.env.example` and must be rotated before launch — see P0 below.
 
 ---
 
@@ -33,7 +33,7 @@
 | Audit logs | Done | Trigger-based immutable log on domain changes, workspace-scoped. |
 | Rate limiting | Done | Redis token bucket (atomic Lua) with in-memory fallback. Strict 5/min on auth/billing/invites/checks, standard 100/min elsewhere. |
 | Security headers | Done | Helmet CSP, strict CORS, HSTS, COEP/COOP/CORP, X-Frame-Options, SSRF blacklist. |
-| Notification feed API | **Orphaned** | `GET /api/notifications` + `PUT /api/notifications/read` still work, but the frontend NotificationBell was **not carried over** in the redesign. No UI consumes them today. |
+| Notification feed API | Done | `GET /api/notifications` + `PUT /api/notifications/read`. Consumed by the sidebar/topbar notification bell (unread dot, 60s poll, optimistic mark-as-read on open). |
 
 ### Detection engine
 
@@ -73,7 +73,7 @@ Checkout with 3DS + saved cards, webhook verification against the Tap API (raw-b
 | Admin pages | Done | AdminDashboard, AdminWorkspaces, AdminDomains, AdminIncidents. |
 | Dashboard | Done | 4-cell DossierGrid stat strip (value + trend, no sparklines — no per-stat series exists), incident-activity AreaChart wired to `activityByDay` with a 7d/30d ToggleGroup, activity feed, domain status map, `Reveal` section motion. Chart is titled "Incident activity", not "Uptime" — the honest label for the data. |
 | i18n (frontend) | Done | `LocaleContext` with `t()` + `plural()`, en/ar catalogs (~500 keys each), `dir`/`lang` switching, RTL logical properties, directional icon mirroring, machine-readable data pinned LTR. Policy tests guard against hardcoded strings, missing keys, and font/typography drift. |
-| Accessibility | Partial | Focus-visible gold rings, `aria-label` on icon-only controls, labelled form fields, `prefers-reduced-motion` gate. **Regression:** the skip-to-content link was dropped in the redesign — `<main id="main-content">` exists with nothing pointing at it. |
+| Accessibility | Done | Focus-visible gold rings, `aria-label` on icon-only controls, labelled form fields, `prefers-reduced-motion` gate, and a skip-to-content link as the first focusable element targeting `<main id="main-content">`. |
 
 ### Infrastructure
 
@@ -86,7 +86,7 @@ Multi-stage Docker builds for API (node:20-alpine + Chromium, non-root, `/health
 | Backend unit | 4 — auth middleware, rate limiter, SSRF, i18n | **all pass** |
 | Backend integration | 4 — auth, domains, health, i18n locale | **all pass** |
 | Backend security | 3 — IDOR, rate limit, SSRF | **all pass** |
-| Frontend (Vitest + Testing Library) | 10 — LocaleContext ×3, catalogs, bidi, fonts, i18n policy, no-hardcoded-strings, typography, sanity | **34/34 pass** |
+| Frontend (Vitest + Testing Library) | 12 — LocaleContext ×3, catalogs, bidi, fonts, i18n policy, no-hardcoded-strings, typography, sanity, NotificationBell, Layout skip-link | **45/45 pass** |
 
 Backend total: **124 tests, 124 pass, 11 suites** — green as of 2026-08-13.
 
@@ -112,8 +112,9 @@ all 17 as "known baseline, not regressions". That was wrong for 15 of them. Esta
 baseline by running the suite against `main` in a scratch worktree rather than trusting
 a recorded number.
 
-Frontend caveat: the current suite tests i18n, bidi, and design policy — not page
-behaviour. There are no component or interaction tests.
+Frontend caveat: the suite now covers the notification bell and the skip link in
+addition to i18n, bidi, and design policy — but there is still no coverage of
+page-level behaviour (forms, tables, dialogs, data fetching).
 
 ---
 
@@ -123,8 +124,9 @@ behaviour. There are no component or interaction tests.
 
 | Gap | Impact | Effort |
 |---|---|---|
-| Production deployment | Docker/Compose/Caddy are all ready but nothing is provisioned: no host, domain, TLS, or production env vars. Still the sole barrier to first MRR. | Medium |
-| `main` is unpushed | 59 commits ahead of `origin/main`. CI has never run on any of the dossier/groups/i18n work, so the newly-green suite is unverified on a clean checkout. | Trivial — push and watch the pipeline. |
+| **Leaked Supabase `service_role` key** | `.env.example` is committed and contains a real, signed `service_role` JWT for project `icvrqotterqoqanjcqkr`, valid to 2036-03-03 — and `.env` points at the same project. That key bypasses RLS entirely, so anyone who read the public repo can read and write every workspace. Rotate before anything else. | Trivial to rotate; see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) Step 0 |
+| Production deployment | Nothing provisioned: no host, domain, TLS, or production env vars. Runbook written; execution needs your accounts. | Medium — [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) |
+| Caddy cannot issue TLS as shipped | `Caddyfile` opens a hostname-less `:80` block and compose maps only `80:80`. Caddy's automatic HTTPS needs a real hostname in the site address, so the stack serves plain HTTP and never requests a certificate. | Trivial — runbook Step 3 gives the exact diff |
 
 ### P1 — correctness / promise gaps
 
@@ -132,12 +134,11 @@ behaviour. There are no component or interaction tests.
 |---|---|---|
 | Backend i18n is a 1-string stub | `src/i18n/catalogs/en.js` holds 3 keys and exactly one route (`groups.fetchFailed`) calls `t()`; ~114 raw error strings remain. Meanwhile Settings exposes a "notification language" control and `contentLanguage` middleware negotiates a locale — the plumbing is in place, the content is not. | Medium |
 | Alerts are English-only | No alert path reads `workspace.locale`, so an Arabic workspace still receives English email/WhatsApp/PDF. This is what the Settings control actually promises. | Medium |
-| Notification feed UI dropped | Two working endpoints have no consumer since the NotificationBell was not rebuilt. Either restore it in the dossier Layout or retire the endpoints. | Small |
-| Skip-to-content link dropped | Keyboard/screen-reader users can no longer bypass the sidebar; `#main-content` is an orphan target. | Trivial |
-| `db/` is stale but still present | `db/schema.sql` + `db/migrations/` describe the pre-rename schema. The README now warns against them, but leaving them in the tree invites a wrong `psql` run. | Trivial — delete or move under `docs/history/`. |
+| `db/` is stale but still present | `db/schema.sql` + `db/migrations/` describe the pre-rename schema. The README and runbook both warn against them, but leaving them in the tree invites a wrong `psql` run. | Trivial — delete or move under `docs/history/`. |
 | Unused dependency | `next-themes` is in `frontend/package.json` but `ui/sonner.jsx` explicitly notes the app has no theme provider. | Trivial |
-| Frontend tests absent from CI | `frontend/npm test` (Vitest) is never invoked by the pipeline; only lint and build run. | Trivial |
-| No code splitting | Single 1.15 MB / 333 KB gzip JS chunk (Recharts + all Radix in the entry bundle); Vite warns on every build. | Small — lazy-load charts and admin routes. |
+| Frontend tests absent from CI | `frontend/npm test` (Vitest) is never invoked by the pipeline; only lint and build run — so the 45 frontend tests never gate a merge. | Trivial |
+| No code splitting | Single ~1.15 MB / 333 KB gzip JS chunk (Recharts + all Radix in the entry bundle); Vite warns on every build. | Small — lazy-load charts and admin routes. |
+| No worker heartbeat | If the worker container dies, nothing signals it: the UI looks healthy and silently stops monitoring. | Small |
 
 ### P2 — growth & polish
 
@@ -193,6 +194,8 @@ RLS enabled on every table; policies use the `(select auth.uid())` subselect pat
 
 The product loop is complete end to end: sign up → optionally group domains → add domains → the BullMQ worker checks on schedule → detects downtime, defacement, and SSL problems → logs incidents with screenshots → sends WhatsApp and email alerts plus a weekly PDF → full Tap Payments billing lifecycle. Multi-tenant isolation rests on membership-based RLS and is intact after the workspace/groups renames.
 
-The dossier redesign has landed on `main`: a complete visual and linguistic rebuild across 19 routes, a public landing page, and full Arabic/RTL support with policy tests to keep it that way. Both test suites are green for the first time — 124/124 backend, 34/34 frontend — after repairing four suites whose mocks had drifted behind the source. Lint and build pass on both sides.
+The dossier redesign is merged and pushed, CI passes on all three jobs, and both suites are green — 124/124 backend, 45/45 frontend. The two regressions the redesign left behind are closed: the notification bell is back (now on Radix DropdownMenu, mounted once per viewport) and the skip-to-content link is the first focusable element again. Onboarding was shortened too: a new user gets a first-run card under the page title instead of an empty dashboard with its only CTA three sections down, and that CTA deep-links straight into the add-domain form.
 
-Two of the three things worth doing before this reaches users are now done (the test suite means something again; the schema documentation no longer misleads). What remains: **push `main` so CI actually runs**, provision production, and close the two redesign regressions — the notification bell and the skip-to-content link, both dropped in the rebuild. The one genuine product gap is that the Arabic story stops at the browser: backend errors and all outbound alerts are still English despite a settings control that implies otherwise.
+What stands between here and paying customers is deployment, and it is now written down rather than improvised — [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) covers host provisioning, the Supabase checklist, the Caddy changes needed for TLS to work at all, every env var, and a numbered end-to-end verification of the payment → monitoring → alert path against real services. Two things in it are not optional: **rotate the `service_role` key committed in `.env.example`**, and fix the `Caddyfile`/compose port mapping, because as shipped Caddy serves plain HTTP and will never request a certificate.
+
+The one genuine remaining product gap is that the Arabic story stops at the browser: backend errors and all outbound alerts are still English despite a settings control that implies otherwise.
