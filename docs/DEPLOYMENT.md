@@ -97,13 +97,23 @@ You are handling this yourself; this is the checklist the app actually requires.
    `invoices`, `invitations`, `audit_logs`, `profiles`. RLS must be enabled on
    all nine (the migrations do this; confirm rather than assume).
 
-4. **Create two private storage buckets**, 5 MB limit, allowing `image/png` and
-   `image/jpeg`:
-   - `baselines` — reference screenshots per domain
-   - `incidents` — screenshots attached to incidents
+4. **Provision the storage buckets** by running the script rather than clicking
+   through the dashboard:
 
-   Without these, baseline capture and incident screenshots fail silently at
-   upload and alerts arrive with no image.
+   ```bash
+   npm run setup:storage        # node scripts/ensureBuckets.js
+   ```
+
+   It creates `baselines` (reference screenshots per domain) and `incidents`
+   (screenshots attached to incidents) as **private** buckets, 5 MB limit,
+   `image/png` and `image/jpeg`. It is idempotent, so re-running is safe, and it
+   exits non-zero if either bucket is missing afterwards — so it can gate the
+   deploy.
+
+   This used to be a manual step, and skipping it produced no error anywhere:
+   the code uploaded to a bucket named `screenshots` that nothing created, and
+   every failure landed in a bare `catch {}`. Screenshots simply never persisted.
+   Run the script; do not create the buckets by hand.
 
 5. **Confirm the signup trigger exists.** `on_auth_user_created` on `auth.users`
    calls `handle_new_user()`, which provisions a workspace plus an owner
@@ -359,9 +369,12 @@ from a step that did not produce it.
 4. Open the domain → **Check Now**.
 5. **Pass, within ~30s:** status becomes healthy, "last checked" populates, and
    a **baseline screenshot** renders on the page. A missing screenshot means the
-   `baselines` bucket is absent or misconfigured (Step 2.4).
+   `baselines` bucket is absent or misconfigured — re-run `npm run setup:storage`
+   (Step 2.4) and check the worker log for `Screenshot upload failed`, which now
+   reports the bucket and path instead of failing silently.
 6. Confirm in Supabase Storage: an object under
-   `baselines/<workspace>/<domain>/<ts>.png`.
+   `<workspace>/<domain>/<ts>.png` **inside the `baselines` bucket** (the bucket
+   name is no longer repeated in the object path).
 
 ### 8.3 Scheduled monitoring (not just on-demand)
 
@@ -525,7 +538,7 @@ other failure is visible in the UI, but a dead worker is not.
 | Signup returns 500 "Workspace auto-provisioning failed" | `on_auth_user_created` trigger missing | Re-apply `00000000000001_base_schema.sql`. |
 | Domains stay pending forever | Worker not running, or workspace is `past_due` | `curl -s .../health/worker`; check `workspaces.subscription_status`. |
 | `worker` container shows unhealthy | Heartbeat stale: worker wedged, or Redis unreachable from it | `docker compose logs worker`; `curl -s .../health \| jq .worker` for the last cycle counts. |
-| Checks run but no screenshot | Storage bucket missing, or Chromium OOM | Create `baselines`/`incidents`; check `docker compose logs worker` for OOM; raise RAM or lower `MAX_CONCURRENT_CHECKS`. |
+| Checks run but no screenshot | Storage bucket missing, or Chromium OOM | `npm run setup:storage` (exits non-zero if a bucket is absent); `docker compose logs worker` for `Screenshot upload failed` or OOM; raise RAM or lower `MAX_CONCURRENT_CHECKS`. |
 | Caddy serves HTTP, never HTTPS | `Caddyfile` still `:80`, or 443 unmapped | Step 3. |
 | Caddy TLS fails repeatedly | DNS not resolving to this host, or rate-limited | `dig +short app.yourdomain.com`; wait out the Let's Encrypt limit (5 duplicate certs/week). |
 | WhatsApp alerts stop after a day | Meta test token expired | Use a permanent System User token. |
@@ -541,9 +554,9 @@ other failure is visible in the UI, but a dead worker is not.
 Copy this into an issue and tick it off.
 
 - [ ] Step 0: `service_role` key rotated; `.env.example` scrubbed and committed
-- [ ] Supabase project created; all four migrations applied in order
+- [ ] Supabase project created; all five migrations applied in order
 - [ ] Nine tables present, RLS enabled on all nine
-- [ ] `baselines` and `incidents` buckets created (private, 5 MB, png/jpeg)
+- [ ] `npm run setup:storage` run and exited 0 (`baselines` + `incidents`, private)
 - [ ] `on_auth_user_created` trigger verified
 - [ ] Supabase Site URL set to the production origin
 - [ ] DNS A record resolves to the host

@@ -7,6 +7,7 @@ const { rateLimiter } = require('../middleware/rateLimiter');
 const { validateTargetUrl } = require('../worker/ssrf');
 const { captureScreenshot } = require('../worker/puppeteer');
 const { computeHash } = require('../native/index');
+const { BUCKETS, baselinePath, uploadScreenshot, signPath } = require('../storage/screenshots');
 const { logger } = require('../config/logger');
 const { t } = require('../i18n');
 
@@ -26,7 +27,7 @@ router.get('/:domainId', async (req, res) => {
 
         const { data: domain, error } = await supabaseAdmin
             .from('domains')
-            .select('id, url, baseline_hash, baseline_screenshot_url, baseline_set_at, last_status, last_checked_at')
+            .select('id, url, baseline_hash, baseline_screenshot_path, baseline_set_at, last_status, last_checked_at')
             .eq('id', domainId)
             .eq('workspace_id', req.workspace.id)
             .single();
@@ -44,7 +45,9 @@ router.get('/:domainId', async (req, res) => {
                 domain_id: domain.id,
                 url: domain.url,
                 hash: domain.baseline_hash,
-                screenshot_url: domain.baseline_screenshot_url,
+                // Signed on read: the bucket is private, so a stored URL would
+                // 400 on fetch and a signed one cannot be stored (it expires).
+                screenshot_url: await signPath(BUCKETS.BASELINES, domain.baseline_screenshot_path),
                 set_at: domain.baseline_set_at,
                 last_status: domain.last_status,
                 last_checked_at: domain.last_checked_at,
@@ -96,22 +99,11 @@ router.post('/:domainId/reset', requireRole('owner', 'admin'), async (req, res) 
         const hash = computeHash(screenshot, 1280, 720);
 
         // Upload screenshot to Supabase Storage
-        const filename = `baselines/${domain.workspace_id}/${domainId}/${Date.now()}.png`;
-        let screenshotUrl = null;
+        const path = baselinePath(domain.workspace_id, domainId);
+        const upload = await uploadScreenshot(BUCKETS.BASELINES, path, screenshot, { upsert: true });
 
-        const { error: uploadErr } = await supabaseAdmin
-            .storage
-            .from('screenshots')
-            .upload(filename, screenshot, { contentType: 'image/png', upsert: true });
-
-        if (!uploadErr) {
-            const { data: urlData } = supabaseAdmin
-                .storage
-                .from('screenshots')
-                .getPublicUrl(filename);
-            screenshotUrl = urlData?.publicUrl || null;
-        } else {
-            log.warn({ err: uploadErr, domainId }, 'Baseline screenshot upload failed, continuing without URL');
+        if (!upload.ok) {
+            log.warn({ err: upload.error, domainId }, 'Baseline screenshot upload failed, continuing without evidence');
         }
 
         // Update domain with new baseline
@@ -120,7 +112,7 @@ router.post('/:domainId/reset', requireRole('owner', 'admin'), async (req, res) 
             .from('domains')
             .update({
                 baseline_hash: hash,
-                baseline_screenshot_url: screenshotUrl,
+                baseline_screenshot_path: upload.path,
                 baseline_set_at: now
             })
             .eq('id', domainId);
@@ -137,7 +129,7 @@ router.post('/:domainId/reset', requireRole('owner', 'admin'), async (req, res) 
                 domain_id: domainId,
                 url: domain.url,
                 hash,
-                screenshot_url: screenshotUrl,
+                screenshot_url: await signPath(BUCKETS.BASELINES, upload.path),
                 set_at: now,
                 previous_hash: domain.baseline_hash
             }

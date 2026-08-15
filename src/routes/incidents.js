@@ -5,12 +5,35 @@ const { requireAuth } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
 const { logger } = require('../config/logger');
 const { t } = require('../i18n');
+const { BUCKETS, signPaths } = require('../storage/screenshots');
 
 const log = logger.child({ component: 'incidents' });
 const router = express.Router();
 
 // UUID v4 format validator
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Replace stored `screenshot_path` values with freshly signed URLs, in one
+ * batched signing call for the whole page.
+ *
+ * The response field stays named `screenshot_url` and still carries a URL, so
+ * existing consumers are unaffected — only what is stored changed. Signing
+ * happens on read because signed URLs expire and therefore cannot be persisted,
+ * and the buckets are private, so the old stored `getPublicUrl` result would have
+ * 400'd on fetch.
+ */
+async function withSignedScreenshots(rows) {
+    const incidents = rows || [];
+    if (incidents.length === 0) return [];
+
+    const signed = await signPaths(BUCKETS.INCIDENTS, incidents.map(i => i.screenshot_path));
+
+    return incidents.map(({ screenshot_path, ...incident }) => ({
+        ...incident,
+        screenshot_url: screenshot_path ? (signed[screenshot_path] || null) : null
+    }));
+}
 
 router.use(requireAuth);
 router.use(rateLimiter('standard'));
@@ -23,6 +46,7 @@ router.get('/', async (req, res) => {
         const {
             type,          // downtime, defacement, ssl_expiry, ssl_warning
             severity,      // low, medium, high, critical
+            status,        // open, acknowledged, resolved
             domain_id
         } = req.query;
 
@@ -33,6 +57,7 @@ router.get('/', async (req, res) => {
         // Whitelist filter values to prevent injection via query params
         const VALID_TYPES = ['downtime', 'defacement', 'ssl_expiry', 'ssl_warning'];
         const VALID_SEVERITIES = ['low', 'medium', 'high', 'critical'];
+        const VALID_STATUSES = ['open', 'acknowledged', 'resolved'];
 
         let query = req.userClient
             .from('incident_logs')
@@ -40,9 +65,14 @@ router.get('/', async (req, res) => {
                 id,
                 type,
                 severity,
+                status,
+                resolution,
+                occurrence_count,
+                last_seen_at,
                 details,
-                screenshot_url,
+                screenshot_path,
                 resolved_at,
+                acknowledged_at,
                 created_at,
                 domain:domains ( id, url )
             `, { count: 'exact' });
@@ -50,6 +80,7 @@ router.get('/', async (req, res) => {
         // Apply filters (only whitelisted values)
         if (type && VALID_TYPES.includes(type)) query = query.eq('type', type);
         if (severity && VALID_SEVERITIES.includes(severity)) query = query.eq('severity', severity);
+        if (status && VALID_STATUSES.includes(status)) query = query.eq('status', status);
         if (domain_id && UUID_RE.test(domain_id)) query = query.eq('domain_id', domain_id);
 
         query = query
@@ -62,7 +93,7 @@ router.get('/', async (req, res) => {
 
         return res.status(200).json({
             success: true,
-            incidents: data || [],
+            incidents: await withSignedScreenshots(data),
             pagination: {
                 page,
                 limit,

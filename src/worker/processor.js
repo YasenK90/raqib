@@ -13,6 +13,7 @@ const { captureScreenshot } = require('./puppeteer');
 const { computeHash, compareHashes } = require('../native/index');
 const { sendDefacementAlert } = require('../alerts/whatsapp');
 const { sendIncidentEmail, getWorkspaceEmail } = require('../alerts/incidentEmail');
+const { BUCKETS, incidentPath, baselinePath, uploadScreenshot } = require('../storage/screenshots');
 const { createJobLogger, logger } = require('../config/logger');
 const { createRedisConnection, QUEUE_NAME } = require('./queue');
 
@@ -123,25 +124,21 @@ async function updateDomainStatus(domainId, status, extra = {}) {
 }
 
 async function logIncident(domain, type, severity, details, screenshot) {
-    let screenshotUrl = null;
+    let screenshotPath = null;
+    let evidenceError = null;
 
     if (screenshot) {
-        const filename = `incidents/${domain.workspaceId}/${domain.domainId}/${Date.now()}.png`;
-        try {
-            const { data, error } = await supabaseAdmin
-                .storage
-                .from('screenshots')
-                .upload(filename, screenshot, { contentType: 'image/png', upsert: false });
+        const path = incidentPath(domain.workspaceId, domain.domainId);
+        const upload = await uploadScreenshot(BUCKETS.INCIDENTS, path, screenshot);
 
-            if (!error && data) {
-                const { data: urlData } = supabaseAdmin
-                    .storage
-                    .from('screenshots')
-                    .getPublicUrl(filename);
-                screenshotUrl = urlData?.publicUrl;
-            }
-        } catch {
-            // Non-critical — log without screenshot URL
+        if (upload.ok) {
+            screenshotPath = upload.path;
+        } else {
+            // Recorded on the incident so the UI can say the screenshot is
+            // unavailable, rather than rendering blank space indistinguishable
+            // from "nothing happened". The incident itself still gets written —
+            // degraded evidence beats a lost incident.
+            evidenceError = upload.error;
         }
     }
 
@@ -152,8 +149,8 @@ async function logIncident(domain, type, severity, details, screenshot) {
             workspace_id: domain.workspaceId,
             type,
             severity,
-            details,
-            screenshot_url: screenshotUrl
+            details: evidenceError ? { ...details, evidence_error: evidenceError } : details,
+            screenshot_path: screenshotPath
         })
         .select('id')
         .single();
@@ -291,30 +288,20 @@ async function checkDomain(jobData, log) {
 
         if (result.isBaseline) {
             // Upload baseline screenshot to storage
-            let baselineScreenshotUrl = null;
-            const filename = `baselines/${workspaceId}/${domainId}/${Date.now()}.png`;
-            try {
-                const { error: upErr } = await supabaseAdmin
-                    .storage
-                    .from('screenshots')
-                    .upload(filename, result.screenshot, { contentType: 'image/png', upsert: true });
+            const path = baselinePath(workspaceId, domainId);
+            const upload = await uploadScreenshot(
+                BUCKETS.BASELINES, path, result.screenshot, { upsert: true }
+            );
 
-                if (!upErr) {
-                    const { data: urlData } = supabaseAdmin
-                        .storage
-                        .from('screenshots')
-                        .getPublicUrl(filename);
-                    baselineScreenshotUrl = urlData?.publicUrl || null;
-                }
-            } catch {
-                // Non-critical
+            if (!upload.ok) {
+                log.warn({ err: upload.error }, 'Baseline screenshot upload failed — hash still recorded');
             }
 
             await supabaseAdmin
                 .from('domains')
                 .update({
                     baseline_hash: result.hash,
-                    baseline_screenshot_url: baselineScreenshotUrl,
+                    baseline_screenshot_path: upload.path,
                     baseline_set_at: new Date().toISOString()
                 })
                 .eq('id', domainId);

@@ -12,7 +12,9 @@
     "test": "jest",
     "test:unit": "jest tests/unit",
     "test:integration": "jest tests/integration",
-    "seed": "node scripts/seed.js"
+    "seed": "node scripts/seed.js",
+    "setup:storage": "node scripts/ensureBuckets.js"
+
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.45.0",
