@@ -7,7 +7,6 @@
     "start": "node server.js",
     "dev": "node --watch server.js",
     "worker": "node src/worker/processor.js",
-    "worker:legacy": "node src/worker/monitor.js",
     "build:native": "cd src/native && node-gyp configure build",
     "lint": "eslint . --ext .js",
     "test": "jest",
