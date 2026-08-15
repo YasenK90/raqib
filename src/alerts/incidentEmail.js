@@ -208,6 +208,117 @@ async function sendIncidentEmail(workspace, domain, incident) {
 }
 
 // ============================================================================
+// RECOVERY EMAIL — the counterpart to an incident alert
+// ============================================================================
+
+/**
+ * Tell the workspace an incident closed.
+ *
+ * Sent once, when the lifecycle auto-resolves a downtime or SSL incident — an
+ * operator who was told a site went down is entitled to be told it came back.
+ * Deliberately plainer than the incident mail: there is no severity colour, no
+ * screenshot, and no call to investigate, because nothing needs doing.
+ *
+ * Rendered in `workspace.locale`, like every other alert.
+ *
+ * @param {Object} workspace  — { id, name, email, locale }
+ * @param {Object} domain     — { domainId, url }
+ * @param {Object} recovery   — { type }
+ */
+async function sendRecoveryEmail(workspace, domain, recovery) {
+    if (!workspace.email) {
+        log.warn({ workspaceId: workspace.id }, 'No email on workspace, skipping recovery email');
+        return;
+    }
+
+    const locale = workspace.locale || DEFAULT_LOCALE;
+    const rtl = locale === 'ar';
+    const tr = (key, params) => t(key, locale, params);
+    const dir = rtl ? 'rtl' : 'ltr';
+    const align = rtl ? 'right' : 'left';
+
+    const typeLabel = TYPE_KEYS[recovery.type]
+        ? tr(TYPE_KEYS[recovery.type])
+        : recovery.type.replace(/_/g, ' ');
+
+    const timestamp = new Date().toLocaleString(rtl ? 'ar-AE-u-ca-gregory-nu-latn' : 'en-AE', {
+        timeZone: 'Asia/Dubai'
+    });
+    const dashboardUrl = `${FRONTEND_URL}/domains/${domain.domainId}`;
+
+    const html = `
+<!DOCTYPE html>
+<html lang="${locale}" dir="${dir}">
+<head><meta charset="utf-8"></head>
+<body style="margin:0;padding:0;background:#f8fafc;font-family:'Segoe UI',Arial,sans-serif;" dir="${dir}">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f8fafc;padding:32px 0;">
+    <tr><td align="center">
+      <table width="560" cellpadding="0" cellspacing="0" dir="${dir}" style="background:#ffffff;border-radius:12px;border:1px solid #e2e8f0;overflow:hidden;">
+
+        <tr>
+          <td style="padding:20px 32px;background:#059669;">
+            <p style="margin:0;color:#ffffff;font-size:13px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;">
+              ${tr('alerts.email.resolved.badge')}
+            </p>
+          </td>
+        </tr>
+
+        <tr>
+          <td align="${align}" style="padding:28px 32px 8px;">
+            <h2 style="margin:0 0 8px;font-size:18px;color:#0f172a;">${tr('alerts.email.resolved.heading')}</h2>
+            <p style="margin:0 0 20px;color:#475569;font-size:14px;line-height:1.6;">
+              ${tr('alerts.email.resolved.intro', { type: typeLabel })}
+            </p>
+          </td>
+        </tr>
+
+        <tr>
+          <td align="${align}" style="padding:0 32px 8px;">
+            <p style="margin:0 0 4px;color:#94a3b8;font-size:12px;">${tr('alerts.email.label.domain')}</p>
+            <p style="margin:0 0 16px;color:#0f172a;font-size:14px;" dir="ltr">
+              <bdi>${domain.url}</bdi>
+            </p>
+            <p style="margin:0 0 4px;color:#94a3b8;font-size:12px;">${tr('alerts.email.resolved.label.resolvedAt')}</p>
+            <p style="margin:0 0 24px;color:#0f172a;font-size:14px;" dir="ltr"><bdi>${timestamp}</bdi></p>
+          </td>
+        </tr>
+
+        <tr>
+          <td align="${align}" style="padding:0 32px 28px;">
+            <a href="${dashboardUrl}" style="display:inline-block;padding:11px 22px;background:#0f172a;color:#ffffff;text-decoration:none;border-radius:6px;font-size:14px;">
+              ${tr('alerts.email.resolved.cta')}
+            </a>
+          </td>
+        </tr>
+
+        <tr>
+          <td align="${align}" style="padding:16px 32px;background:#f8fafc;border-top:1px solid #e2e8f0;">
+            <p style="margin:0;color:#94a3b8;font-size:11px;">
+              ${tr('alerts.email.footer', { workspace: workspace.name })}
+            </p>
+          </td>
+        </tr>
+
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>`;
+
+    await transporter.sendMail({
+        from: SMTP_FROM,
+        to: workspace.email,
+        subject: tr('alerts.email.resolved.subject', { type: typeLabel, domain: domain.url }),
+        html,
+    });
+
+    log.info(
+        { to: workspace.email, type: recovery.type, domain: domain.url, locale },
+        'Recovery email sent'
+    );
+}
+
+// ============================================================================
 // LOOKUP HELPER — fetch workspace email for a given workspace ID
 // ============================================================================
 
@@ -224,4 +335,4 @@ async function getWorkspaceEmail(workspaceId) {
     return data;
 }
 
-module.exports = { sendIncidentEmail, getWorkspaceEmail };
+module.exports = { sendIncidentEmail, sendRecoveryEmail, getWorkspaceEmail };

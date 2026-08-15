@@ -12,8 +12,9 @@ const { validateTargetUrl } = require('./ssrf');
 const { captureScreenshot } = require('./puppeteer');
 const { computeHash, compareHashes } = require('../native/index');
 const { sendDefacementAlert } = require('../alerts/whatsapp');
-const { sendIncidentEmail, getWorkspaceEmail } = require('../alerts/incidentEmail');
+const { sendIncidentEmail, sendRecoveryEmail, getWorkspaceEmail } = require('../alerts/incidentEmail');
 const { BUCKETS, incidentPath, baselinePath, uploadScreenshot } = require('../storage/screenshots');
+const { openOrUpdateIncident, resolveOpenIncident } = require('./incidents');
 const { createJobLogger, logger } = require('../config/logger');
 const { createRedisConnection, QUEUE_NAME } = require('./queue');
 
@@ -142,28 +143,48 @@ async function logIncident(domain, type, severity, details, screenshot) {
         }
     }
 
-    const { data, error } = await supabaseAdmin
-        .from('incident_logs')
-        .insert({
-            domain_id: domain.domainId,
-            workspace_id: domain.workspaceId,
-            type,
-            severity,
-            details: evidenceError ? { ...details, evidence_error: evidenceError } : details,
-            screenshot_path: screenshotPath
-        })
-        .select('id')
-        .single();
-
-    if (error) {
-        logger.error({ err: error, domainId: domain.domainId }, 'Failed to log incident');
-    }
-
-    return data?.id;
+    // Folds into the already-open incident for this (domain, type) when one
+    // exists. `isNew` is true exactly once per incident, including when a
+    // concurrent check wins the race, so callers gate notification on it rather
+    // than alerting on every detection — which is what produced 288 emails for a
+    // day-long outage.
+    return openOrUpdateIncident({
+        domainId: domain.domainId,
+        workspaceId: domain.workspaceId,
+        type,
+        severity,
+        details,
+        screenshotPath,
+        evidenceError
+    });
 }
 
 function sleep(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+/**
+ * Send one recovery email per incident closed during this check.
+ *
+ * Recovery mail is the counterpart to the open alert: an operator who was told a
+ * site went down is entitled to be told it came back, and exactly once. Failures
+ * are logged, never thrown — a mail problem must not fail a check that already
+ * succeeded.
+ */
+async function notifyRecoveries(recoveries, { domainId, url, workspaceId }, log) {
+    if (recoveries.length === 0) return;
+
+    try {
+        const ws = await getWorkspaceEmail(workspaceId);
+        if (!ws) return;
+
+        for (const recovery of recoveries) {
+            await sendRecoveryEmail(ws, { domainId, url }, recovery);
+            log.info({ type: recovery.type }, 'Recovery email sent');
+        }
+    } catch (err) {
+        log.error({ err }, 'Recovery email failed');
+    }
 }
 
 // ============================================================================
@@ -172,6 +193,10 @@ function sleep(ms) {
 
 async function checkDomain(jobData, log) {
     const { domainId, url, workspaceId, baselineHash, consecutiveFailures } = jobData;
+
+    // Incidents closed during this check. Collected rather than notified inline so
+    // recovery mail goes out once, after the check has actually finished.
+    const recoveries = [];
 
     // ── SSRF Check (returns pinned IPs to prevent DNS rebinding) ──────
     let resolvedIPs;
@@ -223,6 +248,15 @@ async function checkDomain(jobData, log) {
                 days_remaining: sslResult.daysRemaining,
                 expires_at: sslResult.expiresAt
             });
+        } else if (sslResult.daysRemaining !== null) {
+            // Renewed past the warning boundary. Without this the warning
+            // incident stayed open forever and re-fired every cycle — a cert 13
+            // days out produced 288 ssl_warning rows a day.
+            const closed = await resolveOpenIncident({ domainId, type: 'ssl_warning' });
+            if (closed.resolved) {
+                log.info({ daysRemaining: sslResult.daysRemaining }, 'SSL warning resolved (certificate renewed)');
+                recoveries.push({ type: 'ssl_warning', severity: 'medium' });
+            }
         }
 
         if (!sslResult.valid) {
@@ -231,6 +265,12 @@ async function checkDomain(jobData, log) {
                 message: 'SSL certificate has expired',
                 expires_at: sslResult.expiresAt
             });
+        } else {
+            const closed = await resolveOpenIncident({ domainId, type: 'ssl_expiry' });
+            if (closed.resolved) {
+                log.info('SSL expiry resolved (certificate valid again)');
+                recoveries.push({ type: 'ssl_expiry', severity: 'critical' });
+            }
         }
     }
 
@@ -254,32 +294,52 @@ async function checkDomain(jobData, log) {
     if (!httpOk) {
         log.error({ statusCode: httpResult.statusCode, error: httpResult.error }, 'Domain confirmed down');
 
-        await logIncident(jobData, 'downtime', 'high', {
+        const incident = await logIncident(jobData, 'downtime', 'high', {
             status_code: httpResult.statusCode,
             error: httpResult.error || 'Non-2xx/3xx response'
         });
 
-        // Email alert for downtime
-        try {
-            const ws = await getWorkspaceEmail(workspaceId);
-            if (ws) {
-                await sendIncidentEmail(ws, { domainId, url }, {
-                    type: 'downtime',
-                    severity: 'high',
-                    details: { status_code: httpResult.statusCode, error: httpResult.error },
-                    screenshot_url: null,
-                });
-                log.info('Incident email sent (downtime)');
+        // Email only when the incident is newly opened. A domain down for a day
+        // is one outage, not 288 of them.
+        if (incident.isNew) {
+            try {
+                const ws = await getWorkspaceEmail(workspaceId);
+                if (ws) {
+                    await sendIncidentEmail(ws, { domainId, url }, {
+                        type: 'downtime',
+                        severity: 'high',
+                        details: { status_code: httpResult.statusCode, error: httpResult.error },
+                        screenshot_url: null,
+                    });
+                    log.info('Incident email sent (downtime)');
+                }
+            } catch (emailErr) {
+                log.error({ err: emailErr }, 'Incident email failed (downtime)');
             }
-        } catch (emailErr) {
-            log.error({ err: emailErr }, 'Incident email failed (downtime)');
+        } else {
+            log.info({ occurrences: incident.occurrenceCount }, 'Downtime continues — no repeat alert');
         }
 
         await updateDomainStatus(domainId, 'down', {
             consecutive_failures: consecutiveFailures + 1
         });
 
+        await notifyRecoveries(recoveries, { domainId, url, workspaceId }, log);
+
         return { status: 'down' };
+    }
+
+    // ── HTTP is back → close any open downtime incident ─────────────────
+    // Placed before the visual check so an inconclusive screenshot cannot keep a
+    // resolved outage open. `resolved_at` being written here is what makes
+    // GET /api/domains/:id/uptime report a real number: it previously read every
+    // incident as still running and returned 0% for every day after any outage.
+    {
+        const closed = await resolveOpenIncident({ domainId, type: 'downtime' });
+        if (closed.resolved) {
+            log.info('Downtime resolved — domain reachable again');
+            recoveries.push({ type: 'downtime', severity: 'high' });
+        }
     }
 
     // ── Step 3: Escalate to visual check ────────────────────────────────
@@ -307,58 +367,69 @@ async function checkDomain(jobData, log) {
                 .eq('id', domainId);
 
             await updateDomainStatus(domainId, 'healthy');
+            await notifyRecoveries(recoveries, { domainId, url, workspaceId }, log);
             return { status: 'baseline_set' };
         }
 
         if (result.isDefaced) {
             log.error({ variance: result.variance, threshold: DEFACEMENT_THRESHOLD }, 'DEFACEMENT DETECTED');
 
-            await logIncident(jobData, 'defacement', 'critical', {
+            const incident = await logIncident(jobData, 'defacement', 'critical', {
                 variance: result.variance,
                 threshold: DEFACEMENT_THRESHOLD,
                 previous_hash: baselineHash,
                 current_hash: result.hash
             }, result.screenshot);
 
-            // Trigger WhatsApp alert — uses original domain shape expected by sendDefacementAlert
-            try {
-                await sendDefacementAlert(
-                    { id: domainId, url, workspace_id: workspaceId },
-                    result.variance,
-                    result.screenshot
-                );
-                log.info('WhatsApp alert sent');
-            } catch (alertErr) {
-                log.error({ err: alertErr }, 'WhatsApp alert failed');
-            }
-
-            // Email alert for defacement
-            try {
-                const ws = await getWorkspaceEmail(workspaceId);
-                if (ws) {
-                    await sendIncidentEmail(ws, { domainId, url }, {
-                        type: 'defacement',
-                        severity: 'critical',
-                        details: { variance: result.variance, threshold: DEFACEMENT_THRESHOLD },
-                        screenshot_url: null, // screenshot was uploaded by logIncident above
-                    });
-                    log.info('Incident email sent (defacement)');
+            // A defacement stays defaced against the stored baseline on every
+            // subsequent check. Alerting each time would page an operator every
+            // five minutes about a page they have already been told about.
+            if (incident.isNew) {
+                // Trigger WhatsApp alert — uses original domain shape expected by sendDefacementAlert
+                try {
+                    await sendDefacementAlert(
+                        { id: domainId, url, workspace_id: workspaceId },
+                        result.variance,
+                        result.screenshot
+                    );
+                    log.info('WhatsApp alert sent');
+                } catch (alertErr) {
+                    log.error({ err: alertErr }, 'WhatsApp alert failed');
                 }
-            } catch (emailErr) {
-                log.error({ err: emailErr }, 'Incident email failed (defacement)');
+
+                // Email alert for defacement
+                try {
+                    const ws = await getWorkspaceEmail(workspaceId);
+                    if (ws) {
+                        await sendIncidentEmail(ws, { domainId, url }, {
+                            type: 'defacement',
+                            severity: 'critical',
+                            details: { variance: result.variance, threshold: DEFACEMENT_THRESHOLD },
+                            screenshot_url: null, // screenshot was uploaded by logIncident above
+                        });
+                        log.info('Incident email sent (defacement)');
+                    }
+                } catch (emailErr) {
+                    log.error({ err: emailErr }, 'Incident email failed (defacement)');
+                }
+            } else {
+                log.info({ occurrences: incident.occurrenceCount }, 'Defacement unchanged — no repeat alert');
             }
 
             await updateDomainStatus(domainId, 'defaced');
+            await notifyRecoveries(recoveries, { domainId, url, workspaceId }, log);
             return { status: 'defaced', variance: result.variance };
         }
 
         log.info({ variance: result.variance }, 'Domain healthy');
         await updateDomainStatus(domainId, 'healthy');
+        await notifyRecoveries(recoveries, { domainId, url, workspaceId }, log);
         return { status: 'healthy', variance: result.variance };
 
     } catch (visualErr) {
         log.error({ err: visualErr }, 'Visual check failed — marking healthy (inconclusive)');
         await updateDomainStatus(domainId, 'healthy');
+        await notifyRecoveries(recoveries, { domainId, url, workspaceId }, log);
         return { status: 'visual_error' };
     }
 }
