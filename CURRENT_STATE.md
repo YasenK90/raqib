@@ -1,14 +1,20 @@
 # Current State — Sentinel (Defacement & Uptime Monitor)
 
-> Snapshot updated **2026-08-15**. Branch `feat/incident-integrity` carries the
-> incident lifecycle and evidence work described below; the dossier UI / groups /
-> i18n work is merged into `main` and pushed.
+> Snapshot updated **2026-08-15**.
+>
+> **Open for review: [PR #2](https://github.com/YasenK90/defacement-monitor/pull/2)** —
+> 14 commits on `feat/incident-integrity`, all three CI jobs green, **not merged**. It
+> carries four P1 sub-projects: incident lifecycle and evidence persistence, DOM content
+> detection, the incident evidence UI, and alert suppression and routing. Everything below
+> describes the tree with that branch applied. `main` currently has none of it.
 >
 > **Backend:** 52 endpoints across 11 route files, 0 stubs/TODOs. Lint clean. Fully localised (en/ar) API surface and alerts. **338/338 tests pass across 26 suites.**
 > **Frontend:** complete rebuild in the "dossier" design language (navy/gold, shadcn/Radix, 3-font system). 20 routes, 36 UI primitives/composites. Public marketing landing page at `/`. Full en/ar i18n with RTL. Build and lint pass. **69/69 tests pass across 14 files.**
 > **Infra:** Docker Compose (redis + api + worker + frontend + caddy), GitHub Actions CI green, Pino logging. Local Supabase now runs storage (`storage.enabled = true`) — it was off, which is why the screenshot bucket bug survived so long.
 > **Deployment:** not provisioned. Runbook at [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). Provisioning now includes `npm run setup:storage`.
-> **Top blocker:** a real `service_role` key is committed in `.env.example` and must be rotated before launch — see P0 below.
+> **Top blocker:** the `service_role` key that was committed in `.env.example` must be
+> rotated before launch. The file is scrubbed to placeholders now, but git history still
+> holds the value and that key bypasses RLS entirely — see P0 below.
 
 ---
 
@@ -146,17 +152,18 @@ page-level behaviour (forms, tables, dialogs, data fetching).
 
 ### P2 — growth & polish
 
+Four items that were on this list are now built and described above: content-based
+detection, maintenance windows, alert preferences, and the worker heartbeat. What remains:
+
 | Gap | Value | Effort |
 |---|---|---|
-| Content-based detection (HTML diffing) | Catches defacements that don't change pixels. | Medium |
-| Maintenance windows | Suppress alerts during scheduled deploys — top roadmap ask. | Medium |
-| Alert preferences / escalation rules | Per-domain, per-severity channel routing. | Medium |
-| Slack / Telegram channels | Beyond WhatsApp. | Small per channel |
+| **Escalation rules** | Re-notify or escalate an incident nobody has acknowledged after N minutes. The dispatcher it needs now exists; this is a scheduled sweep over open unacknowledged incidents plus `escalation_level` / `last_notified_at`. The natural completion of the alerting story. | Medium |
+| **Slack / Telegram channels** | Beyond email and WhatsApp. Now an addition to one `fanOut` in `src/alerts/dispatch.js` rather than a fourth copy of the send logic. Worth pairing with extending WhatsApp beyond defacement, which is still the only message that channel sends. | Small per channel |
+| **Screenshot retention policy** | Storage grows unbounded, and screenshots persist for the first time as of PR #2, so this is newly real rather than theoretical. Incident screenshots should age out; baselines must never be swept — which is why they live in separate buckets. | Small |
+| Per-domain alert overrides in the UI | The API accepts `alert_prefs` on a domain and the policy layer merges it over the workspace, but nothing exposes it. An agency with one noisy client will want this first. | Small |
 | CSV / on-demand report export | Enterprise expectation. | Small |
-| Screenshot retention policy | Storage grows unbounded. | Small |
-| Worker heartbeat / health monitoring | Ops visibility into the queue. | Small |
 | Light theme | Dark-only today; no tokens exist for a second theme. | Medium |
-| Component/page-level frontend tests | Current suite tests i18n and design policy, not page behaviour. | Medium |
+| Broader page-level frontend tests | The suite now covers the maintenance form, incident evidence rendering, the notification bell and the skip link, alongside the i18n and design-policy guards — but most pages still have no behavioural test. | Medium |
 | DNS / WHOIS monitoring | Hijacking detection. | Large |
 | Multi-region checks | Fewer false positives. | Large |
 
