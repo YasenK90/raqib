@@ -1,12 +1,13 @@
 # Current State — Sentinel (Defacement & Uptime Monitor)
 
-> Snapshot updated **2026-08-13**. The dossier UI / groups / i18n work is merged
-> into `main` and **pushed**; CI is green end to end (backend, frontend, Docker).
+> Snapshot updated **2026-08-15**. Branch `feat/incident-integrity` carries the
+> incident lifecycle and evidence work described below; the dossier UI / groups /
+> i18n work is merged into `main` and pushed.
 >
-> **Backend:** 46 endpoints across 10 route files, 0 stubs/TODOs. Lint clean. Fully localised (en/ar) API surface and alerts. **167/167 tests pass across 15 suites.**
-> **Frontend:** complete rebuild in the "dossier" design language (navy/gold, shadcn/Radix, 3-font system). 19 routes, 31 UI primitives/composites. Public marketing landing page at `/`. Full en/ar i18n with RTL. Build and lint pass. **45/45 tests pass across 12 files.**
-> **Infra:** Docker Compose (redis + api + worker + frontend + caddy), GitHub Actions CI green, Pino logging.
-> **Deployment:** not provisioned. Runbook at [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
+> **Backend:** 48 endpoints across 10 route files, 0 stubs/TODOs. Lint clean. Fully localised (en/ar) API surface and alerts. **208/208 tests pass across 18 suites.**
+> **Frontend:** complete rebuild in the "dossier" design language (navy/gold, shadcn/Radix, 3-font system). 19 routes, 31 UI primitives/composites. Public marketing landing page at `/`. Full en/ar i18n with RTL. Build and lint pass. **46/46 tests pass across 12 files.**
+> **Infra:** Docker Compose (redis + api + worker + frontend + caddy), GitHub Actions CI green, Pino logging. Local Supabase now runs storage (`storage.enabled = true`) — it was off, which is why the screenshot bucket bug survived so long.
+> **Deployment:** not provisioned. Runbook at [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). Provisioning now includes `npm run setup:storage`.
 > **Top blocker:** a real `service_role` key is committed in `.env.example` and must be rotated before launch — see P0 below.
 
 ---
@@ -46,9 +47,11 @@
 | Screenshot capture | Done | Puppeteer headless 1280×720, blocks media/fonts, shared browser, graceful cleanup. |
 | Perceptual hashing | Done | C++ addon (64-bit average hash, Hamming distance) with JS fallback. |
 | Defacement detection | Done | Variance threshold (default 40%) against stored baseline. |
-| Incident logging | Done | downtime / defacement / ssl_expiry / ssl_warning + severity; screenshots to `incidents/…`. |
+| Incident logging | Done | downtime / defacement / ssl_expiry / ssl_warning + severity. **One open incident per (domain, type)**, enforced by a partial unique index — a repeat detection bumps `occurrence_count` and `last_seen_at` instead of inserting, and does not re-alert. Previously a domain down for a day produced 288 rows and 288 emails. |
+| Incident resolution | Done | Downtime and both SSL types auto-resolve when the condition clears (`resolution='recovered'`), which is what finally makes `GET /api/domains/:id/uptime` honest — it read every null `resolved_at` as "still down through now" and reported 0% for every day following any outage. Defacement never auto-resolves: after a real defacement the hash keeps differing from the baseline, so a passing check only happens once somebody already reset it. A person settles it as `accepted` (promotes the flagged state to the new baseline) or `false_positive` (baseline untouched). |
+| Screenshot evidence | Done | Screenshots persist for the first time. Every call site had uploaded to a bucket named `screenshots` that no migration created and the runbook did not provision, `getPublicUrl` was called on private buckets so the stored URL would have 400'd anyway, and the failures were swallowed by a bare `catch {}`. Now: `src/storage/screenshots.js` owns bucket names and path layout, paths are stored and signed at read time (1 h TTL, batched per page), a failed upload logs at error level and records `details.evidence_error` for the UI, and `npm run setup:storage` provisions the buckets idempotently. |
 | WhatsApp alerts | Done | Meta Cloud API, screenshot + caption (Dubai TZ). |
-| Per-incident email | Done | Nodemailer SMTP, fires on downtime (high) and defacement (critical), failures logged not thrown. |
+| Per-incident email | Done | Nodemailer SMTP, fires on downtime (high) and defacement (critical), **once per incident** rather than once per detection. Failures logged not thrown. `sendRecoveryEmail` is the counterpart, sent once when an incident auto-resolves. |
 | Weekly PDF report | Done | PDFKit + Nodemailer, white-labeled per workspace, Monday 09:00 Dubai. |
 | SSRF protection | Done | IPv4/IPv6 blacklist + DNS resolution validation on domain create, on-demand check, baseline reset. |
 | Alert localization | Done | Incident emails and WhatsApp captions render in `workspace.locale` with RTL direction and bidi isolation on URLs/timestamps. The weekly PDF stays English by decision — PDFKit silently drops Arabic and correct output needs an embedded TTF plus shaping plus bidi; reasoning is recorded in `src/alerts/pdfReport.js`. |
@@ -159,11 +162,17 @@ page-level behaviour (forms, tables, dialogs, data fetching).
 
 ## Schema
 
-Canonical: **`supabase/migrations/`** — `00000000000001_base_schema.sql`, `…02_notification_read_tracking.sql`, `…03_grants.sql`, `…04_fix_rls_recursion.sql`.
+Canonical: **`supabase/migrations/`** — `00000000000001_base_schema.sql`, `…02_notification_read_tracking.sql`, `…03_grants.sql`, `…04_fix_rls_recursion.sql`, `…05_incident_lifecycle.sql`.
 
 Tables (9): `workspaces`, `memberships`, `groups`, `domains`, `incident_logs`, `invoices`, `invitations`, `audit_logs`, `profiles`.
 
-RLS enabled on every table; policies use the `(select auth.uid())` subselect pattern for per-query evaluation. Triggers: `on_auth_user_created`, `trg_domain_audit`, plus `updated_at` triggers per table. Storage buckets: `baselines`, `incidents` (both private, 5 MB, png/jpeg).
+`incident_logs` carries lifecycle state: `status` (open/acknowledged/resolved), `resolution` (recovered/accepted/false_positive), `acknowledged_at`, `acknowledged_by`, `last_seen_at`, `occurrence_count`. `CHECK` constraints keep `status` and `resolved_at` from drifting, and `idx_incidents_one_open` is a partial unique index on `(domain_id, type) WHERE status <> 'resolved'` — an index rather than an application guard because `MAX_CONCURRENT_CHECKS` defaults to 5 and an on-demand check can race a scheduled one. Screenshot columns store paths (`screenshot_path`, `baseline_screenshot_path`), not URLs.
+
+Storage buckets `baselines` and `incidents` (both private, 5 MB, png/jpeg) are provisioned by `npm run setup:storage`, **not** by a migration: `storage.buckets` has no stable column set to write against — `public` / `file_size_limit` / `allowed_mime_types` are added by the storage service's own migrations and are absent in a stack running an older storage version or none at all, which is exactly where a bad INSERT would land.
+
+Because the Jest suite mocks Supabase and has no real-database harness, the lifecycle constraints are asserted by `scripts/verifyIncidentLifecycle.sql` — 10 invariants inside a rolled-back transaction.
+
+RLS enabled on every table; policies use the `(select auth.uid())` subselect pattern for per-query evaluation. Triggers: `on_auth_user_created`, `trg_domain_audit`, plus `updated_at` triggers per table.
 
 `db/schema.sql` and `db/migrations/002–006` are **historical only** and describe the pre-rename schema. Do not apply them.
 
@@ -179,13 +188,13 @@ RLS enabled on every table; policies use the `(select auth.uid())` subselect pat
 | `/api/groups` | 5 | auth + workspace | Full CRUD |
 | `/api/domains` | 7 | auth + workspace | CRUD + on-demand check + uptime history |
 | `/api/baselines` | 2 | auth + workspace | View (member), reset (owner/admin) |
-| `/api/incidents` | 2 | auth + workspace | List + stats |
+| `/api/incidents` | 4 | auth + workspace | List (+ `status` filter) + stats + acknowledge (any member) + resolve (owner/admin, defacement only) |
 | `/api/notifications` | 2 | auth + workspace | List recent + mark all read (**no UI consumer**) |
 | `/api/workspaces/:id/invites` | 3 | auth + owner/admin | Create, list, revoke |
 | `/api/invites/accept` | 1 | auth | Token-based accept |
 | `/api/admin` | 6 | auth + admin email | Stats, workspaces (list/get/patch), domains, incidents |
 
-**Total: 46 endpoints across 10 route files.**
+**Total: 48 endpoints across 10 route files.**
 
 ---
 
@@ -200,5 +209,19 @@ Two operational gaps closed since: the frontend's 45 tests now gate CI (they pre
 What stands between here and paying customers is deployment, and it is now written down rather than improvised — [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) covers host provisioning, the Supabase checklist, the Caddy changes needed for TLS to work at all, every env var, and a numbered end-to-end verification of the payment → monitoring → alert path against real services. Two things in it are not optional: **rotate the `service_role` key that was committed in `.env.example`** (the file is scrubbed now, but git history keeps the value), and fix the `Caddyfile`/compose port mapping, because as shipped Caddy serves plain HTTP and will never request a certificate.
 
 The one genuine remaining product gap is closed: the API surface and both real-time alert channels now render in the right language. Backend errors follow the caller's UI locale; incident emails and WhatsApp captions follow the workspace's notification language, which is the setting Settings actually exposes. The weekly PDF stays English, deliberately and for a documented reason.
+
+### Incident integrity (2026-08-15, `feat/incident-integrity`)
+
+Two silent-correctness defects in the incident record are fixed. Neither raised an error, and both had been shipping the wrong thing to the UI.
+
+Incidents had no lifecycle: `resolved_at` was written nowhere in `src/`, and `logIncident` inserted unconditionally. So a domain down for a day produced 288 rows and 288 emails; a certificate 13 days from expiry produced 288 `ssl_warning` rows every day; and the domain page's uptime chart was **fabricated** — `src/routes/domains.js` read every null `resolved_at` as "still down through now", so one five-minute outage pinned uptime to 0% for that day and every day after. Now there is exactly one open incident per `(domain, type)`, enforced by a partial unique index rather than an application guard, repeats bump a counter instead of inserting, alerts fire once per incident, and recovery writes a real `resolved_at`. Defacement is the deliberate exception: it never auto-resolves, because a defaced page keeps failing the hash comparison until somebody resets the baseline, so a person settles it as `accepted` or `false_positive`.
+
+No screenshot had ever been stored. Every call site uploaded to a bucket named `screenshots` that no migration created and the runbook did not provision; `getPublicUrl` was called on private buckets, so even the right bucket name would have yielded a URL that 400s; and the failures were swallowed by a bare `catch {}`. Detection was unaffected — the hash is computed in memory — but there was no evidence to show, which would have made "better incident evidence UI" impossible to build. Paths are now stored and signed on read, uploads report failure loudly and record `details.evidence_error` for the UI, and buckets are provisioned by `npm run setup:storage`. Verified against real local storage: upload → sign → fetch returns `200 image/png`, and the public URL the old code stored returns **400**.
+
+`src/worker/monitor.js`, a dead 476-line duplicate of the check pipeline, is deleted.
+
+This is sub-project 0 of the P1 set — a prerequisite, not one of the seven items. What remains on that list: HTML/DOM content detection; maintenance windows merged with alert preferences and escalation into one policy layer; Slack and Telegram behind that layer; screenshot retention; and the real incident/evidence UI. Worker health was already done in `3dc6dd9`.
+
+One known coverage gap: the processor's own alert gating has no test, because `processor.js` has no harness. The `isNew` contract it depends on is tested at the lifecycle module boundary instead.
 
 What is left is deployment plus housekeeping — nothing in the tree blocks a launch.
