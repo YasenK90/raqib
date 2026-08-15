@@ -5,7 +5,7 @@
 > i18n work is merged into `main` and pushed.
 >
 > **Backend:** 52 endpoints across 11 route files, 0 stubs/TODOs. Lint clean. Fully localised (en/ar) API surface and alerts. **320/320 tests pass across 25 suites.**
-> **Frontend:** complete rebuild in the "dossier" design language (navy/gold, shadcn/Radix, 3-font system). 19 routes, 34 UI primitives/composites. Public marketing landing page at `/`. Full en/ar i18n with RTL. Build and lint pass. **63/63 tests pass across 13 files.**
+> **Frontend:** complete rebuild in the "dossier" design language (navy/gold, shadcn/Radix, 3-font system). 20 routes, 36 UI primitives/composites. Public marketing landing page at `/`. Full en/ar i18n with RTL. Build and lint pass. **69/69 tests pass across 14 files.**
 > **Infra:** Docker Compose (redis + api + worker + frontend + caddy), GitHub Actions CI green, Pino logging. Local Supabase now runs storage (`storage.enabled = true`) — it was off, which is why the screenshot bucket bug survived so long.
 > **Deployment:** not provisioned. Runbook at [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). Provisioning now includes `npm run setup:storage`.
 > **Top blocker:** a real `service_role` key is committed in `.env.example` and must be rotated before launch — see P0 below.
@@ -259,6 +259,8 @@ Every alert used to fire unconditionally from four direct transport calls scatte
 
 `alert_prefs` JSONB on `workspaces` and `domains`, domain shallow-merged over workspace, validated at the boundary because the column would otherwise accept `whatsap: false` and silently do nothing until an incident revealed it. Defaults are permissive, so an untouched install behaves exactly as before.
 
-**Not yet built:** escalation (a scheduled sweep re-notifying unacknowledged incidents) and the UI for managing windows and preferences. The API is complete and tested; nothing is reachable from the browser yet.
+A `/maintenance` page lists and manages windows (mutation owner/admin-gated in the UI as well as the API), and an alert-preferences card in Settings covers channels, minimum severity and quiet hours with the critical override. Two things are deliberately absent from that form: any way to disable recovery notifications, because the policy never suppresses them and a setting for that would be a setting for being misinformed; and per-domain overrides, which are a domain concern and belong on the domain page.
+
+**Not yet built:** escalation — a scheduled sweep re-notifying unacknowledged incidents past a threshold. It needs the dispatcher, which now exists, and is tracked as sub-project 2b.
 
 What is left is deployment plus housekeeping — nothing in the tree blocks a launch.

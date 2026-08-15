@@ -52,6 +52,15 @@ export const api = {
         workspaces: () => fetchApi('/auth/workspaces'),
     },
 
+    // Maintenance windows — periods when incidents are still recorded but no
+    // alert goes out. Mutation is owner/admin server-side.
+    maintenance: {
+        list: () => fetchApi('/maintenance'),
+        create: (data) => fetchApi('/maintenance', { method: 'POST', body: JSON.stringify(data) }),
+        update: (id, data) => fetchApi(`/maintenance/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+        remove: (id) => fetchApi(`/maintenance/${id}`, { method: 'DELETE' }),
+    },
+
     // Stats
     stats: {
         getOverview: () => fetchApi('/incidents/stats'),
