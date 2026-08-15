@@ -4,7 +4,7 @@
 > incident lifecycle and evidence work described below; the dossier UI / groups /
 > i18n work is merged into `main` and pushed.
 >
-> **Backend:** 52 endpoints across 11 route files, 0 stubs/TODOs. Lint clean. Fully localised (en/ar) API surface and alerts. **320/320 tests pass across 25 suites.**
+> **Backend:** 52 endpoints across 11 route files, 0 stubs/TODOs. Lint clean. Fully localised (en/ar) API surface and alerts. **338/338 tests pass across 26 suites.**
 > **Frontend:** complete rebuild in the "dossier" design language (navy/gold, shadcn/Radix, 3-font system). 20 routes, 36 UI primitives/composites. Public marketing landing page at `/`. Full en/ar i18n with RTL. Build and lint pass. **69/69 tests pass across 14 files.**
 > **Infra:** Docker Compose (redis + api + worker + frontend + caddy), GitHub Actions CI green, Pino logging. Local Supabase now runs storage (`storage.enabled = true`) — it was off, which is why the screenshot bucket bug survived so long.
 > **Deployment:** not provisioned. Runbook at [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). Provisioning now includes `npm run setup:storage`.
@@ -225,7 +225,7 @@ No screenshot had ever been stored. Every call site uploaded to a bucket named `
 
 This is sub-project 0 of the P1 set — a prerequisite, not one of the seven items. What remains on that list: HTML/DOM content detection; maintenance windows merged with alert preferences and escalation into one policy layer; Slack and Telegram behind that layer; screenshot retention; and the real incident/evidence UI. Worker health was already done in `3dc6dd9`.
 
-One known coverage gap: the processor's own alert gating has no test, because `processor.js` has no harness. The `isNew` contract it depends on is tested at the lifecycle module boundary instead.
+The processor's alert gating is now covered too (`tests/unit/processor.gating.test.js`, 18 tests). That was the last known coverage gap: every module it depends on was tested at its own boundary, but nothing checked that the processor *used* them correctly — which is where a silent regression would actually live. It pins the notify-once gate, the recovery path, both detectors and their severity interaction, the content double-tap including the recapture-failed case, and the three paths that must raise nothing at all.
 
 ### DOM content detection (2026-08-15, `feat/incident-integrity`)
 
