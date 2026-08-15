@@ -237,6 +237,32 @@ export default {
   'incidents.type.sslExpiry': 'SSL expiry',
   'incidents.type.sslWarning': 'SSL warning',
 
+  'incidents.state': 'State',
+  'incidents.state.open': 'Open',
+  'incidents.state.acknowledged': 'Acknowledged',
+  'incidents.state.resolved': 'Resolved',
+  'incidents.allStates': 'All states',
+  'incidents.resolution.recovered': 'Recovered',
+  'incidents.resolution.accepted': 'Change accepted',
+  'incidents.resolution.falsePositive': 'False positive',
+  'incidents.occurrences': 'Seen {count}×',
+  'incidents.evidenceUnavailable': 'Screenshot unavailable — it could not be stored.',
+  'incidents.action.acknowledge': 'Acknowledge',
+  'incidents.action.accept': 'Accept change',
+  'incidents.action.falsePositive': 'False positive',
+  'incidents.acknowledged': 'Incident acknowledged.',
+  'incidents.acknowledgeFailed': 'Could not acknowledge the incident.',
+  'incidents.resolved': 'Incident resolved.',
+  'incidents.resolveFailed': 'Could not resolve the incident.',
+  'incidents.confirmAccept.title': 'Accept this change as the new baseline?',
+  'incidents.confirmAccept.body':
+    'The flagged page becomes the reference every future check compares against. If this page really was defaced, accepting it makes the detector blind to the defacement.',
+  'incidents.confirmFalsePositive.title': 'Mark as a false positive?',
+  'incidents.confirmFalsePositive.body':
+    'The incident closes and the baseline is left alone, so a genuinely changed page will be flagged again on the next check.',
+  'incidents.confirm.cancel': 'Cancel',
+  'incidents.confirm.confirm': 'Confirm',
+
   // ── Groups ──────────────────────────────────────────────────────────
   'groups.subtitle': 'Organize domains by client, department, or environment. Entirely optional.',
   'groups.loadFailed': 'Failed to load groups.',

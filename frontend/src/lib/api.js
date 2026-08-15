@@ -97,6 +97,14 @@ export const api = {
             const query = new URLSearchParams(params).toString();
             return fetchApi(`/incidents?${query}`);
         },
+        acknowledge: (id) => fetchApi(`/incidents/${id}/acknowledge`, { method: 'POST' }),
+        // resolution: 'accepted' (page legitimately changed — promotes the flagged
+        // state to the new baseline) or 'false_positive' (detector was wrong —
+        // baseline untouched). Defacement only; everything else auto-resolves.
+        resolve: (id, resolution) => fetchApi(`/incidents/${id}/resolve`, {
+            method: 'POST',
+            body: JSON.stringify({ resolution })
+        }),
     },
 
     // Billing

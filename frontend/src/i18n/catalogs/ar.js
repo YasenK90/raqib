@@ -259,6 +259,32 @@ export default {
   'incidents.type.sslExpiry': 'انتهاء شهادة SSL',
   'incidents.type.sslWarning': 'تحذير SSL',
 
+  'incidents.state': 'الحالة',
+  'incidents.state.open': 'مفتوح',
+  'incidents.state.acknowledged': 'تم الإقرار',
+  'incidents.state.resolved': 'تم الحل',
+  'incidents.allStates': 'جميع الحالات',
+  'incidents.resolution.recovered': 'تمت الاستعادة',
+  'incidents.resolution.accepted': 'تم قبول التغيير',
+  'incidents.resolution.falsePositive': 'إنذار خاطئ',
+  'incidents.occurrences': 'رُصد {count}×',
+  'incidents.evidenceUnavailable': 'لقطة الشاشة غير متوفرة — تعذر تخزينها.',
+  'incidents.action.acknowledge': 'إقرار',
+  'incidents.action.accept': 'قبول التغيير',
+  'incidents.action.falsePositive': 'إنذار خاطئ',
+  'incidents.acknowledged': 'تم الإقرار بالحادث.',
+  'incidents.acknowledgeFailed': 'تعذر الإقرار بالحادث.',
+  'incidents.resolved': 'تم حل الحادث.',
+  'incidents.resolveFailed': 'تعذر حل الحادث.',
+  'incidents.confirmAccept.title': 'قبول هذا التغيير كمرجع جديد؟',
+  'incidents.confirmAccept.body':
+    'ستصبح الصفحة المُبلّغ عنها هي المرجع الذي تُقارن به كل عمليات التحقق المستقبلية. إذا كانت هذه الصفحة قد شُوّهت فعلًا، فإن قبولها يجعل أداة الكشف عمياء عن التشويه.',
+  'incidents.confirmFalsePositive.title': 'وسم الحادث كإنذار خاطئ؟',
+  'incidents.confirmFalsePositive.body':
+    'سيُغلق الحادث ويبقى المرجع دون تغيير، لذا ستُرصد الصفحة المتغيّرة فعليًا مرة أخرى في التحقق التالي.',
+  'incidents.confirm.cancel': 'إلغاء',
+  'incidents.confirm.confirm': 'تأكيد',
+
   // ── Groups ──────────────────────────────────────────────────────────
   'groups.subtitle': 'نظّم النطاقات حسب العميل أو القسم أو البيئة. اختياري تمامًا.',
   'groups.loadFailed': 'فشل تحميل المجموعات.',
