@@ -6,6 +6,7 @@ const { requireAuth, stampSession } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
 const { logger } = require('../config/logger');
 const { t, SUPPORTED_LOCALES } = require('../i18n');
+const { validateAlertPrefs } = require('../alerts/prefsValidation');
 
 const log = logger.child({ component: 'auth' });
 const router = express.Router();
@@ -359,18 +360,30 @@ router.patch('/workspace', requireAuth, async (req, res) => {
                 updates[field] = typeof req.body[field] === 'string' ? req.body[field].trim() : req.body[field];
             }
         }
-        if (Object.keys(updates).length === 0) {
-            return res.status(400).json({
-                error: 'NoFieldsToUpdate',
-                message: t('errors.auth.noFieldsToUpdate', req.locale)
-            });
-        }
         // locale drives notification rendering, so an unsupported value would
         // silently fall back at send time. Reject it here instead.
         if (updates.locale !== undefined && !SUPPORTED_LOCALES.includes(updates.locale)) {
             return res.status(400).json({
                 error: 'UnsupportedLocale',
                 message: t('errors.auth.unsupportedLocale', req.locale)
+            });
+        }
+
+        // Workspace-level alert defaults. Domains inherit these and may override
+        // individual fields. Validated here because the column is JSONB and would
+        // otherwise accept a misspelled key that does nothing.
+        if (req.body.alert_prefs !== undefined) {
+            const check = validateAlertPrefs(req.body.alert_prefs);
+            if (!check.ok) {
+                return res.status(400).json({ error: 'InvalidAlertPrefs', message: check.error });
+            }
+            updates.alert_prefs = check.value;
+        }
+
+        if (Object.keys(updates).length === 0) {
+            return res.status(400).json({
+                error: 'NoFieldsToUpdate',
+                message: t('errors.auth.noFieldsToUpdate', req.locale)
             });
         }
 

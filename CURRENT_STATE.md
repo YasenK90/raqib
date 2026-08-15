@@ -4,7 +4,7 @@
 > incident lifecycle and evidence work described below; the dossier UI / groups /
 > i18n work is merged into `main` and pushed.
 >
-> **Backend:** 48 endpoints across 10 route files, 0 stubs/TODOs. Lint clean. Fully localised (en/ar) API surface and alerts. **266/266 tests pass across 22 suites.**
+> **Backend:** 52 endpoints across 11 route files, 0 stubs/TODOs. Lint clean. Fully localised (en/ar) API surface and alerts. **320/320 tests pass across 25 suites.**
 > **Frontend:** complete rebuild in the "dossier" design language (navy/gold, shadcn/Radix, 3-font system). 19 routes, 34 UI primitives/composites. Public marketing landing page at `/`. Full en/ar i18n with RTL. Build and lint pass. **63/63 tests pass across 13 files.**
 > **Infra:** Docker Compose (redis + api + worker + frontend + caddy), GitHub Actions CI green, Pino logging. Local Supabase now runs storage (`storage.enabled = true`) — it was off, which is why the screenshot bucket bug survived so long.
 > **Deployment:** not provisioned. Runbook at [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). Provisioning now includes `npm run setup:storage`.
@@ -164,9 +164,9 @@ page-level behaviour (forms, tables, dialogs, data fetching).
 
 ## Schema
 
-Canonical: **`supabase/migrations/`** — `00000000000001_base_schema.sql`, `…02_notification_read_tracking.sql`, `…03_grants.sql`, `…04_fix_rls_recursion.sql`, `…05_incident_lifecycle.sql`, `…06_content_baseline.sql`.
+Canonical: **`supabase/migrations/`** — `00000000000001_base_schema.sql`, `…02_notification_read_tracking.sql`, `…03_grants.sql`, `…04_fix_rls_recursion.sql`, `…05_incident_lifecycle.sql`, `…06_content_baseline.sql`, `…07_alert_suppression.sql`.
 
-Tables (9): `workspaces`, `memberships`, `groups`, `domains`, `incident_logs`, `invoices`, `invitations`, `audit_logs`, `profiles`.
+Tables (10): `workspaces`, `memberships`, `groups`, `domains`, `incident_logs`, `invoices`, `invitations`, `audit_logs`, `profiles`, `maintenance_windows`.
 
 `incident_logs` carries lifecycle state: `status` (open/acknowledged/resolved), `resolution` (recovered/accepted/false_positive), `acknowledged_at`, `acknowledged_by`, `last_seen_at`, `occurrence_count`. `CHECK` constraints keep `status` and `resolved_at` from drifting, and `idx_incidents_one_open` is a partial unique index on `(domain_id, type) WHERE status <> 'resolved'` — an index rather than an application guard because `MAX_CONCURRENT_CHECKS` defaults to 5 and an on-demand check can race a scheduled one. Screenshot columns store paths (`screenshot_path`, `baseline_screenshot_path`), not URLs.
 
@@ -191,12 +191,13 @@ RLS enabled on every table; policies use the `(select auth.uid())` subselect pat
 | `/api/domains` | 7 | auth + workspace | CRUD + on-demand check + uptime history |
 | `/api/baselines` | 2 | auth + workspace | View (member), reset (owner/admin) |
 | `/api/incidents` | 4 | auth + workspace | List (+ `status` filter) + stats + acknowledge (any member) + resolve (owner/admin, defacement only) |
+| `/api/maintenance` | 4 | auth + workspace | List (member) + create/update/delete (owner/admin). Alert suppression schedules. |
 | `/api/notifications` | 2 | auth + workspace | List recent + mark all read (**no UI consumer**) |
 | `/api/workspaces/:id/invites` | 3 | auth + owner/admin | Create, list, revoke |
 | `/api/invites/accept` | 1 | auth | Token-based accept |
 | `/api/admin` | 6 | auth + admin email | Stats, workspaces (list/get/patch), domains, incidents |
 
-**Total: 48 endpoints across 10 route files.**
+**Total: 52 endpoints across 11 route files.**
 
 ---
 
@@ -245,5 +246,19 @@ Content detection created a defect the moment it shipped: both incident views re
 Three components under `frontend/src/components/incidents/` make the rest legible. `SignalList` renders each fired observation strongest-first with its confidence and the one detail that matters — the untrusted host, the hidden-link count, the redirect target — which is the payoff of keeping the detector observational rather than letting it emit a verdict. `IncidentEvidence` puts the baseline beside the capture taken at detection, because one screenshot tells an operator nothing about what the page was supposed to look like; missing images say so explicitly rather than rendering blank, which is how the storage bug hid for so long. `IncidentTimeline` shows detected → last seen → acknowledged → resolved with the reason it closed, and carries the occurrence count that replaced the wall of duplicate rows dedup removed.
 
 47 new i18n keys per locale, nested under `incidents.` rather than adding three top-level namespaces for one feature area. 17 new frontend tests.
+
+### Alert suppression and routing (2026-08-15, `feat/incident-integrity`)
+
+Every alert used to fire unconditionally from four direct transport calls scattered through the worker — no preference, no schedule, no way to stay quiet during a planned deploy. That was survivable while the only detector needed 40% screenshot variance, which effectively never fires by accident. Content detection changed the arithmetic: a routine redeploy scores 5 against a threshold of 6, close enough that a busy site will occasionally cross it with nothing wrong.
+
+`src/alerts/dispatch.js` is now the single point an alert leaves the system. It loads preferences and windows, consults `notificationPolicy.js`, fans out to the enabled channels, and records the outcome. It never throws — a transport outage must not fail a check that already succeeded — and it always writes back either `notified_at` or a `suppressed_reason`, because a silence with no recorded reason is indistinguishable from a bug. Adding Slack and Telegram (sub-project 3) is now an addition to one `fanOut` rather than a fifth copy of it.
+
+`notificationPolicy.js` is pure, so every rule is tested against fixed instants in named timezones rather than the wall clock. Maintenance windows (`maintenance_windows`, one-off / daily / weekly, workspace-wide or per-domain, timezone-aware via `Intl` with no new dependency) outrank everything including a critical alert, because during a deploy a critical alert is precisely what the window was created to prevent. Quiet hours are the weaker statement — "I am asleep" — and can be overridden for critical. Recoveries are never suppressed by severity or quiet hours: withholding "it is fixed" leaves an operator believing a site is still down.
+
+**Suppression stops the notification, never the incident.** Skipping incident creation during a window would corrupt the uptime computation — an unrecorded outage silently becomes uptime — and would hide the very change the window was scheduled to make safely. The ROADMAP entry proposes skipping checks or suppressing incidents; that was deliberately not done.
+
+`alert_prefs` JSONB on `workspaces` and `domains`, domain shallow-merged over workspace, validated at the boundary because the column would otherwise accept `whatsap: false` and silently do nothing until an incident revealed it. Defaults are permissive, so an untouched install behaves exactly as before.
+
+**Not yet built:** escalation (a scheduled sweep re-notifying unacknowledged incidents) and the UI for managing windows and preferences. The API is complete and tested; nothing is reachable from the browser yet.
 
 What is left is deployment plus housekeeping — nothing in the tree blocks a launch.

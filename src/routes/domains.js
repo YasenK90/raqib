@@ -11,6 +11,7 @@ const { logger } = require('../config/logger');
 const { t } = require('../i18n');
 const redis = require('../config/redis');
 const { BUCKETS, signPath, signPaths } = require('../storage/screenshots');
+const { validateAlertPrefs } = require('../alerts/prefsValidation');
 
 const log = logger.child({ component: 'domains' });
 const router = express.Router();
@@ -244,6 +245,17 @@ router.patch('/:id', async (req, res) => {
             if (req.body[field] !== undefined) {
                 updates[field] = req.body[field];
             }
+        }
+
+        // Per-domain alert overrides. Validated rather than passed through: the
+        // column is JSONB, so a typo like `whatsap: false` would save cleanly and
+        // then silently do nothing until an incident revealed it.
+        if (req.body.alert_prefs !== undefined) {
+            const check = validateAlertPrefs(req.body.alert_prefs);
+            if (!check.ok) {
+                return res.status(400).json({ error: 'InvalidAlertPrefs', message: check.error });
+            }
+            updates.alert_prefs = check.value;
         }
 
         if (Object.keys(updates).length === 0) {

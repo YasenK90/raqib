@@ -85,6 +85,7 @@ You are handling this yourself; this is the checklist the app actually requires.
    | 4 | `00000000000004_fix_rls_recursion.sql` |
    | 5 | `00000000000005_incident_lifecycle.sql` |
    | 6 | `00000000000006_content_baseline.sql` |
+   | 7 | `00000000000007_alert_suppression.sql` |
 
    ```bash
    # The CLI is a devDependency; `npx supabase` does not resolve it here
@@ -94,7 +95,7 @@ You are handling this yourself; this is the checklist the app actually requires.
 
    Or paste each file into the dashboard SQL editor in that order.
 
-3. **Verify the schema landed.** Table Editor should show nine tables:
+3. **Verify the schema landed.** Table Editor should show ten tables:
    `workspaces`, `memberships`, `groups`, `domains`, `incident_logs`,
    `invoices`, `invitations`, `audit_logs`, `profiles`. RLS must be enabled on
    all nine (the migrations do this; confirm rather than assume).
@@ -556,7 +557,7 @@ other failure is visible in the UI, but a dead worker is not.
 Copy this into an issue and tick it off.
 
 - [ ] Step 0: `service_role` key rotated; `.env.example` scrubbed and committed
-- [ ] Supabase project created; all six migrations applied in order
+- [ ] Supabase project created; all seven migrations applied in order
 - [ ] Nine tables present, RLS enabled on all nine
 - [ ] `npm run setup:storage` run and exited 0 (`baselines` + `incidents`, private)
 - [ ] `on_auth_user_created` trigger verified
