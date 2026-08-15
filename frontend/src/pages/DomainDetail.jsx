@@ -18,6 +18,10 @@ import {
   Lock,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import { incidentSummary, detectedBy } from '../lib/incidentSummary';
+import { SignalList } from '../components/incidents/SignalList';
+import { IncidentEvidence } from '../components/incidents/IncidentEvidence';
+import { IncidentTimeline } from '../components/incidents/IncidentTimeline';
 import { useLocale } from '../contexts/LocaleContext';
 import { useAuth } from '../contexts/AuthContext';
 import { cn } from '@/lib/utils';
@@ -620,28 +624,28 @@ export const DomainDetail = () => {
                           )}
                         </div>
                         <p className="text-sm text-muted-foreground">
-                          {incident.type === 'defacement' && `Visual variance: ${incident.details?.variance?.toFixed(1)}%`}
-                          {incident.type === 'downtime' && `Status code: ${incident.details?.status_code || 'Timeout'}`}
-                          {incident.type?.includes('ssl') && incident.details?.message}
+                          {incidentSummary(incident, t)}
                         </p>
-                        {incident.screenshot_url && (
-                          <a
-                            href={incident.screenshot_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="block max-w-[320px] overflow-hidden border border-border transition-colors hover:border-muted-foreground/50"
-                          >
-                            <img src={incident.screenshot_url} alt="Incident screenshot" className="block h-auto w-full" />
-                          </a>
-                        )}
-                        {/* An upload that failed says so. Rendering nothing here
-                            would be indistinguishable from "no screenshot was
-                            expected", which is how the storage bug stayed hidden. */}
-                        {incident.details?.evidence_error && (
-                          <p className="font-mono text-[0.6875rem] text-status-warning">
-                            {t('incidents.evidenceUnavailable')}
-                          </p>
-                        )}
+
+                        {/* Named observations from the content detector, ordered
+                            strongest first. This is the payoff of keeping the
+                            detector observational: "iframe from a host not seen
+                            before" is actionable, "content changed" is not. */}
+                        <SignalList
+                          signals={incident.details?.signals}
+                          detectedBy={detectedBy(incident)}
+                          score={incident.details?.signal_score}
+                          threshold={incident.details?.signal_threshold}
+                          className="pt-1"
+                        />
+
+                        <IncidentEvidence
+                          incident={incident}
+                          baselineUrl={baseline?.screenshot_url}
+                        />
+
+                        <IncidentTimeline incident={incident} />
+
                         <IncidentActions
                           incident={incident}
                           onChanged={fetchData}

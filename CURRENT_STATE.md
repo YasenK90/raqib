@@ -5,7 +5,7 @@
 > i18n work is merged into `main` and pushed.
 >
 > **Backend:** 48 endpoints across 10 route files, 0 stubs/TODOs. Lint clean. Fully localised (en/ar) API surface and alerts. **266/266 tests pass across 22 suites.**
-> **Frontend:** complete rebuild in the "dossier" design language (navy/gold, shadcn/Radix, 3-font system). 19 routes, 31 UI primitives/composites. Public marketing landing page at `/`. Full en/ar i18n with RTL. Build and lint pass. **46/46 tests pass across 12 files.**
+> **Frontend:** complete rebuild in the "dossier" design language (navy/gold, shadcn/Radix, 3-font system). 19 routes, 34 UI primitives/composites. Public marketing landing page at `/`. Full en/ar i18n with RTL. Build and lint pass. **63/63 tests pass across 13 files.**
 > **Infra:** Docker Compose (redis + api + worker + frontend + caddy), GitHub Actions CI green, Pino logging. Local Supabase now runs storage (`storage.enabled = true`) — it was off, which is why the screenshot bucket bug survived so long.
 > **Deployment:** not provisioned. Runbook at [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). Provisioning now includes `npm run setup:storage`.
 > **Top blocker:** a real `service_role` key is committed in `.env.example` and must be rotated before launch — see P0 below.
@@ -237,5 +237,13 @@ The design decision that matters is precision. Text and DOM drift are capped bel
 Two deliberate deviations from the brief worth recording. Extraction runs inside the browser via `page.evaluate` rather than parsing the returned HTML in Node: there is no HTML-parser dependency in the tree, and computed style plus element geometry — which the hidden-link signal needs — only exist on a live page. And the content baseline is read from the database inside the worker rather than carried in the BullMQ job payload, because a fingerprint holds the page's normalised text and multiplying that across every queued job would push the whole fleet's page content through Redis every cycle.
 
 Maintenance windows are **not** part of this: a deploy that legitimately rewrites a page will produce signals. The policy layer keeps a routine redeploy (text change, structure drift, a swapped script file) below the alert threshold, and suppression proper belongs to sub-project 2.
+
+### Incident evidence UI (2026-08-15, `feat/incident-integrity`)
+
+Content detection created a defect the moment it shipped: both incident views rendered `Visual variance: X%` for every defacement, so a content-only detection displayed its sub-threshold variance — say 3.2% — as the reason for a critical incident, naming a detector that had not fired. `frontend/src/lib/incidentSummary.js` now reads `details.detected_by` as the authority and leads with the strongest signal when the visual hash was not involved. Incidents recorded before content detection have no such field and were all visual, so its absence still means visual.
+
+Three components under `frontend/src/components/incidents/` make the rest legible. `SignalList` renders each fired observation strongest-first with its confidence and the one detail that matters — the untrusted host, the hidden-link count, the redirect target — which is the payoff of keeping the detector observational rather than letting it emit a verdict. `IncidentEvidence` puts the baseline beside the capture taken at detection, because one screenshot tells an operator nothing about what the page was supposed to look like; missing images say so explicitly rather than rendering blank, which is how the storage bug hid for so long. `IncidentTimeline` shows detected → last seen → acknowledged → resolved with the reason it closed, and carries the occurrence count that replaced the wall of duplicate rows dedup removed.
+
+47 new i18n keys per locale, nested under `incidents.` rather than adding three top-level namespaces for one feature area. 17 new frontend tests.
 
 What is left is deployment plus housekeeping — nothing in the tree blocks a launch.

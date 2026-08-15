@@ -263,6 +263,63 @@ export default {
   'incidents.confirm.cancel': 'Cancel',
   'incidents.confirm.confirm': 'Confirm',
 
+  // ── Detection signals ───────────────────────────────────────────────
+  // Named observations from the content detector. Deliberately descriptive
+  // rather than accusatory: the policy layer decides what they add up to.
+  'incidents.signal.heading': 'What changed',
+  'incidents.signal.detectedBy': 'Detected by',
+  'incidents.signal.detectedBy.visual_hash': 'Screenshot comparison',
+  'incidents.signal.detectedBy.content': 'Page content',
+  'incidents.signal.confidence.high': 'Strong',
+  'incidents.signal.confidence.medium': 'Moderate',
+  'incidents.signal.confidence.low': 'Weak',
+  'incidents.signal.score': 'Score {score} of {threshold} needed',
+  'incidents.signal.none': 'No content signals recorded for this incident.',
+
+  'incidents.signal.script_host_added': 'Script loaded from a new host',
+  'incidents.signal.script_src_added': 'New script file',
+  'incidents.signal.script_src_removed': 'Script file removed',
+  'incidents.signal.iframe_injected': 'Iframe from a host not seen before',
+  'incidents.signal.iframe_src_added': 'New iframe',
+  'incidents.signal.hidden_link_block': 'Block of hidden links appeared',
+  'incidents.signal.external_domain_added': 'New external domain on the page',
+  'incidents.signal.redirect_target_changed': 'The page now redirects elsewhere',
+  'incidents.signal.form_action_changed': 'A form submits somewhere new',
+  'incidents.signal.canonical_changed': 'Canonical URL changed',
+  'incidents.signal.meta_robots_changed': 'Robots directive changed',
+  'incidents.signal.title_changed': 'Page title changed',
+  'incidents.signal.visible_text_changed': 'Visible text changed slightly',
+  'incidents.signal.text_similarity_drop': 'Visible text largely rewritten',
+  'incidents.signal.dom_structure_drift': 'Page structure changed substantially',
+
+  'incidents.signal.detail.hosts': 'Hosts: {hosts}',
+  'incidents.signal.detail.untrusted': 'Not on the expected list: {hosts}',
+  'incidents.signal.detail.trusted': 'Recognised third party',
+  'incidents.signal.detail.fromTo': '{from} → {to}',
+  'incidents.signal.detail.similarity': '{value}% similar to the baseline',
+  'incidents.signal.detail.hiddenAdded': '{count} newly hidden, {total} in total',
+  'incidents.signal.detail.srcs': '{srcs}',
+  'incidents.signal.detail.tagCount': '{before} elements → {after}',
+
+  // ── Evidence ────────────────────────────────────────────────────────
+  'incidents.evidence.heading': 'Evidence',
+  'incidents.evidence.baseline': 'Baseline',
+  'incidents.evidence.captured': 'At detection',
+  'incidents.evidence.noBaseline': 'No baseline screenshot stored.',
+  'incidents.evidence.noCapture': 'No screenshot captured for this incident.',
+  'incidents.evidence.openFull': 'Open full size',
+
+  // ── Incident timeline ───────────────────────────────────────────────
+  'incidents.timeline.heading': 'Timeline',
+  'incidents.timeline.detected': 'Detected',
+  'incidents.timeline.lastSeen': 'Last seen',
+  'incidents.timeline.stillSeen': 'Seen {count} times',
+  'incidents.timeline.acknowledged': 'Acknowledged',
+  'incidents.timeline.resolved': 'Resolved',
+  'incidents.timeline.resolvedAuto': 'Closed automatically when the condition cleared',
+  'incidents.timeline.resolvedAccepted': 'An operator accepted the change as the new baseline',
+  'incidents.timeline.resolvedFalsePositive': 'An operator marked this a false positive',
+
   // ── Groups ──────────────────────────────────────────────────────────
   'groups.subtitle': 'Organize domains by client, department, or environment. Entirely optional.',
   'groups.loadFailed': 'Failed to load groups.',

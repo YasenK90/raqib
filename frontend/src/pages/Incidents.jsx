@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2 } from 'lucide-react';
 import { api } from '../lib/api';
+import { incidentSummary } from '../lib/incidentSummary';
 import { useLocale } from '../contexts/LocaleContext';
 import { PageHeader } from '@/components/ui/page-header';
 import { Badge } from '@/components/ui/badge';
@@ -150,10 +151,8 @@ export const Incidents = () => {
       key: 'details',
       header: t('incidents.details'),
       render: (inc) => (
-        <span className="block max-w-[220px] truncate text-muted-foreground">
-          {inc.type === 'defacement' && t('incidents.variance', { value: inc.details.variance?.toFixed(1) })}
-          {inc.type === 'downtime' && t('incidents.statusCode', { code: inc.details.status_code || t('incidents.timeout') })}
-          {inc.type.includes('ssl') && inc.details.message}
+        <span className="block max-w-[260px] truncate text-muted-foreground">
+          {incidentSummary(inc, t)}
         </span>
       ),
     },
