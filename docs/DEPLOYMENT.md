@@ -83,6 +83,8 @@ You are handling this yourself; this is the checklist the app actually requires.
    | 2 | `00000000000002_notification_read_tracking.sql` |
    | 3 | `00000000000003_grants.sql` |
    | 4 | `00000000000004_fix_rls_recursion.sql` |
+   | 5 | `00000000000005_incident_lifecycle.sql` |
+   | 6 | `00000000000006_content_baseline.sql` |
 
    ```bash
    # The CLI is a devDependency; `npx supabase` does not resolve it here
@@ -554,7 +556,7 @@ other failure is visible in the UI, but a dead worker is not.
 Copy this into an issue and tick it off.
 
 - [ ] Step 0: `service_role` key rotated; `.env.example` scrubbed and committed
-- [ ] Supabase project created; all five migrations applied in order
+- [ ] Supabase project created; all six migrations applied in order
 - [ ] Nine tables present, RLS enabled on all nine
 - [ ] `npm run setup:storage` run and exited 0 (`baselines` + `incidents`, private)
 - [ ] `on_auth_user_created` trigger verified

@@ -8,6 +8,7 @@ const { logger } = require('../config/logger');
 const { t } = require('../i18n');
 const { BUCKETS, signPaths } = require('../storage/screenshots');
 const { resolveOpenIncident } = require('../worker/incidents');
+const { approveCurrentState } = require('../worker/baseline');
 
 const log = logger.child({ component: 'incidents' });
 const router = express.Router();
@@ -383,34 +384,34 @@ router.post('/:id/resolve', requireWorkspace, requireRole('owner', 'admin'), asy
         let baselineReset = false;
 
         if (resolution === 'accepted') {
-            // Promote the flagged state to the new baseline using the hash and
-            // screenshot captured at detection time, rather than re-capturing:
-            // the operator is accepting the page they were shown, and the live
-            // page may have changed again since.
-            const newHash = incident.details?.current_hash;
+            // Capture once and move BOTH baselines — the screenshot hash and the
+            // content fingerprint — from that single capture. Promoting only the
+            // hash recorded on the incident would leave the content baseline
+            // describing the pre-change page, and the very next check would
+            // re-flag what was just accepted.
+            const { data: domain } = await supabaseAdmin
+                .from('domains')
+                .select('id, url, workspace_id')
+                .eq('id', incident.domain_id)
+                .eq('workspace_id', req.workspace.id)
+                .maybeSingle();
 
-            if (newHash) {
-                const { error } = await supabaseAdmin
-                    .from('domains')
-                    .update({
-                        baseline_hash: newHash,
-                        baseline_screenshot_path: incident.screenshot_path,
-                        baseline_set_at: new Date().toISOString()
-                    })
-                    .eq('id', incident.domain_id)
-                    .eq('workspace_id', req.workspace.id);
-
-                if (error) throw error;
-                baselineReset = true;
-                log.info({ incidentId: id, domainId: incident.domain_id, userId: req.user.id },
-                    'Baseline promoted from accepted defacement');
-            } else {
-                // No hash recorded (an older incident, or a failed capture). Say so
-                // rather than silently resolving as though the baseline moved —
-                // otherwise the next check re-flags the same page and the operator
-                // has no idea why.
-                log.warn({ incidentId: id }, 'Accepted defacement has no current_hash; baseline unchanged');
+            if (!domain) {
+                return res.status(404).json({
+                    error: 'DomainNotFound',
+                    message: t('errors.domains.notFound', req.locale)
+                });
             }
+
+            await approveCurrentState({
+                domainId: domain.id,
+                workspaceId: domain.workspace_id,
+                url: domain.url
+            });
+
+            baselineReset = true;
+            log.info({ incidentId: id, domainId: domain.id, userId: req.user.id },
+                'Both baselines approved from accepted defacement');
         }
 
         const closed = await resolveOpenIncident({

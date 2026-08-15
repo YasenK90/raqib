@@ -4,7 +4,7 @@
 > incident lifecycle and evidence work described below; the dossier UI / groups /
 > i18n work is merged into `main` and pushed.
 >
-> **Backend:** 48 endpoints across 10 route files, 0 stubs/TODOs. Lint clean. Fully localised (en/ar) API surface and alerts. **208/208 tests pass across 18 suites.**
+> **Backend:** 48 endpoints across 10 route files, 0 stubs/TODOs. Lint clean. Fully localised (en/ar) API surface and alerts. **266/266 tests pass across 22 suites.**
 > **Frontend:** complete rebuild in the "dossier" design language (navy/gold, shadcn/Radix, 3-font system). 19 routes, 31 UI primitives/composites. Public marketing landing page at `/`. Full en/ar i18n with RTL. Build and lint pass. **46/46 tests pass across 12 files.**
 > **Infra:** Docker Compose (redis + api + worker + frontend + caddy), GitHub Actions CI green, Pino logging. Local Supabase now runs storage (`storage.enabled = true`) — it was off, which is why the screenshot bucket bug survived so long.
 > **Deployment:** not provisioned. Runbook at [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). Provisioning now includes `npm run setup:storage`.
@@ -27,7 +27,7 @@
 | On-demand check | Done | `POST /api/domains/:id/check` — SSRF-validated, priority-1 BullMQ job, 202 + job id. |
 | Incidents + stats | Done | Paginated/filterable list; overview stats (uptime %, breakdown, `activityByDay`). |
 | Per-domain uptime history | Done | `GET /api/domains/:id/uptime` — 30-day daily aggregation from `incident_logs`, handles multi-day and unresolved incidents. Rendered as a Recharts chart on the domain page. |
-| Baseline management | Done | View (any member) + reset (owner/admin). Screenshot to Supabase Storage `baselines/{workspace}/{domain}/{ts}.png`. Auto-baseline on first check. |
+| Baseline management | Done | View (any member) + reset (owner/admin). Screenshot to Supabase Storage. Auto-baseline on first check. **Both baselines move together**: `approveCurrentState()` in `src/worker/baseline.js` captures once and writes `baseline_hash`, `baseline_screenshot_path`, `baseline_content` and their timestamps in a single UPDATE. Reset and incident-accept both route through it, because writing one without the other means an operator accepts a change and the next check re-flags it. |
 | Auth | Done | Email/password + Google OAuth, forgot-password, refresh. Bearer tokens. `?redirect=` preserved through the invite flow. |
 | Per-user profile prefs | Done | `profiles` table + `PATCH /api/auth/profile` — currently carries `locale` only. |
 | Admin panel | Done | Platform stats, workspace list/detail/edit, all-domains, all-incidents. Email allowlist via `ADMIN_EMAILS`. |
@@ -44,9 +44,11 @@
 | Scheduler | Done | `*/5 * * * *` (`MONITOR_CRON`), filters to `trialing`/`active` workspaces, priority 1 for prior failures, runs once on boot. |
 | HTTP uptime check | Done | GET, 15s timeout, double-tap retry (30s) before confirming downtime. |
 | SSL check | Done | TLS handshake, expiry extraction, 14-day warning. |
-| Screenshot capture | Done | Puppeteer headless 1280×720, blocks media/fonts, shared browser, graceful cleanup. |
+| Screenshot capture | Done | Puppeteer headless 1280×720, blocks media/fonts, shared browser, graceful cleanup. **One navigation now yields screenshot, post-JS HTML, final URL and a structured DOM observation** — the dead `captureHtml`, which loaded every page a second time just to read its markup, is gone. |
 | Perceptual hashing | Done | C++ addon (64-bit average hash, Hamming distance) with JS fallback. |
-| Defacement detection | Done | Variance threshold (default 40%) against stored baseline. |
+| Visual defacement detection | Done | Variance threshold (default 40%) against stored baseline hash. |
+| Content defacement detection | Done | Fingerprints the post-JS DOM (`src/worker/content.js`) — normalised visible text, tag skeleton, script/iframe hosts, form actions, canonical, robots, hidden/external link counts, final URL — stored in `domains.baseline_content` as a versioned JSONB document. Catches what a screenshot cannot: a single injected line of text, and injections that are invisible by construction. Comparison emits 15 named signal codes, recorded in `incident_logs.details.signals`. Fires the existing `defacement` type, so dedup, alert gating and accept/false-positive resolution all apply unchanged. |
+| Detection precision | Done | `src/worker/contentPolicy.js` scores signals by confidence (low 1 / medium 3 / high 6, alert at 6, critical at 9). Structural findings — hidden link block, redirect target changed, off-site form action, iframe from an unseen host, untrusted new script host — stand alone. **Text and DOM drift are capped below high confidence by design and can never alert on their own**, because a news homepage rewrites itself hourly. A verdict resting only on medium/low signals triggers a content double-tap: recapture after `CONTENT_RECHECK_DELAY_MS`, keep only signals present both times, re-score. A built-in trusted-host list plus `CONTENT_TRUSTED_HOSTS` stops every marketing pixel reading as a compromise. |
 | Incident logging | Done | downtime / defacement / ssl_expiry / ssl_warning + severity. **One open incident per (domain, type)**, enforced by a partial unique index — a repeat detection bumps `occurrence_count` and `last_seen_at` instead of inserting, and does not re-alert. Previously a domain down for a day produced 288 rows and 288 emails. |
 | Incident resolution | Done | Downtime and both SSL types auto-resolve when the condition clears (`resolution='recovered'`), which is what finally makes `GET /api/domains/:id/uptime` honest — it read every null `resolved_at` as "still down through now" and reported 0% for every day following any outage. Defacement never auto-resolves: after a real defacement the hash keeps differing from the baseline, so a passing check only happens once somebody already reset it. A person settles it as `accepted` (promotes the flagged state to the new baseline) or `false_positive` (baseline untouched). |
 | Screenshot evidence | Done | Screenshots persist for the first time. Every call site had uploaded to a bucket named `screenshots` that no migration created and the runbook did not provision, `getPublicUrl` was called on private buckets so the stored URL would have 400'd anyway, and the failures were swallowed by a bare `catch {}`. Now: `src/storage/screenshots.js` owns bucket names and path layout, paths are stored and signed at read time (1 h TTL, batched per page), a failed upload logs at error level and records `details.evidence_error` for the UI, and `npm run setup:storage` provisions the buckets idempotently. |
@@ -162,7 +164,7 @@ page-level behaviour (forms, tables, dialogs, data fetching).
 
 ## Schema
 
-Canonical: **`supabase/migrations/`** — `00000000000001_base_schema.sql`, `…02_notification_read_tracking.sql`, `…03_grants.sql`, `…04_fix_rls_recursion.sql`, `…05_incident_lifecycle.sql`.
+Canonical: **`supabase/migrations/`** — `00000000000001_base_schema.sql`, `…02_notification_read_tracking.sql`, `…03_grants.sql`, `…04_fix_rls_recursion.sql`, `…05_incident_lifecycle.sql`, `…06_content_baseline.sql`.
 
 Tables (9): `workspaces`, `memberships`, `groups`, `domains`, `incident_logs`, `invoices`, `invitations`, `audit_logs`, `profiles`.
 
@@ -223,5 +225,17 @@ No screenshot had ever been stored. Every call site uploaded to a bucket named `
 This is sub-project 0 of the P1 set — a prerequisite, not one of the seven items. What remains on that list: HTML/DOM content detection; maintenance windows merged with alert preferences and escalation into one policy layer; Slack and Telegram behind that layer; screenshot retention; and the real incident/evidence UI. Worker health was already done in `3dc6dd9`.
 
 One known coverage gap: the processor's own alert gating has no test, because `processor.js` has no harness. The `isNew` contract it depends on is tested at the lifecycle module boundary instead.
+
+### DOM content detection (2026-08-15, `feat/incident-integrity`)
+
+Detection was one signal — a perceptual hash of a screenshot at 40% variance — which structurally cannot see the two most common real compromises of a legitimate site: a single injected line of text, and injections that are invisible by design (a hidden iframe, an off-screen SEO link block, a miner script). The page looks perfect and the hash agrees.
+
+There is now a second signal, taken from the same page load. `capturePage` returns screenshot, post-JS HTML, final URL and a structured DOM observation from one navigation; the dead `captureHtml`, which loaded every monitored page a second time for a signal nothing consumed, is deleted. `content.js` turns the observation into a versioned fingerprint in `domains.baseline_content` and emits 15 named signal codes; `contentPolicy.js` scores them. Both land on the existing `defacement` incident type, so every piece of the lifecycle work above applies unchanged.
+
+The design decision that matters is precision. Text and DOM drift are capped below high confidence and can never raise an alert alone, no matter how large — a news homepage legitimately rewrites itself hourly, and a product that pages you for that gets ignored when it matters. Drift is corroboration; structural findings stand alone. Anything resting on medium and low signals gets a second capture and keeps only what persisted, which is the same reasoning as the uptime double-tap and is what removes carousels and ad rotations from the picture.
+
+Two deliberate deviations from the brief worth recording. Extraction runs inside the browser via `page.evaluate` rather than parsing the returned HTML in Node: there is no HTML-parser dependency in the tree, and computed style plus element geometry — which the hidden-link signal needs — only exist on a live page. And the content baseline is read from the database inside the worker rather than carried in the BullMQ job payload, because a fingerprint holds the page's normalised text and multiplying that across every queued job would push the whole fleet's page content through Redis every cycle.
+
+Maintenance windows are **not** part of this: a deploy that legitimately rewrites a page will produce signals. The policy layer keeps a routine redeploy (text change, structure drift, a swapped script file) below the alert threshold, and suppression proper belongs to sub-project 2.
 
 What is left is deployment plus housekeeping — nothing in the tree blocks a launch.

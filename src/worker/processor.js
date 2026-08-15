@@ -9,8 +9,10 @@ const { URL } = require('url');
 const { Worker: BullWorker } = require('bullmq');
 const { supabaseAdmin } = require('../config/supabase');
 const { validateTargetUrl } = require('./ssrf');
-const { captureScreenshot } = require('./puppeteer');
+const { capturePage } = require('./puppeteer');
 const { computeHash, compareHashes } = require('../native/index');
+const { fingerprint, compare: compareContent } = require('./content');
+const { assess, confirmSignals } = require('./contentPolicy');
 const { sendDefacementAlert } = require('../alerts/whatsapp');
 const { sendIncidentEmail, sendRecoveryEmail, getWorkspaceEmail } = require('../alerts/incidentEmail');
 const { BUCKETS, incidentPath, baselinePath, uploadScreenshot } = require('../storage/screenshots');
@@ -22,6 +24,9 @@ const { createRedisConnection, QUEUE_NAME } = require('./queue');
 const DEFACEMENT_THRESHOLD = parseInt(process.env.DEFACEMENT_THRESHOLD, 10) || 40;
 const DOUBLE_TAP_DELAY = parseInt(process.env.DOUBLE_TAP_DELAY_MS, 10) || 30000;
 const SSL_WARNING_DAYS = parseInt(process.env.SSL_WARNING_DAYS, 10) || 14;
+// The content double-tap. Shorter than the uptime one: we are waiting out a
+// carousel or an ad rotation, not a server restart.
+const CONTENT_RECHECK_DELAY = parseInt(process.env.CONTENT_RECHECK_DELAY_MS, 10) || 8000;
 const MAX_CONCURRENT = parseInt(process.env.MAX_CONCURRENT_CHECKS, 10) || 5;
 
 // ============================================================================
@@ -80,30 +85,64 @@ function sslCheck(hostname) {
 }
 
 // ============================================================================
-// VISUAL DEFACEMENT CHECK
+// PAGE CHECK — screenshot and content, from one page load
 // ============================================================================
 
-async function visualCheck(url, baselineHash, log, pinnedIP) {
-    log.debug('Capturing screenshot');
-    const screenshot = await captureScreenshot(url, { pinnedIP });
+/**
+ * Load the page once and derive both detection signals from it.
+ *
+ * The perceptual hash catches wholesale visual replacement. The content
+ * fingerprint catches what it cannot: a single injected line of text, and
+ * injections that are invisible by construction — a hidden iframe, an off-screen
+ * SEO link block, a miner script. One navigation, two signals; nothing here loads
+ * the page twice.
+ */
+async function pageCheck(url, { baselineHash, baselineContent, log, pinnedIP }) {
+    log.debug('Capturing page');
+    const { screenshot, dom, finalUrl } = await capturePage(url, { pinnedIP });
 
     const width = 1280;
     const height = 720;
     const currentHash = computeHash(screenshot, width, height);
+    const currentContent = dom ? fingerprint(dom, { finalUrl }) : null;
 
     if (!baselineHash) {
-        log.info({ hash: currentHash }, 'Baseline established');
-        return { hash: currentHash, variance: 0, isDefaced: false, screenshot, isBaseline: true };
+        log.info({ hash: currentHash, hasContent: !!currentContent }, 'Baseline established');
+        return {
+            hash: currentHash,
+            content: currentContent,
+            variance: 0,
+            isDefaced: false,
+            signals: [],
+            screenshot,
+            finalUrl,
+            isBaseline: true
+        };
     }
 
     const comparison = compareHashes(baselineHash, currentHash, DEFACEMENT_THRESHOLD);
-    log.debug({ variance: comparison.variance, isDefaced: comparison.isDefaced }, 'Hash comparison complete');
+
+    // No content baseline yet (a domain baselined before this feature shipped, or
+    // one whose DOM extraction failed): compare nothing rather than treat the
+    // whole page as new.
+    const signals = (baselineContent && currentContent)
+        ? compareContent(baselineContent, currentContent)
+        : [];
+
+    log.debug({
+        variance: comparison.variance,
+        isDefaced: comparison.isDefaced,
+        signalCount: signals.length
+    }, 'Comparison complete');
 
     return {
         hash: currentHash,
+        content: currentContent,
         variance: comparison.variance,
         isDefaced: comparison.isDefaced,
+        signals,
         screenshot,
+        finalUrl,
         isBaseline: false
     };
 }
@@ -111,6 +150,28 @@ async function visualCheck(url, baselineHash, log, pinnedIP) {
 // ============================================================================
 // HELPERS
 // ============================================================================
+
+/**
+ * Read the stored content fingerprint for a domain.
+ *
+ * Kept out of the BullMQ job payload deliberately: a fingerprint carries the
+ * page's normalised text, and putting that in every queued job would push the
+ * whole monitored fleet's page content through Redis on every cycle.
+ */
+async function loadBaselineContent(domainId) {
+    const { data, error } = await supabaseAdmin
+        .from('domains')
+        .select('baseline_content')
+        .eq('id', domainId)
+        .maybeSingle();
+
+    if (error) {
+        logger.warn({ err: error, domainId }, 'Could not read content baseline — skipping content comparison');
+        return null;
+    }
+
+    return data?.baseline_content || null;
+}
 
 async function updateDomainStatus(domainId, status, extra = {}) {
     await supabaseAdmin
@@ -342,9 +403,19 @@ async function checkDomain(jobData, log) {
         }
     }
 
-    // ── Step 3: Escalate to visual check ────────────────────────────────
+    // ── Step 3: Escalate to the page check (visual + content) ───────────
     try {
-        const result = await visualCheck(url, baselineHash, log, resolvedIPs?.[0]);
+        // Fetched here rather than carried in the job payload: a fingerprint holds
+        // normalised page text, and multiplying that across every queued job would
+        // put the whole fleet's page content into Redis on every cycle.
+        const baselineContent = await loadBaselineContent(domainId);
+
+        const result = await pageCheck(url, {
+            baselineHash,
+            baselineContent,
+            log,
+            pinnedIP: resolvedIPs?.[0]
+        });
 
         if (result.isBaseline) {
             // Upload baseline screenshot to storage
@@ -357,12 +428,16 @@ async function checkDomain(jobData, log) {
                 log.warn({ err: upload.error }, 'Baseline screenshot upload failed — hash still recorded');
             }
 
+            const setAt = new Date().toISOString();
             await supabaseAdmin
                 .from('domains')
                 .update({
                     baseline_hash: result.hash,
                     baseline_screenshot_path: upload.path,
-                    baseline_set_at: new Date().toISOString()
+                    baseline_set_at: setAt,
+                    // Both baselines come from this one capture, always.
+                    baseline_content: result.content,
+                    baseline_content_at: result.content ? setAt : null
                 })
                 .eq('id', domainId);
 
@@ -371,14 +446,69 @@ async function checkDomain(jobData, log) {
             return { status: 'baseline_set' };
         }
 
-        if (result.isDefaced) {
-            log.error({ variance: result.variance, threshold: DEFACEMENT_THRESHOLD }, 'DEFACEMENT DETECTED');
+        // ── Content assessment, with a double-tap for weak evidence ──────
+        let verdict = assess(result.signals);
 
-            const incident = await logIncident(jobData, 'defacement', 'critical', {
+        if (verdict.shouldAlert && verdict.requiresRecheck && !result.isDefaced) {
+            // Nothing high-confidence fired, so the case rests on drift and
+            // corroboration — exactly the pattern a rotating carousel, an ad slot
+            // or a personalised block produces. Look again, and keep only what is
+            // still there. Same reasoning as the uptime double-tap.
+            log.info({ codes: verdict.codes, score: verdict.score }, 'Content change needs corroboration — rechecking');
+            await sleep(CONTENT_RECHECK_DELAY);
+
+            try {
+                const second = await pageCheck(url, {
+                    baselineHash,
+                    baselineContent,
+                    log,
+                    pinnedIP: resolvedIPs?.[0]
+                });
+                const confirmed = confirmSignals(result.signals, second.signals);
+                verdict = assess(confirmed);
+
+                if (!verdict.shouldAlert) {
+                    log.info({ before: result.signals.length, after: confirmed.length },
+                        'Content change did not survive the recheck — treating as dynamic content');
+                }
+            } catch (recheckErr) {
+                // A failed recheck is not evidence of tampering. Stay quiet.
+                log.warn({ err: recheckErr }, 'Content recheck failed — not alerting on unconfirmed signals');
+                verdict = assess([]);
+            }
+        }
+
+        const contentDefaced = verdict.shouldAlert;
+
+        if (result.isDefaced || contentDefaced) {
+            // The visual hash is the louder signal — it means the page a visitor
+            // sees has been replaced — so it sets critical when it fires.
+            const severity = result.isDefaced ? 'critical' : verdict.severity;
+            const detectedBy = [
+                ...(result.isDefaced ? ['visual_hash'] : []),
+                ...(contentDefaced ? ['content'] : [])
+            ];
+
+            log.error({
+                variance: result.variance,
+                threshold: DEFACEMENT_THRESHOLD,
+                detectedBy,
+                signals: verdict.codes,
+                score: verdict.score
+            }, 'DEFACEMENT DETECTED');
+
+            const incident = await logIncident(jobData, 'defacement', severity, {
                 variance: result.variance,
                 threshold: DEFACEMENT_THRESHOLD,
                 previous_hash: baselineHash,
-                current_hash: result.hash
+                current_hash: result.hash,
+                detected_by: detectedBy,
+                // Named observations, not a verdict — this is what the evidence UI
+                // renders and what tells an operator *what* changed.
+                signals: verdict.signals,
+                signal_score: verdict.score,
+                signal_threshold: verdict.threshold,
+                final_url: result.finalUrl
             }, result.screenshot);
 
             // A defacement stays defaced against the stored baseline on every
@@ -403,8 +533,12 @@ async function checkDomain(jobData, log) {
                     if (ws) {
                         await sendIncidentEmail(ws, { domainId, url }, {
                             type: 'defacement',
-                            severity: 'critical',
-                            details: { variance: result.variance, threshold: DEFACEMENT_THRESHOLD },
+                            severity,
+                            details: {
+                                variance: result.variance,
+                                threshold: DEFACEMENT_THRESHOLD,
+                                signals: verdict.codes
+                            },
                             screenshot_url: null, // screenshot was uploaded by logIncident above
                         });
                         log.info('Incident email sent (defacement)');
@@ -418,16 +552,16 @@ async function checkDomain(jobData, log) {
 
             await updateDomainStatus(domainId, 'defaced');
             await notifyRecoveries(recoveries, { domainId, url, workspaceId }, log);
-            return { status: 'defaced', variance: result.variance };
+            return { status: 'defaced', variance: result.variance, detectedBy };
         }
 
-        log.info({ variance: result.variance }, 'Domain healthy');
+        log.info({ variance: result.variance, signals: verdict.codes }, 'Domain healthy');
         await updateDomainStatus(domainId, 'healthy');
         await notifyRecoveries(recoveries, { domainId, url, workspaceId }, log);
         return { status: 'healthy', variance: result.variance };
 
     } catch (visualErr) {
-        log.error({ err: visualErr }, 'Visual check failed — marking healthy (inconclusive)');
+        log.error({ err: visualErr }, 'Page check failed — marking healthy (inconclusive)');
         await updateDomainStatus(domainId, 'healthy');
         await notifyRecoveries(recoveries, { domainId, url, workspaceId }, log);
         return { status: 'visual_error' };

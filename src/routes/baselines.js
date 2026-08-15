@@ -4,11 +4,9 @@ const express = require('express');
 const { supabaseAdmin } = require('../config/supabase');
 const { requireAuth, requireWorkspace, requireRole } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
-const { validateTargetUrl } = require('../worker/ssrf');
-const { captureScreenshot } = require('../worker/puppeteer');
-const { computeHash } = require('../native/index');
-const { BUCKETS, baselinePath, uploadScreenshot, signPath } = require('../storage/screenshots');
+const { BUCKETS, signPath } = require('../storage/screenshots');
 const { resolveOpenIncident } = require('../worker/incidents');
+const { approveCurrentState } = require('../worker/baseline');
 const { logger } = require('../config/logger');
 const { t } = require('../i18n');
 
@@ -87,40 +85,32 @@ router.post('/:domainId/reset', requireRole('owner', 'admin'), async (req, res) 
             });
         }
 
-        // SSRF guard
+        // Capture once, and move BOTH the screenshot hash and the content
+        // fingerprint from that single capture. Writing only one of them is how a
+        // reset appears to work and then re-flags on the next check.
+        log.info({ domainId, url: domain.url }, 'Approving current state as baseline');
+
+        let approved;
         try {
-            await validateTargetUrl(domain.url);
-        } catch (ssrfErr) {
-            return res.status(400).json({ error: `URL blocked by security policy: ${ssrfErr.message}` });
+            approved = await approveCurrentState({
+                domainId,
+                workspaceId: domain.workspace_id,
+                url: domain.url
+            });
+        } catch (captureErr) {
+            // SSRF rejection is a client-visible policy decision; everything else
+            // is a capture failure.
+            if (/blocked|private|loopback|link-local|resolve/i.test(captureErr.message || '')) {
+                log.warn({ domainId, err: captureErr }, 'Baseline capture blocked by SSRF policy');
+                return res.status(400).json({
+                    error: 'UrlBlocked',
+                    message: t('errors.domains.blockedTarget', req.locale)
+                });
+            }
+            throw captureErr;
         }
 
-        // Capture fresh screenshot
-        log.info({ domainId, url: domain.url }, 'Capturing baseline screenshot');
-        const screenshot = await captureScreenshot(domain.url);
-        const hash = computeHash(screenshot, 1280, 720);
-
-        // Upload screenshot to Supabase Storage
-        const path = baselinePath(domain.workspace_id, domainId);
-        const upload = await uploadScreenshot(BUCKETS.BASELINES, path, screenshot, { upsert: true });
-
-        if (!upload.ok) {
-            log.warn({ err: upload.error, domainId }, 'Baseline screenshot upload failed, continuing without evidence');
-        }
-
-        // Update domain with new baseline
-        const now = new Date().toISOString();
-        const { error: updateErr } = await supabaseAdmin
-            .from('domains')
-            .update({
-                baseline_hash: hash,
-                baseline_screenshot_path: upload.path,
-                baseline_set_at: now
-            })
-            .eq('id', domainId);
-
-        if (updateErr) {
-            throw updateErr;
-        }
+        const { hash, screenshotPath, setAt: now, content } = approved;
 
         log.info({ domainId, hash, url: domain.url, userId: req.user.id }, 'Baseline reset');
 
@@ -149,8 +139,9 @@ router.post('/:domainId/reset', requireRole('owner', 'admin'), async (req, res) 
                 domain_id: domainId,
                 url: domain.url,
                 hash,
-                screenshot_url: await signPath(BUCKETS.BASELINES, upload.path),
+                screenshot_url: await signPath(BUCKETS.BASELINES, screenshotPath),
                 set_at: now,
+                content_captured: !!content,
                 previous_hash: domain.baseline_hash
             }
         });
