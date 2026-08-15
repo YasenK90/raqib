@@ -80,6 +80,13 @@ module.exports = {
     // ── Incidents / notifications ───────────────────────────────────────
     'errors.incidents.fetchFailed': 'تعذر جلب الحوادث.',
     'errors.incidents.statsFailed': 'تعذر جلب الإحصائيات.',
+    'errors.incidents.invalidId': 'معرّف الحادث غير صالح.',
+    'errors.incidents.notFound': 'لم يتم العثور على الحادث.',
+    'errors.incidents.alreadyResolved': 'تم حل هذا الحادث بالفعل.',
+    'errors.incidents.invalidResolution': 'يجب أن تكون طريقة الحل إما "accepted" أو "false_positive".',
+    'errors.incidents.notManuallyResolvable': 'حوادث التشويه فقط تُحل يدويًا — أما البقية فتُغلق تلقائيًا عند انتهاء المشكلة.',
+    'errors.incidents.acknowledgeFailed': 'تعذر الإقرار بالحادث.',
+    'errors.incidents.resolveFailed': 'تعذر حل الحادث.',
     'errors.notifications.fetchFailed': 'تعذر جلب التنبيهات.',
     'errors.notifications.markReadFailed': 'تعذر تعليم التنبيهات كمقروءة.',
 

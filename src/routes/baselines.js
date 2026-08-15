@@ -8,6 +8,7 @@ const { validateTargetUrl } = require('../worker/ssrf');
 const { captureScreenshot } = require('../worker/puppeteer');
 const { computeHash } = require('../native/index');
 const { BUCKETS, baselinePath, uploadScreenshot, signPath } = require('../storage/screenshots');
+const { resolveOpenIncident } = require('../worker/incidents');
 const { logger } = require('../config/logger');
 const { t } = require('../i18n');
 
@@ -123,8 +124,27 @@ router.post('/:domainId/reset', requireRole('owner', 'admin'), async (req, res) 
 
         log.info({ domainId, hash, url: domain.url, userId: req.user.id }, 'Baseline reset');
 
+        // Resetting the baseline is the other way an operator accepts a changed
+        // page, so it must settle any open defacement too. There is exactly one
+        // way for a baseline to change, so this and
+        // POST /api/incidents/:id/resolve cannot disagree about state — and
+        // without it the incident would sit open forever while the detector had
+        // already stopped flagging the page.
+        const closed = await resolveOpenIncident({
+            domainId,
+            type: 'defacement',
+            resolution: 'accepted',
+            force: true
+        });
+
+        if (closed.resolved) {
+            log.info({ domainId, incidentId: closed.id, userId: req.user.id },
+                'Open defacement resolved by baseline reset');
+        }
+
         return res.status(200).json({
             success: true,
+            resolved_incident_id: closed.id,
             baseline: {
                 domain_id: domainId,
                 url: domain.url,

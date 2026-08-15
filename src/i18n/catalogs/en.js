@@ -81,6 +81,13 @@ module.exports = {
     // ── Incidents / notifications ───────────────────────────────────────
     'errors.incidents.fetchFailed': 'Failed to fetch incidents.',
     'errors.incidents.statsFailed': 'Failed to fetch statistics.',
+    'errors.incidents.invalidId': 'That incident id is not valid.',
+    'errors.incidents.notFound': 'Incident not found.',
+    'errors.incidents.alreadyResolved': 'This incident has already been resolved.',
+    'errors.incidents.invalidResolution': 'Resolution must be either "accepted" or "false_positive".',
+    'errors.incidents.notManuallyResolvable': 'Only defacement incidents are resolved by hand — the rest close themselves when the condition clears.',
+    'errors.incidents.acknowledgeFailed': 'Failed to acknowledge the incident.',
+    'errors.incidents.resolveFailed': 'Failed to resolve the incident.',
     'errors.notifications.fetchFailed': 'Failed to fetch notifications.',
     'errors.notifications.markReadFailed': 'Failed to mark notifications as read.',
 
