@@ -1,11 +1,31 @@
 # ══════════════════════════════════════════════════════════════════════════════
 # Sentinel — Caddy Reverse Proxy Configuration
 #
-# Replace YOUR_DOMAIN_HERE with your actual domain (e.g. app.sentinel.ae).
-# Caddy automatically provisions and renews Let's Encrypt TLS certificates.
+# The site address is the hostname from $APP_DOMAIN. Caddy's automatic HTTPS only
+# engages when the site address contains a real hostname — a bare `:80` block, as
+# this file used to carry, serves plain HTTP and never requests a certificate.
+# That is a silent failure: the stack comes up, everything works, and nothing ever
+# reports that TLS is absent.
+#
+# Set APP_DOMAIN and ACME_EMAIL in `.env` before starting the stack:
+#
+#   APP_DOMAIN=app.yourdomain.com
+#
+# For a local run with no domain, set APP_DOMAIN=localhost — Caddy issues its own
+# internal certificate and skips ACME entirely.
 # ══════════════════════════════════════════════════════════════════════════════
 
-:80 {
+# Optional: to receive Let's Encrypt expiry notices, uncomment this block and set
+# a real address. It is deliberately not wired to an environment variable —
+# `email {$ACME_EMAIL}` fails to parse when the variable is empty, which would stop
+# Caddy from starting on any run that has not set it. Certificates issue and renew
+# without it.
+#
+# {
+# 	email you@yourdomain.com
+# }
+
+{$APP_DOMAIN} {
 	# ── API routes → Express backend ──
 	handle /api/* {
 		reverse_proxy api:3000
@@ -26,6 +46,9 @@
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY
 		Referrer-Policy strict-origin-when-cross-origin
+		# Only meaningful once TLS is actually serving, which is the point of the
+		# hostname above. Two years, subdomains included.
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
 		-Server
 	}
 

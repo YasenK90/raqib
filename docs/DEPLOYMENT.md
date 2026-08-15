@@ -73,7 +73,7 @@ You are handling this yourself; this is the checklist the app actually requires.
    for MENA). Save the database password.
 
 2. **Apply migrations, in filename order** — the canonical schema is
-   `supabase/migrations/`, **not** `db/schema.sql` (that file predates the
+   `supabase/migrations/`, **not** `docs/history/db/schema.sql` (that file predates the
    clients→groups rename and has no `profiles` table; applying it produces a
    schema the code cannot run against):
 
