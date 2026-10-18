@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2 } from 'lucide-react';
 import { api } from '../lib/api';
+import { incidentSummary } from '../lib/incidentSummary';
 import { useLocale } from '../contexts/LocaleContext';
 import { PageHeader } from '@/components/ui/page-header';
 import { Badge } from '@/components/ui/badge';
@@ -33,6 +34,22 @@ const TYPE_KEY = {
   ssl_expiry: 'incidents.type.sslExpiry',
   ssl_warning: 'incidents.type.sslWarning',
 };
+const STATE_KEY = {
+  open: 'incidents.state.open',
+  acknowledged: 'incidents.state.acknowledged',
+  resolved: 'incidents.state.resolved',
+};
+const RESOLUTION_KEY = {
+  recovered: 'incidents.resolution.recovered',
+  accepted: 'incidents.resolution.accepted',
+  false_positive: 'incidents.resolution.falsePositive',
+};
+
+function stateVariant(status) {
+  // Resolved reads as healthy, open as the thing that needs attention.
+  const map = { open: 'down', acknowledged: 'warning', resolved: 'healthy' };
+  return map[status] || 'pending';
+}
 
 function severityVariant(sev) {
   const map = { critical: 'down', high: 'down', medium: 'warning', low: 'info' };
@@ -49,7 +66,7 @@ export const Incidents = () => {
   const [incidents, setIncidents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [filters, setFilters] = useState({ type: '', severity: '', page: 1 });
+  const [filters, setFilters] = useState({ type: '', severity: '', status: '', page: 1 });
   const [pagination, setPagination] = useState(null);
 
   const fetchIncidents = useCallback(async () => {
@@ -60,7 +77,8 @@ export const Incidents = () => {
         page: filters.page,
         limit: 20,
         ...(filters.type && { type: filters.type }),
-        ...(filters.severity && { severity: filters.severity })
+        ...(filters.severity && { severity: filters.severity }),
+        ...(filters.status && { status: filters.status })
       });
       setIncidents(data.incidents || []);
       setPagination(data.pagination);
@@ -107,13 +125,34 @@ export const Incidents = () => {
       render: (inc) => <Badge variant={severityVariant(inc.severity)}>{t(SEVERITY_KEY[inc.severity] ?? 'incidents.severity')}</Badge>,
     },
     {
+      key: 'status',
+      header: t('incidents.state'),
+      render: (inc) => (
+        <div className="flex flex-col items-start gap-1">
+          <Badge variant={stateVariant(inc.status)}>
+            {t(STATE_KEY[inc.status] ?? 'incidents.state.open')}
+          </Badge>
+          {inc.resolution && (
+            <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
+              {t(RESOLUTION_KEY[inc.resolution] ?? inc.resolution)}
+            </span>
+          )}
+          {/* Repeat detections fold into one incident, so the count is the only
+              signal that a problem is ongoing rather than momentary. */}
+          {inc.occurrence_count > 1 && (
+            <span className="font-mono text-[0.6875rem] text-muted-foreground">
+              {t('incidents.occurrences', { count: inc.occurrence_count })}
+            </span>
+          )}
+        </div>
+      ),
+    },
+    {
       key: 'details',
       header: t('incidents.details'),
       render: (inc) => (
-        <span className="block max-w-[220px] truncate text-muted-foreground">
-          {inc.type === 'defacement' && t('incidents.variance', { value: inc.details.variance?.toFixed(1) })}
-          {inc.type === 'downtime' && t('incidents.statusCode', { code: inc.details.status_code || t('incidents.timeout') })}
-          {inc.type.includes('ssl') && inc.details.message}
+        <span className="block max-w-[260px] truncate text-muted-foreground">
+          {incidentSummary(inc, t)}
         </span>
       ),
     },
@@ -162,6 +201,23 @@ export const Incidents = () => {
               <SelectItem value="high">{t('incidents.severity.high')}</SelectItem>
               <SelectItem value="medium">{t('incidents.severity.medium')}</SelectItem>
               <SelectItem value="low">{t('incidents.severity.low')}</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="filter-state">{t('incidents.state')}</Label>
+          <Select
+            value={filters.status || 'all'}
+            onValueChange={(v) => setFilters({ ...filters, status: v === 'all' ? '' : v, page: 1 })}
+          >
+            <SelectTrigger id="filter-state" className="w-[180px]">
+              <SelectValue placeholder={t('incidents.allStates')} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">{t('incidents.allStates')}</SelectItem>
+              <SelectItem value="open">{t('incidents.state.open')}</SelectItem>
+              <SelectItem value="acknowledged">{t('incidents.state.acknowledged')}</SelectItem>
+              <SelectItem value="resolved">{t('incidents.state.resolved')}</SelectItem>
             </SelectContent>
           </Select>
         </div>

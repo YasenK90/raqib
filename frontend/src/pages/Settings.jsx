@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
+import { AlertPreferences } from '../components/settings/AlertPreferences';
 import { useLocale } from '../contexts/LocaleContext';
 import { api } from '../lib/api';
 import { PageHeader } from '@/components/ui/page-header';
@@ -197,6 +198,9 @@ export const Settings = () => {
           </div>
         </CardContent>
       </Card>
+
+      {/* ── Alert preferences ── */}
+      <AlertPreferences />
     </div>
   );
 };

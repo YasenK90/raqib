@@ -1,16 +1,42 @@
 'use strict';
 
 const express = require('express');
-const { requireAuth } = require('../middleware/auth');
+const { supabaseAdmin } = require('../config/supabase');
+const { requireAuth, requireWorkspace, requireRole } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
 const { logger } = require('../config/logger');
 const { t } = require('../i18n');
+const { BUCKETS, signPaths } = require('../storage/screenshots');
+const { resolveOpenIncident } = require('../worker/incidents');
+const { approveCurrentState } = require('../worker/baseline');
 
 const log = logger.child({ component: 'incidents' });
 const router = express.Router();
 
 // UUID v4 format validator
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Replace stored `screenshot_path` values with freshly signed URLs, in one
+ * batched signing call for the whole page.
+ *
+ * The response field stays named `screenshot_url` and still carries a URL, so
+ * existing consumers are unaffected — only what is stored changed. Signing
+ * happens on read because signed URLs expire and therefore cannot be persisted,
+ * and the buckets are private, so the old stored `getPublicUrl` result would have
+ * 400'd on fetch.
+ */
+async function withSignedScreenshots(rows) {
+    const incidents = rows || [];
+    if (incidents.length === 0) return [];
+
+    const signed = await signPaths(BUCKETS.INCIDENTS, incidents.map(i => i.screenshot_path));
+
+    return incidents.map(({ screenshot_path, ...incident }) => ({
+        ...incident,
+        screenshot_url: screenshot_path ? (signed[screenshot_path] || null) : null
+    }));
+}
 
 router.use(requireAuth);
 router.use(rateLimiter('standard'));
@@ -23,6 +49,7 @@ router.get('/', async (req, res) => {
         const {
             type,          // downtime, defacement, ssl_expiry, ssl_warning
             severity,      // low, medium, high, critical
+            status,        // open, acknowledged, resolved
             domain_id
         } = req.query;
 
@@ -33,6 +60,7 @@ router.get('/', async (req, res) => {
         // Whitelist filter values to prevent injection via query params
         const VALID_TYPES = ['downtime', 'defacement', 'ssl_expiry', 'ssl_warning'];
         const VALID_SEVERITIES = ['low', 'medium', 'high', 'critical'];
+        const VALID_STATUSES = ['open', 'acknowledged', 'resolved'];
 
         let query = req.userClient
             .from('incident_logs')
@@ -40,9 +68,14 @@ router.get('/', async (req, res) => {
                 id,
                 type,
                 severity,
+                status,
+                resolution,
+                occurrence_count,
+                last_seen_at,
                 details,
-                screenshot_url,
+                screenshot_path,
                 resolved_at,
+                acknowledged_at,
                 created_at,
                 domain:domains ( id, url )
             `, { count: 'exact' });
@@ -50,6 +83,7 @@ router.get('/', async (req, res) => {
         // Apply filters (only whitelisted values)
         if (type && VALID_TYPES.includes(type)) query = query.eq('type', type);
         if (severity && VALID_SEVERITIES.includes(severity)) query = query.eq('severity', severity);
+        if (status && VALID_STATUSES.includes(status)) query = query.eq('status', status);
         if (domain_id && UUID_RE.test(domain_id)) query = query.eq('domain_id', domain_id);
 
         query = query
@@ -62,7 +96,7 @@ router.get('/', async (req, res) => {
 
         return res.status(200).json({
             success: true,
-            incidents: data || [],
+            incidents: await withSignedScreenshots(data),
             pagination: {
                 page,
                 limit,
@@ -203,4 +237,213 @@ router.get('/stats', async (req, res) => {
     }
 });
 
+// ============================================================================
+// LIFECYCLE TRANSITIONS
+// ----------------------------------------------------------------------------
+// Both routes take `requireWorkspace` individually rather than on the router, so
+// the existing list and stats endpoints keep working exactly as before.
+//
+// They also scope through `supabaseAdmin` with an explicit workspace filter
+// rather than `req.userClient`, matching how baselines.js already handles
+// mutations: RLS on incident_logs grants SELECT only, and the role gate lives in
+// middleware where it is legible.
+// ============================================================================
+
+const MANUAL_RESOLUTIONS = ['accepted', 'false_positive'];
+
+/** Fetch an incident, scoped to the caller's workspace. */
+async function findIncident(id, workspaceId) {
+    const { data } = await supabaseAdmin
+        .from('incident_logs')
+        .select('id, type, status, domain_id, details, screenshot_path')
+        .eq('id', id)
+        .eq('workspace_id', workspaceId)
+        .maybeSingle();
+
+    return data || null;
+}
+
+// ============================================================================
+// POST /api/incidents/:id/acknowledge — "seen, being worked"
+// ============================================================================
+// Any member: seeing an incident is not a privileged act. Acknowledging holds an
+// incident open while suppressing re-notification, which is the state
+// sub-project 2's escalation ladder will read.
+router.post('/:id/acknowledge', requireWorkspace, async (req, res) => {
+    const { id } = req.params;
+
+    if (!UUID_RE.test(id)) {
+        return res.status(400).json({
+            error: 'InvalidIncidentId',
+            message: t('errors.incidents.invalidId', req.locale)
+        });
+    }
+
+    try {
+        const incident = await findIncident(id, req.workspace.id);
+
+        if (!incident) {
+            return res.status(404).json({
+                error: 'IncidentNotFound',
+                message: t('errors.incidents.notFound', req.locale)
+            });
+        }
+
+        if (incident.status === 'resolved') {
+            return res.status(409).json({
+                error: 'IncidentAlreadyResolved',
+                message: t('errors.incidents.alreadyResolved', req.locale)
+            });
+        }
+
+        const acknowledgedAt = new Date().toISOString();
+        const { error } = await supabaseAdmin
+            .from('incident_logs')
+            .update({
+                status: 'acknowledged',
+                acknowledged_at: acknowledgedAt,
+                acknowledged_by: req.user.id
+            })
+            .eq('id', id)
+            .eq('workspace_id', req.workspace.id);
+
+        if (error) throw error;
+
+        log.info({ incidentId: id, userId: req.user.id }, 'Incident acknowledged');
+
+        return res.status(200).json({
+            success: true,
+            incident: { id, status: 'acknowledged', acknowledged_at: acknowledgedAt }
+        });
+    } catch (err) {
+        log.error({ err, incidentId: id }, 'Acknowledge error');
+        return res.status(500).json({
+            error: 'IncidentAcknowledgeFailed',
+            message: t('errors.incidents.acknowledgeFailed', req.locale)
+        });
+    }
+});
+
+// ============================================================================
+// POST /api/incidents/:id/resolve — settle a defacement
+// ============================================================================
+// Owner/admin only, and defacement only.
+//
+// Everything else auto-resolves when its condition clears. A defacement cannot:
+// the current hash keeps differing from the stored baseline, so only a person can
+// say which of two things happened — the page legitimately changed (`accepted`,
+// which promotes the flagged state to the new baseline) or the detector was wrong
+// (`false_positive`, which leaves the baseline alone).
+//
+// `accepted` rewrites the reference the whole detector compares against, which is
+// why this shares the owner/admin gate on POST /api/baselines/:id/reset.
+router.post('/:id/resolve', requireWorkspace, requireRole('owner', 'admin'), async (req, res) => {
+    const { id } = req.params;
+    const { resolution } = req.body || {};
+
+    if (!UUID_RE.test(id)) {
+        return res.status(400).json({
+            error: 'InvalidIncidentId',
+            message: t('errors.incidents.invalidId', req.locale)
+        });
+    }
+
+    // `recovered` is excluded deliberately: it means "the condition cleared on its
+    // own", which only the worker is in a position to observe.
+    if (!MANUAL_RESOLUTIONS.includes(resolution)) {
+        return res.status(400).json({
+            error: 'InvalidResolution',
+            message: t('errors.incidents.invalidResolution', req.locale)
+        });
+    }
+
+    try {
+        const incident = await findIncident(id, req.workspace.id);
+
+        if (!incident) {
+            return res.status(404).json({
+                error: 'IncidentNotFound',
+                message: t('errors.incidents.notFound', req.locale)
+            });
+        }
+
+        if (incident.type !== 'defacement') {
+            return res.status(409).json({
+                error: 'IncidentNotManuallyResolvable',
+                message: t('errors.incidents.notManuallyResolvable', req.locale)
+            });
+        }
+
+        if (incident.status === 'resolved') {
+            return res.status(409).json({
+                error: 'IncidentAlreadyResolved',
+                message: t('errors.incidents.alreadyResolved', req.locale)
+            });
+        }
+
+        let baselineReset = false;
+
+        if (resolution === 'accepted') {
+            // Capture once and move BOTH baselines — the screenshot hash and the
+            // content fingerprint — from that single capture. Promoting only the
+            // hash recorded on the incident would leave the content baseline
+            // describing the pre-change page, and the very next check would
+            // re-flag what was just accepted.
+            const { data: domain } = await supabaseAdmin
+                .from('domains')
+                .select('id, url, workspace_id')
+                .eq('id', incident.domain_id)
+                .eq('workspace_id', req.workspace.id)
+                .maybeSingle();
+
+            if (!domain) {
+                return res.status(404).json({
+                    error: 'DomainNotFound',
+                    message: t('errors.domains.notFound', req.locale)
+                });
+            }
+
+            await approveCurrentState({
+                domainId: domain.id,
+                workspaceId: domain.workspace_id,
+                url: domain.url
+            });
+
+            baselineReset = true;
+            log.info({ incidentId: id, domainId: domain.id, userId: req.user.id },
+                'Both baselines approved from accepted defacement');
+        }
+
+        const closed = await resolveOpenIncident({
+            domainId: incident.domain_id,
+            type: 'defacement',
+            resolution,
+            force: true
+        });
+
+        if (!closed.resolved) {
+            return res.status(409).json({
+                error: 'IncidentAlreadyResolved',
+                message: t('errors.incidents.alreadyResolved', req.locale)
+            });
+        }
+
+        log.info({ incidentId: id, resolution, userId: req.user.id }, 'Incident resolved');
+
+        return res.status(200).json({
+            success: true,
+            resolution,
+            baseline_reset: baselineReset,
+            incident: { id, status: 'resolved' }
+        });
+    } catch (err) {
+        log.error({ err, incidentId: id }, 'Resolve error');
+        return res.status(500).json({
+            error: 'IncidentResolveFailed',
+            message: t('errors.incidents.resolveFailed', req.locale)
+        });
+    }
+});
+
 module.exports = router;
+

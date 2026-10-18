@@ -17,6 +17,14 @@ let browserInstance = null;
 const MAX_SCREENSHOT_HEIGHT = 4096;   // Cap page capture at 4096px tall
 const MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024; // 5MB max screenshot buffer
 
+// ── Content extraction limits ───────────────────────────────────────────────
+// A hostile page can contain a million anchors. These caps bound what crosses the
+// CDP boundary and what can end up in a JSONB column.
+const MAX_HTML_CHARS = 2 * 1024 * 1024;
+const MAX_DOM_NODES = 20000;
+const MAX_DOM_ITEMS = 500;
+const MAX_DOM_TEXT_CHARS = 200000;
+
 /**
  * Get or create a shared browser instance.
  * Reuses the browser to avoid repeated cold-starts.
@@ -62,19 +70,131 @@ async function getBrowser() {
     return browserInstance;
 }
 
+// ── DOM observation, gathered inside the page ────────────────────────────────
+//
+// Extraction runs in the browser rather than by parsing the returned HTML in Node
+// for two reasons. Computed style and element geometry only exist on a live page,
+// and the hidden-link signal — the one that catches injected SEO spam a screenshot
+// cannot see — depends on both. And it avoids adding an HTML-parser dependency to
+// re-parse markup the browser has already parsed.
+//
+// The serialised HTML is still returned alongside, as raw evidence.
+//
+// Caps everywhere: a hostile page can contain a million anchors, and this object
+// crosses the CDP boundary and then lands in a JSONB column.
+/* eslint-disable no-undef */
+function extractDomObservation(limits) {
+    const { maxNodes, maxItems, maxTextChars } = limits;
+
+    const abs = (value) => {
+        if (!value) return null;
+        try {
+            return new URL(value, document.baseURI).href;
+        } catch {
+            return null;
+        }
+    };
+
+    const tags = [];
+    const all = document.getElementsByTagName('*');
+    for (let i = 0; i < all.length && tags.length < maxNodes; i += 1) {
+        tags.push(all[i].tagName.toLowerCase());
+    }
+
+    const scripts = [];
+    for (const el of document.querySelectorAll('script[src]')) {
+        if (scripts.length >= maxItems) break;
+        const src = abs(el.getAttribute('src'));
+        if (src) scripts.push(src);
+    }
+
+    const iframes = [];
+    for (const el of document.querySelectorAll('iframe[src]')) {
+        if (iframes.length >= maxItems) break;
+        const src = abs(el.getAttribute('src'));
+        if (src) iframes.push(src);
+    }
+
+    // An anchor counts as hidden when it is display:none, visibility:hidden,
+    // fully transparent, zero-sized, or positioned outside the document. Those
+    // five cover the ordinary SEO-spam block; this is not meant to be an
+    // exhaustive invisibility engine.
+    const links = [];
+    const hiddenLinks = [];
+    for (const el of document.querySelectorAll('a[href]')) {
+        if (links.length >= maxItems && hiddenLinks.length >= maxItems) break;
+
+        const href = abs(el.getAttribute('href'));
+        if (!href) continue;
+        if (links.length < maxItems) links.push(href);
+
+        let hidden = false;
+        try {
+            const style = window.getComputedStyle(el);
+            const box = el.getBoundingClientRect();
+            hidden =
+                style.display === 'none' ||
+                style.visibility === 'hidden' ||
+                parseFloat(style.opacity) === 0 ||
+                (box.width === 0 && box.height === 0) ||
+                box.bottom < -2000 || box.right < -2000 ||
+                parseFloat(style.textIndent) < -1000;
+        } catch {
+            hidden = false;
+        }
+
+        if (hidden && hiddenLinks.length < maxItems) hiddenLinks.push(href);
+    }
+
+    const forms = [];
+    for (const el of document.querySelectorAll('form')) {
+        if (forms.length >= maxItems) break;
+        forms.push({
+            action: abs(el.getAttribute('action')) || document.location.href,
+            method: (el.getAttribute('method') || 'get').toLowerCase()
+        });
+    }
+
+    const canonicalEl = document.querySelector('link[rel="canonical"]');
+    const robotsEl = document.querySelector('meta[name="robots"]');
+
+    return {
+        title: document.title || null,
+        // innerText, not textContent: it reflects what is actually rendered, so
+        // script and style bodies and display:none blocks are already excluded.
+        text: (document.body ? document.body.innerText : '').slice(0, maxTextChars),
+        tags,
+        scripts,
+        iframes,
+        links,
+        hiddenLinks,
+        forms,
+        canonical: canonicalEl ? abs(canonicalEl.getAttribute('href')) : null,
+        robots: robotsEl ? robotsEl.getAttribute('content') : null,
+        finalUrl: document.location.href
+    };
+}
+/* eslint-enable no-undef */
+
 /**
- * Capture a full-page screenshot of the given URL.
+ * Load a page once and return everything a check needs from it.
  *
- * @param {string} url — The URL to screenshot
+ * One navigation yields the screenshot, the post-JavaScript HTML, the final URL
+ * after redirects, and a structured DOM observation. Previously a second function
+ * (`captureHtml`, dead code) loaded the page again just to read its markup —
+ * doubling the load on every monitored site for a signal nothing consumed.
+ *
+ * @param {string} url
  * @param {Object} [options]
- * @param {number} [options.width=1280] — Viewport width
- * @param {number} [options.height=720] — Viewport height
- * @param {number} [options.timeout=20000] — Navigation timeout in ms
- * @param {string} [options.pinnedIP] — Pre-resolved IP to prevent DNS rebinding
- * @returns {Promise<Buffer>} PNG screenshot buffer
+ * @param {number} [options.width=1280]
+ * @param {number} [options.height=720]
+ * @param {number} [options.timeout=20000]
+ * @param {string} [options.pinnedIP] — pre-resolved IP, prevents DNS rebinding
+ * @param {boolean} [options.withDom=true] — set false to skip DOM extraction
+ * @returns {Promise<{screenshot: Buffer, html: string|null, finalUrl: string|null, dom: Object|null}>}
  */
-async function captureScreenshot(url, options = {}) {
-    const { width = 1280, height = 720, timeout = 20000, pinnedIP } = options;
+async function capturePage(url, options = {}) {
+    const { width = 1280, height = 720, timeout = 20000, pinnedIP, withDom = true } = options;
 
     const browser = await getBrowser();
     let page = null;
@@ -154,7 +274,7 @@ async function captureScreenshot(url, options = {}) {
             req.continue();
         });
 
-        // Navigate and wait for network idle
+        // Navigate and wait for network idle. Exactly one navigation per capture.
         await page.goto(url, {
             waitUntil: 'networkidle2',
             timeout
@@ -183,7 +303,27 @@ async function captureScreenshot(url, options = {}) {
             throw new Error(`Screenshot too large (${(screenshot.length / 1024 / 1024).toFixed(1)}MB > ${MAX_SCREENSHOT_BYTES / 1024 / 1024}MB limit)`);
         }
 
-        return screenshot;
+        let html = null;
+        let dom = null;
+        let finalUrl = null;
+
+        if (withDom) {
+            // Content extraction must never cost us the screenshot: a page that
+            // breaks the extractor should still produce a visual check.
+            try {
+                finalUrl = page.url();
+                html = (await page.content()).slice(0, MAX_HTML_CHARS);
+                dom = await page.evaluate(extractDomObservation, {
+                    maxNodes: MAX_DOM_NODES,
+                    maxItems: MAX_DOM_ITEMS,
+                    maxTextChars: MAX_DOM_TEXT_CHARS
+                });
+            } catch (err) {
+                log.warn({ err, url }, 'DOM extraction failed — continuing with screenshot only');
+            }
+        }
+
+        return { screenshot, html, finalUrl, dom };
     } finally {
         // ── Critical: always close the page to prevent zombie processes ──
         if (page) {
@@ -197,88 +337,14 @@ async function captureScreenshot(url, options = {}) {
 }
 
 /**
- * Capture raw HTML content of a page.
- * Requires a pinnedIP from prior SSRF validation to prevent DNS rebinding.
- *
- * @param {string} url
- * @param {Object} [options]
- * @param {string} [options.pinnedIP] — Pre-resolved IP to prevent DNS rebinding
- * @returns {Promise<string>} Page HTML
+ * Screenshot-only convenience wrapper, for callers with no interest in content.
  */
-async function captureHtml(url, options = {}) {
-    const { pinnedIP } = options;
-    const browser = await getBrowser();
-    let page = null;
-
-    try {
-        page = await browser.newPage();
-
-        // Apply the same request interception + SSRF guards as captureScreenshot
-        await page.setRequestInterception(true);
-        const parsedUrl = new URL(url);
-        const targetHost = parsedUrl.hostname;
-
-        page.on('request', async (req) => {
-            const type = req.resourceType();
-            if (['media', 'font', 'websocket'].includes(type)) {
-                req.abort();
-                return;
-            }
-
-            const reqUrlStr = req.url();
-            try {
-                const reqUrl = new URL(reqUrlStr);
-                if (!['http:', 'https:'].includes(reqUrl.protocol)) {
-                    req.abort();
-                    return;
-                }
-
-                const reqHost = reqUrl.hostname;
-                if (net.isIP(reqHost)) {
-                    if (isBlockedIP(reqHost)) {
-                        req.abort();
-                        return;
-                    }
-                } else if (reqHost !== targetHost) {
-                    try {
-                        const ips = await dnsResolve(reqHost);
-                        if (ips.some(ip => isBlockedIP(ip))) {
-                            req.abort();
-                            return;
-                        }
-                    } catch {
-                        // DNS failure for sub-resource — allow
-                    }
-                }
-            } catch {
-                req.abort();
-                return;
-            }
-
-            if (pinnedIP && req.isNavigationRequest()) {
-                const reqUrl = new URL(reqUrlStr);
-                if (reqUrl.hostname === targetHost) {
-                    reqUrl.hostname = pinnedIP;
-                    req.continue({
-                        url: reqUrl.toString(),
-                        headers: { ...req.headers(), Host: targetHost }
-                    });
-                    return;
-                }
-            }
-
-            req.continue();
-        });
-
-        await page.goto(url, { waitUntil: 'networkidle2', timeout: 20000 });
-        const html = await page.content();
-        return html;
-    } finally {
-        if (page) {
-            try { await page.close(); } catch { /* cleanup */ }
-        }
-    }
+async function captureScreenshot(url, options = {}) {
+    const { screenshot } = await capturePage(url, { ...options, withDom: false });
+    return screenshot;
 }
+
+
 
 /**
  * Gracefully close the browser instance.
@@ -302,4 +368,4 @@ process.on('exit', () => {
     }
 });
 
-module.exports = { captureScreenshot, captureHtml, closeBrowser, getBrowser };
+module.exports = { capturePage, captureScreenshot, closeBrowser, getBrowser };

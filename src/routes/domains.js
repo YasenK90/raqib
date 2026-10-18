@@ -10,9 +10,28 @@ const { domainCheckQueue } = require('../worker/queue');
 const { logger } = require('../config/logger');
 const { t } = require('../i18n');
 const redis = require('../config/redis');
+const { BUCKETS, signPath, signPaths } = require('../storage/screenshots');
+const { validateAlertPrefs } = require('../alerts/prefsValidation');
 
 const log = logger.child({ component: 'domains' });
 const router = express.Router();
+
+/**
+ * Swap each incident's stored `screenshot_path` for a freshly signed URL, in one
+ * batched signing call. The response field keeps the name `screenshot_url`, so
+ * `DomainDetail.jsx` is unaffected — only what is stored changed.
+ */
+async function signIncidentScreenshots(incidents) {
+    const rows = incidents || [];
+    if (rows.length === 0) return [];
+
+    const signed = await signPaths(BUCKETS.INCIDENTS, rows.map(i => i.screenshot_path));
+
+    return rows.map(({ screenshot_path, ...incident }) => ({
+        ...incident,
+        screenshot_url: screenshot_path ? (signed[screenshot_path] || null) : null
+    }));
+}
 
 // All domain routes require authentication + workspace + standard rate-limiting
 router.use(requireAuth);
@@ -38,7 +57,6 @@ router.get('/', async (req, res) => {
                 last_status,
                 ssl_expiry_at,
                 baseline_hash,
-                baseline_screenshot_url,
                 baseline_set_at,
                 consecutive_failures,
                 created_at,
@@ -81,7 +99,9 @@ router.get('/:id', async (req, res) => {
                 *,
                 group:groups ( id, name, contact_email ),
                 incidents:incident_logs (
-                    id, type, severity, details, screenshot_url, created_at
+                    id, type, severity, status, resolution, occurrence_count,
+                    last_seen_at, details, screenshot_path, resolved_at,
+                    acknowledged_at, created_at
                 )
             `)
             .eq('id', id)
@@ -96,7 +116,22 @@ router.get('/:id', async (req, res) => {
             });
         }
 
-        return res.status(200).json({ success: true, domain });
+        // Signed on read for both the baseline and each incident — the buckets
+        // are private and a signed URL expires, so neither can be stored.
+        const { baseline_screenshot_path, incidents, ...rest } = domain;
+        const [baselineUrl, signedIncidents] = await Promise.all([
+            signPath(BUCKETS.BASELINES, baseline_screenshot_path),
+            signIncidentScreenshots(incidents)
+        ]);
+
+        return res.status(200).json({
+            success: true,
+            domain: {
+                ...rest,
+                baseline_screenshot_url: baselineUrl,
+                incidents: signedIncidents
+            }
+        });
     } catch (err) {
         log.error({ err }, 'Get error');
         return res.status(500).json({
@@ -210,6 +245,17 @@ router.patch('/:id', async (req, res) => {
             if (req.body[field] !== undefined) {
                 updates[field] = req.body[field];
             }
+        }
+
+        // Per-domain alert overrides. Validated rather than passed through: the
+        // column is JSONB, so a typo like `whatsap: false` would save cleanly and
+        // then silently do nothing until an incident revealed it.
+        if (req.body.alert_prefs !== undefined) {
+            const check = validateAlertPrefs(req.body.alert_prefs);
+            if (!check.ok) {
+                return res.status(400).json({ error: 'InvalidAlertPrefs', message: check.error });
+            }
+            updates.alert_prefs = check.value;
         }
 
         if (Object.keys(updates).length === 0) {

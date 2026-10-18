@@ -18,6 +18,10 @@ import {
   Lock,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import { incidentSummary, detectedBy } from '../lib/incidentSummary';
+import { SignalList } from '../components/incidents/SignalList';
+import { IncidentEvidence } from '../components/incidents/IncidentEvidence';
+import { IncidentTimeline } from '../components/incidents/IncidentTimeline';
 import { useLocale } from '../contexts/LocaleContext';
 import { useAuth } from '../contexts/AuthContext';
 import { cn } from '@/lib/utils';
@@ -55,6 +59,122 @@ function typeLabel(type) {
     ssl_warning: 'SSL Warning',
   };
   return map[type] || type.replace(/_/g, ' ');
+}
+
+const INCIDENT_STATE_KEY = {
+  open: 'incidents.state.open',
+  acknowledged: 'incidents.state.acknowledged',
+  resolved: 'incidents.state.resolved',
+};
+
+const INCIDENT_RESOLUTION_KEY = {
+  recovered: 'incidents.resolution.recovered',
+  accepted: 'incidents.resolution.accepted',
+  false_positive: 'incidents.resolution.falsePositive',
+};
+
+function incidentStateVariant(status) {
+  const map = { open: 'down', acknowledged: 'warning', resolved: 'healthy' };
+  return map[status] || 'pending';
+}
+
+/**
+ * The controls that move an incident's state.
+ *
+ * Acknowledge is available to any member on anything still open. Accept and
+ * false-positive appear only on open defacement incidents, because every other
+ * type closes itself once its condition clears — and only for owners/admins,
+ * since accepting rewrites the baseline the detector compares against.
+ *
+ * Both defacement actions confirm first, and the confirmation names the
+ * consequence rather than asking "are you sure": accepting a genuine defacement
+ * is how you blind the detector to it.
+ */
+function IncidentActions({ incident, onChanged, canResolve }) {
+  const { t } = useLocale();
+  const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(null);
+
+  if (incident.status === 'resolved') return null;
+
+  const isOpenDefacement = incident.type === 'defacement';
+  const showResolve = isOpenDefacement && canResolve;
+
+  async function run(action, fn, successKey, failureKey) {
+    setBusy(true);
+    try {
+      await fn();
+      toast.success(t(successKey));
+      setConfirming(null);
+      await onChanged();
+    } catch {
+      console.error(`Incident ${action} failed`);
+      toast.error(t(failureKey));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (confirming) {
+    const isAccept = confirming === 'accepted';
+    return (
+      <Alert variant={isAccept ? 'destructive' : 'default'} className="mt-2">
+        <AlertTitle>
+          {t(isAccept ? 'incidents.confirmAccept.title' : 'incidents.confirmFalsePositive.title')}
+        </AlertTitle>
+        <AlertDescription className="space-y-3">
+          <p>{t(isAccept ? 'incidents.confirmAccept.body' : 'incidents.confirmFalsePositive.body')}</p>
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              disabled={busy}
+              onClick={() => run(
+                'resolve',
+                () => api.incidents.resolve(incident.id, confirming),
+                'incidents.resolved',
+                'incidents.resolveFailed'
+              )}
+            >
+              {t('incidents.confirm.confirm')}
+            </Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirming(null)}>
+              {t('incidents.confirm.cancel')}
+            </Button>
+          </div>
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
+  return (
+    <div className="flex flex-wrap gap-2 pt-1">
+      {incident.status === 'open' && (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={() => run(
+            'acknowledge',
+            () => api.incidents.acknowledge(incident.id),
+            'incidents.acknowledged',
+            'incidents.acknowledgeFailed'
+          )}
+        >
+          {t('incidents.action.acknowledge')}
+        </Button>
+      )}
+      {showResolve && (
+        <>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirming('accepted')}>
+            {t('incidents.action.accept')}
+          </Button>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirming('false_positive')}>
+            {t('incidents.action.falsePositive')}
+          </Button>
+        </>
+      )}
+    </div>
+  );
 }
 
 function UptimeTooltip({ active, payload, label }) {
@@ -486,25 +606,51 @@ export const DomainDetail = () => {
                           <Badge variant={severityBadge(incident.severity)}>
                             {typeLabel(incident.type)}
                           </Badge>
+                          <Badge variant={incidentStateVariant(incident.status)}>
+                            {t(INCIDENT_STATE_KEY[incident.status] ?? 'incidents.state.open')}
+                          </Badge>
                           <span className="font-mono text-[0.6875rem] text-muted-foreground">
                             {new Date(incident.created_at).toLocaleString()}
                           </span>
+                          {incident.occurrence_count > 1 && (
+                            <span className="font-mono text-[0.6875rem] text-muted-foreground">
+                              {t('incidents.occurrences', { count: incident.occurrence_count })}
+                            </span>
+                          )}
+                          {incident.resolution && (
+                            <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
+                              {t(INCIDENT_RESOLUTION_KEY[incident.resolution] ?? incident.resolution)}
+                            </span>
+                          )}
                         </div>
                         <p className="text-sm text-muted-foreground">
-                          {incident.type === 'defacement' && `Visual variance: ${incident.details?.variance?.toFixed(1)}%`}
-                          {incident.type === 'downtime' && `Status code: ${incident.details?.status_code || 'Timeout'}`}
-                          {incident.type?.includes('ssl') && incident.details?.message}
+                          {incidentSummary(incident, t)}
                         </p>
-                        {incident.screenshot_url && (
-                          <a
-                            href={incident.screenshot_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="block max-w-[320px] overflow-hidden border border-border transition-colors hover:border-muted-foreground/50"
-                          >
-                            <img src={incident.screenshot_url} alt="Incident screenshot" className="block h-auto w-full" />
-                          </a>
-                        )}
+
+                        {/* Named observations from the content detector, ordered
+                            strongest first. This is the payoff of keeping the
+                            detector observational: "iframe from a host not seen
+                            before" is actionable, "content changed" is not. */}
+                        <SignalList
+                          signals={incident.details?.signals}
+                          detectedBy={detectedBy(incident)}
+                          score={incident.details?.signal_score}
+                          threshold={incident.details?.signal_threshold}
+                          className="pt-1"
+                        />
+
+                        <IncidentEvidence
+                          incident={incident}
+                          baselineUrl={baseline?.screenshot_url}
+                        />
+
+                        <IncidentTimeline incident={incident} />
+
+                        <IncidentActions
+                          incident={incident}
+                          onChanged={fetchData}
+                          canResolve={canResetBaseline}
+                        />
                       </div>
                     </DossierRow>
                   ))}

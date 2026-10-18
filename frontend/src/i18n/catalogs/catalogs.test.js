@@ -12,8 +12,13 @@ describe('catalogs', () => {
   });
 
   it('uses only known namespaces', () => {
+    // One namespace per page or per cross-cutting concern. `maintenance` and
+    // `alerts` were added with the suppression work: a maintenance-window page
+    // and an alert-preferences section, both peers of `domains` and `billing`.
+    // Widen this list only for a real surface — nesting under an existing
+    // namespace is the right answer for vocabulary that belongs to one feature.
     const allowed =
-      /^(nav|common|auth|settings|domains|incidents|groups|team|billing|invoices|dashboard|admin|notifications|empty|errors)\./;
+      /^(nav|common|auth|settings|domains|incidents|maintenance|alerts|groups|team|billing|invoices|dashboard|admin|notifications|empty|errors)\./;
     const bad = Object.keys(en).filter((k) => !allowed.test(k));
     expect(bad).toEqual([]);
   });

@@ -43,7 +43,10 @@ port = 54324
 # uploads are non-fatal (code logs a warning and continues; hashes live in the
 # DB). Disabled so the core stack starts cleanly. Re-enable for screenshot tests.
 [storage]
-enabled = false
+# Enabled so the screenshot path is exercisable locally. It was off, which is why
+# the bucket-name mismatch survived: baseline and incident uploads could not work
+# in local dev at all, so no local test could ever have caught them.
+enabled = true
 file_size_limit = "50MiB"
 
 [auth]
