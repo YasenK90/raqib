@@ -1,12 +1,11 @@
 # Current State — Sentinel (Defacement & Uptime Monitor)
 
-> Snapshot updated **2026-08-15**.
+> Snapshot updated **2026-10-18**.
 >
-> **Open for review: [PR #2](https://github.com/YasenK90/defacement-monitor/pull/2)** —
-> 14 commits on `feat/incident-integrity`, all three CI jobs green, **not merged**. It
-> carries four P1 sub-projects: incident lifecycle and evidence persistence, DOM content
-> detection, the incident evidence UI, and alert suppression and routing. Everything below
-> describes the tree with that branch applied. `main` currently has none of it.
+> **PR #2 is merged.** `main` carries incident lifecycle and evidence persistence, DOM
+> content detection, the incident evidence UI, and alert suppression and routing. TLS as
+> shipped works (site address from `APP_DOMAIN`, 443 mapped) and the stale `db/` schema
+> lives under `docs/history/db/` where it cannot be applied by accident.
 >
 > **Backend:** 52 endpoints across 11 route files, 0 stubs/TODOs. Lint clean. Fully localised (en/ar) API surface and alerts. **338/338 tests pass across 26 suites.**
 > **Frontend:** complete rebuild in the "dossier" design language (navy/gold, shadcn/Radix, 3-font system). 20 routes, 36 UI primitives/composites. Public marketing landing page at `/`. Full en/ar i18n with RTL. Build and lint pass. **69/69 tests pass across 14 files.**
@@ -138,13 +137,11 @@ page-level behaviour (forms, tables, dialogs, data fetching).
 |---|---|---|
 | **Leaked Supabase `service_role` key** | `.env.example` was committed with a real, signed `service_role` JWT for project `icvrqotterqoqanjcqkr`, valid to 2036-03-03. The file is now scrubbed to placeholders, but **git history keeps the key** — it must be rotated in Supabase, because history cannot be un-published. That key bypasses RLS entirely. | Trivial to rotate; see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) Step 0 |
 | Production deployment | Nothing provisioned: no host, domain, TLS, or production env vars. Runbook written; execution needs your accounts. | Medium — [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) |
-| Caddy cannot issue TLS as shipped | `Caddyfile` opens a hostname-less `:80` block and compose maps only `80:80`. Caddy's automatic HTTPS needs a real hostname in the site address, so the stack serves plain HTTP and never requests a certificate. | Trivial — runbook Step 3 gives the exact diff |
 
 ### P1 — correctness / promise gaps
 
 | Gap | Impact | Effort |
 |---|---|---|
-| `db/` is stale but still present | `db/schema.sql` + `db/migrations/` describe the pre-rename schema. The README and runbook both warn against them, but leaving them in the tree invites a wrong `psql` run. | Trivial — delete or move under `docs/history/`. |
 | Unused dependency | `next-themes` is in `frontend/package.json` but `ui/sonner.jsx` explicitly notes the app has no theme provider. | Trivial |
 | No code splitting | Single ~1.15 MB / 333 KB gzip JS chunk (Recharts + all Radix in the entry bundle); Vite warns on every build. | Small — lazy-load charts and admin routes. |
 | Node 20 is EOL | CI pins it, `Dockerfile` uses `node:20-alpine`, `engines` says `>=20`. Maintenance ended April 2026. Bumping to 22 LTS touches base images and the engines field. | Small, but a platform decision worth timing deliberately. |
@@ -183,7 +180,7 @@ Because the Jest suite mocks Supabase and has no real-database harness, the life
 
 RLS enabled on every table; policies use the `(select auth.uid())` subselect pattern for per-query evaluation. Triggers: `on_auth_user_created`, `trg_domain_audit`, plus `updated_at` triggers per table.
 
-`db/schema.sql` and `db/migrations/002–006` are **historical only** and describe the pre-rename schema. Do not apply them.
+`docs/history/db/schema.sql` and `docs/history/db/migrations/002–006` are **historical only** and describe the pre-rename schema. Do not apply them. They moved from the repository root (`db/`) because a directory named `db/` holding a `schema.sql` reads like the place to start.
 
 ---
 
@@ -216,7 +213,7 @@ The dossier redesign is merged and pushed, CI passes on all three jobs, and both
 
 Two operational gaps closed since: the frontend's 45 tests now gate CI (they previously ran nowhere), and the worker publishes a liveness heartbeat — `GET /health/worker` returns 503 once it goes stale, which is the one alert worth wiring before customers arrive, since every other failure shows up in the UI but a dead worker does not.
 
-What stands between here and paying customers is deployment, and it is now written down rather than improvised — [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) covers host provisioning, the Supabase checklist, the Caddy changes needed for TLS to work at all, every env var, and a numbered end-to-end verification of the payment → monitoring → alert path against real services. Two things in it are not optional: **rotate the `service_role` key that was committed in `.env.example`** (the file is scrubbed now, but git history keeps the value), and fix the `Caddyfile`/compose port mapping, because as shipped Caddy serves plain HTTP and will never request a certificate.
+What stands between here and paying customers is deployment, and it is now written down rather than improvised — [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) covers host provisioning, the Supabase checklist, every env var, and a numbered end-to-end verification of the payment → monitoring → alert path against real services. One thing in it is not optional: **rotate the `service_role` key that was committed in `.env.example`** (the file is scrubbed now, but git history keeps the value). TLS now works as shipped — the site address comes from `APP_DOMAIN`, 443 is mapped, and a local run gets Caddy's internal certificate instead of a failed ACME challenge.
 
 The one genuine remaining product gap is closed: the API surface and both real-time alert channels now render in the right language. Backend errors follow the caller's UI locale; incident emails and WhatsApp captions follow the workspace's notification language, which is the setting Settings actually exposes. The weekly PDF stays English, deliberately and for a documented reason.
 

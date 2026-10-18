@@ -132,58 +132,36 @@ You are handling this yourself; this is the checklist the app actually requires.
 
 ---
 
-## Step 3 — Domain and TLS (the shipped config does NOT do TLS yet)
+## Step 3 — Domain and TLS
 
-`Caddyfile` currently opens a site block on `:80` with no hostname, and
-`docker-compose.yml` maps only `80:80`. Caddy's automatic HTTPS requires a real
-hostname in the site address, so **as shipped this serves plain HTTP and will
-never request a certificate.** Fix both files before going live.
+TLS works as shipped. The `Caddyfile` site address is `{$APP_DOMAIN}`, 443 (and
+443/udp for HTTP/3) are mapped in `docker-compose.yml`, and HSTS is set. All you
+do is name the domain:
 
 1. Point DNS at the host: an `A` record for `app.yourdomain.com` → your VPS IP.
    Wait for it to resolve (`dig +short app.yourdomain.com`) before starting
    Caddy — ACME validation fails if the name does not resolve to this host.
 
-2. Edit `Caddyfile` — replace the `:80 {` line with your hostname:
+2. In `.env`, set the hostname Caddy serves:
 
-   ```caddyfile
-   app.yourdomain.com {
-       handle /api/*  { reverse_proxy api:3000 }
-       handle /health { reverse_proxy api:3000 }
-       handle         { reverse_proxy frontend:80 }
-       header {
-           X-Content-Type-Options nosniff
-           X-Frame-Options DENY
-           Referrer-Policy strict-origin-when-cross-origin
-           Strict-Transport-Security "max-age=31536000; includeSubDomains"
-           -Server
-       }
-       log { output stdout
-             format console }
-   }
+   ```env
+   APP_DOMAIN=app.yourdomain.com
    ```
 
-3. Open 443 in `docker-compose.yml` under the `caddy` service, and give ACME an
-   email for expiry notices:
+   Left at the shipped `localhost` default, Caddy issues its own internal
+   certificate and skips ACME — fine for a local stack, not for production.
 
-   ```yaml
-     caddy:
-       image: caddy:2-alpine
-       ports:
-         - "80:80"
-         - "443:443"          # ← add: required for TLS
-         - "443:443/udp"      # ← add: HTTP/3 (optional)
-       environment:
-         - ACME_EMAIL=you@yourdomain.com
-   ```
-
-   (Reference `{$ACME_EMAIL}` in a global Caddyfile block if you want Caddy to
-   register it: `{ email {$ACME_EMAIL} }` above the site block.)
-
-4. After first start, confirm the certificate:
+3. After first start, confirm the certificate:
    `curl -sI https://app.yourdomain.com | head -1` → `HTTP/2 200`.
    Caddy renews automatically; certificates persist in the `caddy_data` volume,
    so do not delete that volume casually or you will re-request from scratch and
    can hit Let's Encrypt rate limits (5 duplicate certs per week).
+
+   For Let's Encrypt expiry notices (optional), uncomment the `email` block in
+   the `Caddyfile` header and put a real address on it. It is deliberately not
+   wired to an environment variable — an empty `{$ACME_EMAIL}` fails to parse and
+   stops Caddy from starting. Certificates issue and renew without it; the only
+   loss is the notices.
 
 ---
 
@@ -542,7 +520,7 @@ other failure is visible in the UI, but a dead worker is not.
 | Domains stay pending forever | Worker not running, or workspace is `past_due` | `curl -s .../health/worker`; check `workspaces.subscription_status`. |
 | `worker` container shows unhealthy | Heartbeat stale: worker wedged, or Redis unreachable from it | `docker compose logs worker`; `curl -s .../health \| jq .worker` for the last cycle counts. |
 | Checks run but no screenshot | Storage bucket missing, or Chromium OOM | `npm run setup:storage` (exits non-zero if a bucket is absent); `docker compose logs worker` for `Screenshot upload failed` or OOM; raise RAM or lower `MAX_CONCURRENT_CHECKS`. |
-| Caddy serves HTTP, never HTTPS | `Caddyfile` still `:80`, or 443 unmapped | Step 3. |
+| Caddy serves HTTP, never HTTPS | `APP_DOMAIN` left at `localhost`, or DNS not resolving | Set `APP_DOMAIN` to the real hostname in `.env`; `dig +short` it. |
 | Caddy TLS fails repeatedly | DNS not resolving to this host, or rate-limited | `dig +short app.yourdomain.com`; wait out the Let's Encrypt limit (5 duplicate certs/week). |
 | WhatsApp alerts stop after a day | Meta test token expired | Use a permanent System User token. |
 | WhatsApp returns 400 on send | Outside 24h window, template not approved | Message the business number, or get a template approved. |
@@ -558,12 +536,12 @@ Copy this into an issue and tick it off.
 
 - [ ] Step 0: `service_role` key rotated; `.env.example` scrubbed and committed
 - [ ] Supabase project created; all seven migrations applied in order
-- [ ] Nine tables present, RLS enabled on all nine
+- [ ] Ten tables present, RLS enabled on all ten
 - [ ] `npm run setup:storage` run and exited 0 (`baselines` + `incidents`, private)
 - [ ] `on_auth_user_created` trigger verified
 - [ ] Supabase Site URL set to the production origin
 - [ ] DNS A record resolves to the host
-- [ ] `Caddyfile` names the real hostname; 443 mapped in compose
+- [ ] `APP_DOMAIN` set to the real hostname in `.env`
 - [ ] `https://.../health` returns 200 over a valid certificate
 - [ ] `.env` complete; `SESSION_SECRET` generated; `ADMIN_EMAILS` set
 - [ ] All five containers healthy, worker included

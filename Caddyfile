@@ -7,7 +7,7 @@
 # That is a silent failure: the stack comes up, everything works, and nothing ever
 # reports that TLS is absent.
 #
-# Set APP_DOMAIN and ACME_EMAIL in `.env` before starting the stack:
+# Set APP_DOMAIN in `.env` before starting the stack:
 #
 #   APP_DOMAIN=app.yourdomain.com
 #
