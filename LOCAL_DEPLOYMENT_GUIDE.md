@@ -369,12 +369,19 @@ These are only needed if you want to test specific features:
 
 ### Step 2: Deploy Database Schema
 
+The canonical schema is **`supabase/migrations/`**, applied in filename order
+(`00000000000001_base_schema.sql` through `00000000000007_alert_suppression.sql`).
+See the [README](README.md) § Connecting Supabase for the full list and the
+`supabase db push` path.
+
 1. In Supabase dashboard → **SQL Editor**
-2. Click **New query**
-3. Copy entire content of `db/schema.sql`
-4. Paste into SQL editor
-5. Click **Run** (Ctrl/Cmd + Enter)
-6. Verify: **Table Editor** should show tables: `agencies`, `clients`, `domains`, `incident_logs`, `audit_logs`
+2. For each migration file, in order: **New query** → paste → **Run**
+3. Verify: **Table Editor** should show ten tables: `workspaces`, `memberships`,
+   `groups`, `domains`, `incident_logs`, `invoices`, `invitations`, `audit_logs`,
+   `profiles`, `maintenance_windows`
+
+> ⚠️ **Do not apply anything under `docs/history/db/`.** Those files predate the
+> workspace/groups rename and produce a schema the running code cannot use.
 
 ### Step 3: Get API Keys
 
@@ -445,7 +452,7 @@ npm run test:integration
 curl -H "Authorization: Bearer YOUR_TOKEN" http://localhost:3000/api/domains
 
 # Admin endpoints (requires admin email)
-curl -H "Authorization: Bearer YOUR_TOKEN" http://localhost:3000/api/admin/agencies
+curl -H "Authorization: Bearer YOUR_TOKEN" http://localhost:3000/api/admin/workspaces
 ```
 
 ### 5. Test Worker
@@ -646,7 +653,7 @@ npm run lint
 
 After successful local deployment:
 
-1. **Create your first agency**: Sign up via the frontend
+1. **Create your first workspace**: Sign up via the frontend
 2. **Add domains**: Use the dashboard to add domains for monitoring
 3. **Test monitoring**: Worker will automatically check domains based on `MONITOR_CRON`
 4. **Configure alerts**: Set up WhatsApp/Email in `.env` for incident notifications

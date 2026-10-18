@@ -95,9 +95,11 @@ invoke the local binary directly; `npx supabase` does not resolve here):
 
 …or paste each file, in order, into the dashboard **SQL Editor** and run it.
 
-> ⚠️ **Do not apply `db/schema.sql` or `db/migrations/`.** Those files are kept for
+> ⚠️ **Do not apply anything under `docs/history/db/`.** Those files are kept for
 > history only and describe the pre-rename schema (`clients` instead of `groups`, no
-> `profiles` table). The running code will not work against them.
+> `profiles` table). The running code will not work against them. They used to live at
+> `db/`, which read like the place to start — a single `psql -f db/schema.sql` produced a
+> broken database with nothing to suggest why.
 
 After applying, the **Table Editor** should show ten tables: `workspaces`,
 `memberships`, `groups`, `domains`, `incident_logs`, `invoices`, `invitations`,
@@ -173,7 +175,6 @@ defacement-monitor/
 ├── docker-compose.yml       # redis, api, worker, frontend, caddy
 ├── Dockerfile / Caddyfile
 ├── supabase/migrations/     # Canonical database schema
-├── db/                      # Historical schema — do not apply
 ├── src/
 │   ├── config/              # Supabase client, Redis, logger, plans, session
 │   ├── middleware/          # auth, adminAuth, security, rateLimiter, contentLanguage
@@ -199,7 +200,10 @@ defacement-monitor/
 │       ├── contexts/        # AuthContext, LocaleContext
 │       ├── i18n/catalogs/   # en / ar
 │       └── test/            # Vitest suites (i18n, bidi, typography, policy)
-└── docs/ROADMAP.md
+└── docs/
+    ├── ROADMAP.md
+    ├── DEPLOYMENT.md         # Production runbook
+    └── history/db/           # Pre-rename schema — do not apply
 ```
 
 ## Scripts
