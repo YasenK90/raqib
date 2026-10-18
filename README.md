@@ -21,7 +21,7 @@ For a full feature inventory and the current gap list, see [CURRENT_STATE.md](CU
 
 ## Tech Stack
 
-- **Runtime**: Node.js ≥ 20
+- **Runtime**: Node.js ≥ 22
 - **API**: Express 4
 - **Database / Auth**: Supabase (PostgreSQL + Auth + RLS + Storage)
 - **Queue / Cache**: Redis (BullMQ, ioredis)

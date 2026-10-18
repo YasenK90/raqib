@@ -1,14 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import { api } from '../lib/api';
 import { useLocale } from '../contexts/LocaleContext';
 import { PageHeader } from '@/components/ui/page-header';
@@ -25,6 +16,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Reveal } from '@/components/ui/reveal';
 import { Kicker } from '@/components/ui/kicker';
+
+const IncidentActivityChart = lazy(() => import('../components/charts/IncidentActivityChart'));
 
 // DOSSIER DASHBOARD (CLAUDE.md v2.2 Phase 4 — BT6 register).
 // Logic preserved verbatim from Dashboard.jsx.legacy (useEffect + Promise.all).
@@ -64,23 +57,6 @@ function relativeTime(iso, t) {
   if (hrs < 24) return t('common.hoursAgo', { n: hrs });
   const days = Math.floor(hrs / 24);
   return t('common.daysAgo', { n: days });
-}
-
-/* Dossier tooltip — portal-less div, Tailwind classes apply */
-function ActivityTooltip({ active, payload, label }) {
-  const { t, plural } = useLocale();
-  if (!active || !payload?.length) return null;
-  return (
-    <div className="border border-border bg-popover px-3 py-2">
-      <p className="font-mono text-[0.6875rem] font-semibold uppercase tracking-(--tracking-header) text-muted-foreground">
-        {label}
-      </p>
-      <p className="font-mono text-sm text-foreground">
-        {payload[0].value}{' '}
-        {plural(payload[0].value, { one: t('incidents.unit.one'), other: t('incidents.unit.other') })}
-      </p>
-    </div>
-  );
 }
 
 export const Dashboard = () => {
@@ -244,39 +220,9 @@ export const Dashboard = () => {
               {loading ? (
                 <Skeleton className="h-[280px] w-full" />
               ) : activity.length > 0 ? (
-                <div className="h-[280px] w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={activity} margin={{ top: 8, right: 8, bottom: 0, left: -18 }}>
-                      <defs>
-                        <linearGradient id="goldFill" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="var(--color-chart-1)" stopOpacity={0.25} />
-                          <stop offset="100%" stopColor="var(--color-chart-1)" stopOpacity={0} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid stroke="var(--color-border)" strokeDasharray="0" vertical={false} />
-                      <XAxis
-                        dataKey="date"
-                        tickLine={false}
-                        axisLine={false}
-                        tick={{ fontSize: 11, fontFamily: 'JetBrains Mono', fill: 'var(--color-muted-foreground)' }}
-                      />
-                      <YAxis
-                        allowDecimals={false}
-                        tickLine={false}
-                        axisLine={false}
-                        tick={{ fontSize: 11, fontFamily: 'JetBrains Mono', fill: 'var(--color-muted-foreground)' }}
-                      />
-                      <Tooltip content={<ActivityTooltip />} cursor={{ stroke: 'var(--color-border)' }} />
-                      <Area
-                        type="monotone"
-                        dataKey="count"
-                        stroke="var(--color-chart-1)"
-                        strokeWidth={2}
-                        fill="url(#goldFill)"
-                      />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
+                <Suspense fallback={<Skeleton className="h-[280px] w-full" />}>
+                  <IncidentActivityChart data={activity} />
+                </Suspense>
               ) : (
                 <div className="flex h-[280px] items-center justify-center">
                   <p className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-muted-foreground">

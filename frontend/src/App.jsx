@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './contexts/AuthContext';
 import { LocaleProvider } from './contexts/LocaleContext';
@@ -29,10 +29,16 @@ import { Team } from './pages/Team';
 import { AcceptInvite } from './pages/AcceptInvite';
 
 // Admin Pages
-import { AdminDashboard } from './pages/admin/AdminDashboard';
-import { AdminWorkspaces } from './pages/admin/AdminWorkspaces';
-import { AdminDomains } from './pages/admin/AdminDomains';
-import { AdminIncidents } from './pages/admin/AdminIncidents';
+const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
+const AdminWorkspaces = lazy(() => import('./pages/admin/AdminWorkspaces').then((m) => ({ default: m.AdminWorkspaces })));
+const AdminDomains = lazy(() => import('./pages/admin/AdminDomains').then((m) => ({ default: m.AdminDomains })));
+const AdminIncidents = lazy(() => import('./pages/admin/AdminIncidents').then((m) => ({ default: m.AdminIncidents })));
+
+const adminFallback = (
+  <div className="p-6">
+    <div className="h-8 w-48 animate-pulse rounded-[2px] bg-muted" />
+  </div>
+);
 
 export default function App() {
   return (
@@ -64,10 +70,10 @@ export default function App() {
                 <Route path="/team" element={<Team />} />
 
                 {/* Admin Routes */}
-                <Route path="/admin" element={<AdminDashboard />} />
-                <Route path="/admin/workspaces" element={<AdminWorkspaces />} />
-                <Route path="/admin/domains" element={<AdminDomains />} />
-                <Route path="/admin/incidents" element={<AdminIncidents />} />
+                <Route path="/admin" element={<Suspense fallback={adminFallback}><AdminDashboard /></Suspense>} />
+                <Route path="/admin/workspaces" element={<Suspense fallback={adminFallback}><AdminWorkspaces /></Suspense>} />
+                <Route path="/admin/domains" element={<Suspense fallback={adminFallback}><AdminDomains /></Suspense>} />
+                <Route path="/admin/incidents" element={<Suspense fallback={adminFallback}><AdminIncidents /></Suspense>} />
               </Route>
             </Route>
 

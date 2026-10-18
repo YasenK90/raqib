@@ -88,7 +88,7 @@ Checkout with 3DS + saved cards, webhook verification against the Tap API (raw-b
 
 ### Infrastructure
 
-Multi-stage Docker builds for API (node:20-alpine + Chromium, non-root, `/health` healthcheck) and frontend (Vite → nginx:1.27-alpine, SPA fallback, gzip, asset caching). Compose runs 5 services: `redis`, `api`, `worker`, `frontend`, `caddy` (automatic Let's Encrypt TLS, `/api/*` and `/health` proxied to Express, everything else to Nginx). Pino structured logging with per-component child loggers. `LOCAL_DEPLOYMENT_GUIDE.md` covers both Docker and direct-execution paths. `THREAT_MODEL.md` documents the security posture.
+Multi-stage Docker builds for API (node:22-alpine + Chromium, non-root, `/health` healthcheck) and frontend (Vite → nginx:1.27-alpine, SPA fallback, gzip, asset caching). Compose runs 5 services: `redis`, `api`, `worker`, `frontend`, `caddy` (automatic Let's Encrypt TLS, `/api/*` and `/health` proxied to Express, everything else to Nginx). Pino structured logging with per-component child loggers. `LOCAL_DEPLOYMENT_GUIDE.md` covers both Docker and direct-execution paths. `THREAT_MODEL.md` documents the security posture.
 
 ### Testing
 
@@ -142,9 +142,6 @@ page-level behaviour (forms, tables, dialogs, data fetching).
 
 | Gap | Impact | Effort |
 |---|---|---|
-| Unused dependency | `next-themes` is in `frontend/package.json` but `ui/sonner.jsx` explicitly notes the app has no theme provider. | Trivial |
-| No code splitting | Single ~1.15 MB / 333 KB gzip JS chunk (Recharts + all Radix in the entry bundle); Vite warns on every build. | Small — lazy-load charts and admin routes. |
-| Node 20 is EOL | CI pins it, `Dockerfile` uses `node:20-alpine`, `engines` says `>=20`. Maintenance ended April 2026. Bumping to 22 LTS touches base images and the engines field. | Small, but a platform decision worth timing deliberately. |
 | Weekly PDF is English-only | Deliberate — see Alert localization above. Revisit only if Arabic PDFs are asked for; it needs an embedded TTF plus shaping plus bidi. | Medium |
 
 ### P2 — growth & polish
