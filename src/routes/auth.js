@@ -2,7 +2,7 @@
 
 const express = require('express');
 const { supabaseAdmin, supabaseAuth } = require('../config/supabase');
-const { requireAuth, stampSession } = require('../middleware/auth');
+const { requireAuth, requireWorkspace, requireRole, stampSession } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
 const { logger } = require('../config/logger');
 const { t, SUPPORTED_LOCALES } = require('../i18n');
@@ -20,7 +20,7 @@ const router = express.Router();
 // ============================================================================
 // POST /api/auth/signup — Register a new user (workspace auto-provisioned by DB trigger)
 // ============================================================================
-router.post('/signup', rateLimiter('strict'), async (req, res) => {
+router.post('/signup', rateLimiter('strict', 'signup'), async (req, res) => {
     try {
         const { email, password, workspace_name } = req.body;
 
@@ -28,6 +28,15 @@ router.post('/signup', rateLimiter('strict'), async (req, res) => {
             return res.status(400).json({
                 error: 'Bad Request',
                 message: t('errors.auth.credentialsRequired', req.locale)
+            });
+        }
+
+        // workspace_name becomes the auto-provisioned workspace's name — bound
+        // it before it reaches the database.
+        if (typeof workspace_name !== 'string' || !workspace_name.trim() || workspace_name.trim().length > 100) {
+            return res.status(400).json({
+                error: 'Bad Request',
+                message: t('errors.auth.workspaceNameInvalid', req.locale)
             });
         }
 
@@ -41,7 +50,9 @@ router.post('/signup', rateLimiter('strict'), async (req, res) => {
         // 1. Create the auth user in Supabase
         //    The DB trigger (handle_new_user) auto-creates a workspace + owner membership
         const { data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
-            email,
+            // Normalised the same way forgot-password does, so a Mixed-Case
+            // signup and a lowercase reset lookup always describe one account.
+            email: email.trim().toLowerCase(),
             password,
             email_confirm: true,
             user_metadata: { full_name: workspace_name }
@@ -119,7 +130,7 @@ router.post('/signup', rateLimiter('strict'), async (req, res) => {
 // ============================================================================
 // POST /api/auth/login — Authenticate and create session
 // ============================================================================
-router.post('/login', rateLimiter('strict'), async (req, res) => {
+router.post('/login', rateLimiter('strict', 'login'), async (req, res) => {
     try {
         const { email, password } = req.body;
 
@@ -190,7 +201,7 @@ router.post('/logout', rateLimiter('standard'), (req, res) => {
 // ============================================================================
 // POST /api/auth/forgot-password — Send password reset email (Supabase)
 // ============================================================================
-router.post('/forgot-password', rateLimiter('strict'), async (req, res) => {
+router.post('/forgot-password', rateLimiter('strict', 'forgot-password'), async (req, res) => {
     try {
         const { email } = req.body;
         if (!email || typeof email !== 'string') {
@@ -205,9 +216,11 @@ router.post('/forgot-password', rateLimiter('strict'), async (req, res) => {
         });
         if (error) {
             log.error({ err: error }, 'Forgot password error');
+            // Supabase's raw message can name the auth service or SMTP relay —
+            // keep it in the log, give the client the mapped string.
             return res.status(400).json({
                 error: 'Request Failed',
-                message: error.message
+                message: t('errors.auth.resetFailed', req.locale)
             });
         }
         return res.status(200).json({
@@ -226,7 +239,7 @@ router.post('/forgot-password', rateLimiter('strict'), async (req, res) => {
 // ============================================================================
 // POST /api/auth/refresh — Refresh access token using stored refresh token
 // ============================================================================
-router.post('/refresh', rateLimiter('strict'), async (req, res) => {
+router.post('/refresh', rateLimiter('strict', 'refresh'), async (req, res) => {
     try {
         const refreshToken = req.session?.refreshToken;
 
@@ -349,16 +362,47 @@ router.get('/workspaces', rateLimiter('standard'), requireAuth, async (req, res)
 });
 
 // ============================================================================
-// PATCH /api/auth/workspace — Update current user's workspace (name, whatsapp_number, locale)
+// PATCH /api/auth/workspace — Update the X-Workspace-Id workspace (name, whatsapp_number, locale)
+// Owner/admin only. Scoped by the workspace header: a user with several
+// memberships must never have "first membership wins" pick which one is edited.
 // ============================================================================
-router.patch('/workspace', requireAuth, async (req, res) => {
+router.patch('/workspace', rateLimiter('standard'), requireAuth, requireWorkspace, requireRole('owner', 'admin'), async (req, res) => {
     try {
-        const allowed = ['name', 'whatsapp_number', 'locale'];
+        const allowed = ['name', 'whatsapp_number', 'locale', 'slack_webhook_url', 'telegram_chat_id', 'webhook_url'];
         const updates = {};
         for (const field of allowed) {
             if (req.body[field] !== undefined) {
                 updates[field] = typeof req.body[field] === 'string' ? req.body[field].trim() : req.body[field];
             }
+        }
+
+        // Slack's incoming-webhook URL is the channel credential — bound its
+        // shape so a mistyped pasted value cannot sit in the column looking
+        // configured. Telegram chat ids are numeric strings (negative for
+        // groups), stored as text.
+        if (updates.slack_webhook_url !== undefined && updates.slack_webhook_url !== null && updates.slack_webhook_url !== ''
+            && !/^https:\/\/hooks\.slack\.com\//.test(updates.slack_webhook_url)) {
+            return res.status(400).json({
+                error: 'InvalidSlackWebhook',
+                message: t('errors.auth.invalidSlackWebhook', req.locale)
+            });
+        }
+        if (updates.telegram_chat_id !== undefined && updates.telegram_chat_id !== null && updates.telegram_chat_id !== ''
+            && !/^-?\d{1,20}$/.test(String(updates.telegram_chat_id))) {
+            return res.status(400).json({
+                error: 'InvalidTelegramChat',
+                message: t('errors.auth.invalidTelegramChat', req.locale)
+            });
+        }
+        // Webhook URLs are POSTed incident payloads containing workspace data —
+        // https only, so the workspace's incident stream cannot leak in
+        // plaintext to a mistyped destination.
+        if (updates.webhook_url !== undefined && updates.webhook_url !== null && updates.webhook_url !== ''
+            && !/^https:\/\/./.test(updates.webhook_url)) {
+            return res.status(400).json({
+                error: 'InvalidWebhookUrl',
+                message: t('errors.auth.invalidWebhookUrl', req.locale)
+            });
         }
         // locale drives notification rendering, so an unsupported value would
         // silently fall back at send time. Reject it here instead.
@@ -387,26 +431,10 @@ router.patch('/workspace', requireAuth, async (req, res) => {
             });
         }
 
-        // Get workspace via membership (must be owner or admin)
-        const { data: membership, error: memberErr } = await supabaseAdmin
-            .from('memberships')
-            .select('workspace_id, role')
-            .eq('user_id', req.user.id)
-            .in('role', ['owner', 'admin'])
-            .limit(1)
-            .single();
-
-        if (memberErr || !membership) {
-            return res.status(403).json({
-                error: 'CannotUpdateWorkspace',
-                message: t('errors.auth.cannotUpdateWorkspace', req.locale)
-            });
-        }
-
         const { data: workspace, error } = await supabaseAdmin
             .from('workspaces')
             .update(updates)
-            .eq('id', membership.workspace_id)
+            .eq('id', req.workspace.id)
             .select()
             .single();
 

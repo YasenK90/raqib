@@ -2,11 +2,32 @@
 
 require('dotenv').config();
 
+const path = require('path');
+const fs = require('fs');
 const cron = require('node-cron');
-const PDFDocument = require('pdfkit');
 const nodemailer = require('nodemailer');
 const { supabaseAdmin } = require('../config/supabase');
+const { getBrowser } = require('../worker/puppeteer');
 const { logger } = require('../config/logger');
+const { t } = require('../i18n');
+const { scoreForDomain } = require('../lib/integrityScore');
+
+// Same mappings the incident email carries — one vocabulary, one more renderer.
+const TYPE_KEYS = {
+    downtime: 'alerts.type.downtime',
+    defacement: 'alerts.type.defacement',
+    ssl_expiry: 'alerts.type.sslExpiry',
+    ssl_warning: 'alerts.type.sslWarning',
+    dns_change: 'alerts.type.dnsChange',
+    domain_expiry: 'alerts.type.domainExpiry',
+    whois_change: 'alerts.type.whoisChange',
+};
+const SEVERITY_KEYS = {
+    critical: 'alerts.severity.critical',
+    high: 'alerts.severity.high',
+    medium: 'alerts.severity.medium',
+    low: 'alerts.severity.low',
+};
 
 const log = logger.child({ component: 'reports' });
 
@@ -18,6 +39,11 @@ const transporter = nodemailer.createTransport({
     host: process.env.SMTP_HOST,
     port: parseInt(process.env.SMTP_PORT, 10) || 587,
     secure: false,    // true for 465, false for other ports
+    // Same contract as incidentEmail: timeouts, so the weekly cron cannot hang
+    // on a socket that never answers.
+    connectionTimeout: parseInt(process.env.SMTP_CONNECTION_TIMEOUT_MS, 10) || 10000,
+    greetingTimeout: parseInt(process.env.SMTP_GREETING_TIMEOUT_MS, 10) || 10000,
+    socketTimeout: parseInt(process.env.SMTP_SOCKET_TIMEOUT_MS, 10) || 20000,
     auth: {
         user: process.env.SMTP_USER,
         pass: process.env.SMTP_PASS
@@ -25,35 +51,217 @@ const transporter = nodemailer.createTransport({
 });
 
 // ============================================================================
-// PDF GENERATION
+// PDF GENERATION — HTML rendered by Chromium
+// ----------------------------------------------------------------------------
+// This report used to be deliberately English-only, and the reason is on
+// record: PDFKit's built-in Helvetica silently drops Arabic (no error, a blank
+// where the text should be), and fixing it under PDFKit needs three things at
+// once — an embeddable Arabic face, glyph shaping, and bidi reordering.
+//
+// None of that is needed here. Chromium shapes and reorders Arabic natively,
+// so "rendering in the right language" is `dir="rtl"` plus translated labels,
+// and the fonts in ../fonts (Inter for Latin, IBM Plex Sans Arabic for the
+// Arabic block — the same pairing the web app ships) are inlined as base64
+// data: URIs. The HTML is fully self-contained: no external request, so a
+// report generator cannot leak anything about the workspace it renders for.
+//
+// The worker image already runs Chromium for screenshots; the API image
+// installs it too (see the Dockerfile), so this costs no new dependency —
+// pdfkit is gone from the tree.
 // ============================================================================
 
-// DELIBERATELY ENGLISH-ONLY — this is the one alert channel that does not follow
-// workspace.locale, and the reason is a hard PDFKit constraint rather than an
-// oversight.
-//
-// Verified rather than assumed: PDFKit's built-in Helvetica is WinAnsi-encoded
-// and silently drops Arabic. Rendering Arabic through it throws nothing and
-// produces a PDF containing no Arabic codepoints at all — a blank report, with no
-// error to notice. Fixing it properly needs three things we have not taken on:
-//
-//   1. An embedded Arabic TTF/OTF. The only Arabic face in this repo is
-//      @fontsource's IBM Plex Sans Arabic, which ships woff/woff2 only —
-//      PDFKit cannot embed either format.
-//   2. Arabic shaping. PDFKit does no glyph joining, so even with a font
-//      embedded, letters render isolated instead of connected.
-//   3. Bidi reordering. PDFKit lays text out left-to-right regardless.
-//
-// Shipping 1 without 2 and 3 would produce disconnected, backwards Arabic —
-// worse for an Arabic reader than the English report they get today. So the
-// weekly PDF stays English until it is worth doing properly, and
-// docs/DEPLOYMENT.md says so where a customer-facing promise might otherwise be
-// inferred. Email and WhatsApp alerts DO follow workspace.locale.
+const FONTS_DIR = path.join(__dirname, '..', '..', 'fonts');
+const FONT_FILES = [
+    { file: 'inter-latin-400-normal.woff2', family: 'Report Sans', weight: '400' },
+    { file: 'inter-latin-600-normal.woff2', family: 'Report Sans', weight: '600' },
+    { file: 'ibm-plex-sans-arabic-arabic-400-normal.woff2', family: 'Report Arabic', weight: '400' },
+    { file: 'ibm-plex-sans-arabic-arabic-600-normal.woff2', family: 'Report Arabic', weight: '600' },
+];
+
+/** Inline the report fonts as data: URIs — read once, reused across weeks. */
+const FONT_FACES = (() => {
+    try {
+        return FONT_FILES.map(({ file, family, weight }) => {
+            const data = fs.readFileSync(path.join(FONTS_DIR, file)).toString('base64');
+            return `@font-face { font-family: '${family}'; font-weight: ${weight}; src: url(data:font/woff2;base64,${data}) format('woff2'); }`;
+        }).join('\n');
+    } catch (err) {
+        // A missing font must not kill the cron: Chromium falls back to its
+        // bundled fonts, which still render English (Arabic would degrade).
+        log.warn({ err }, 'Report fonts unavailable — using Chromium fallbacks');
+        return '';
+    }
+})();
+
+/** Dubai-time timestamp in the report's language, Latin digits both ways. */
+function dubaiTimestamp(locale, opts) {
+    return new Date().toLocaleString(
+        locale === 'ar' ? 'ar-AE-u-ca-gregory-nu-latn' : 'en-AE',
+        { timeZone: 'Asia/Dubai', ...opts }
+    );
+}
+
+const fmtDate = (locale) => (d) => new Date(d).toLocaleDateString(
+    locale === 'ar' ? 'ar-AE-u-ca-gregory-nu-latn' : 'en-AE',
+    { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Dubai' }
+);
+
+function labelFor(map, type, locale, fallback) {
+    return map[type] ? t(map[type], locale) : fallback;
+}
 
 /**
- * Generate a white-labeled weekly PDF report for a workspace.
+ * Build the self-contained report HTML.
  *
- * English-only by design — see the note above.
+ * @param {Object} args
+ * @param {Object} args.workspace — { name, locale }
+ * @param {Object[]} args.domains — domain records with nested incidents
+ * @param {Date} args.startDate
+ * @param {Date} args.endDate
+ * @returns {string}
+ */
+function buildReportHtml({ workspace, domains, startDate, endDate, preparedFor = null }) {
+    const locale = workspace.locale === 'ar' ? 'ar' : 'en';
+    const rtl = locale === 'ar';
+    const dir = rtl ? 'rtl' : 'ltr';
+    const tr = (key, params) => t(key, locale, params);
+    const formatDate = fmtDate(locale);
+
+    const allIncidents = domains.flatMap(d => d.incidents || []);
+    const totalIncidents = allIncidents.length;
+    // Per-domain Integrity Score (the same pure function the app and API use).
+    const scores = domains.map(d => scoreForDomain(d, d.incidents || []).score);
+    const avgIntegrity = scores.length > 0
+        ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
+        : 100;
+    const criticalIncidents = allIncidents.filter(i => i.severity === 'critical').length;
+    const healthyDomains = domains.filter(d => d.last_status === 'healthy').length;
+    const uptimePercent = domains.length > 0
+        ? ((healthyDomains / domains.length) * 100).toFixed(1)
+        : '100.0';
+
+    const escapeHtml = (s) => String(s)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+
+    const statusText = {
+        healthy: 'healthy', down: 'down', defaced: 'defaced', ssl_warning: 'ssl warning'
+    };
+
+    const domainRows = domains.map((domain) => {
+        const incidents = domain.incidents || [];
+        const status = domain.last_status || 'unknown';
+        const statusClass = status === 'healthy' ? 'ok' : (status === 'defaced' || status === 'down') ? 'bad' : 'warn';
+
+        const incidentLines = incidents.length > 0
+            ? incidents.slice(0, 5).map((i) => {
+                const when = new Date(i.created_at).toLocaleString(
+                    locale === 'ar' ? 'ar-AE-u-ca-gregory-nu-latn' : 'en-AE',
+                    { timeZone: 'Asia/Dubai' }
+                );
+                const type = labelFor(TYPE_KEYS, i.type, locale, i.type.replace(/_/g, ' '));
+                const severity = labelFor(SEVERITY_KEYS, i.severity, locale, i.severity);
+                return `<li><span class="inc-type">${escapeHtml(type)}</span> (${escapeHtml(severity)}) — <bdo dir="ltr">${escapeHtml(when)}</bdo></li>`;
+            }).join('')
+            + (incidents.length > 5
+                ? `<li class="more">${escapeHtml(tr('alerts.pdf.andMore', { n: incidents.length - 5 }))}</li>`
+                : '')
+            : `<li class="none">${escapeHtml(tr('alerts.pdf.noIncidents'))}</li>`;
+
+        return `
+      <section class="domain">
+        <div class="domain-head">
+          <bdo dir="ltr" class="domain-url">${escapeHtml(domain.url)}</bdo>
+          <span class="integrity" title="Integrity score">${scoreForDomain(domain, domain.incidents || []).score}</span>
+          <span class="status ${statusClass}">${escapeHtml(statusText[status] || status)}</span>
+        </div>
+        <ul>${incidentLines}</ul>
+      </section>`;
+    }).join('');
+
+    return `<!DOCTYPE html>
+<html lang="${locale}" dir="${dir}">
+<head>
+<meta charset="utf-8">
+<style>
+${FONT_FACES}
+:root { --ink: ${rtl ? '#14283A' : '#1a1a2e'}; --paper: #ffffff; --line: #e2e8f0; --muted: #64748b; --gold: #b98331; }
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 28px 36px; color: var(--ink); background: var(--paper);
+  font-family: 'Report Sans', 'Report Arabic', 'Segoe UI', Arial, sans-serif;
+  font-size: 12px; line-height: 1.55;
+}
+header { text-align: center; border-bottom: 2px solid var(--gold); padding-bottom: 14px; margin-bottom: 20px; }
+h1 { font-size: 22px; margin: 0 0 2px; font-weight: 600; }
+h2 { font-size: 14px; margin: 0 0 2px; font-weight: 600; color: var(--gold); }
+.period { color: var(--muted); font-size: 11px; }
+.prepared { margin-top: 6px; font-size: 12px; font-weight: 600; color: var(--gold); }
+.summary { display: flex; gap: 12px; margin-bottom: 22px; }
+.stat { flex: 1; border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; }
+.stat .k { color: var(--muted); font-size: 10px; display: block; }
+.stat .v { font-size: 16px; font-weight: 600; }
+h3 { font-size: 13px; margin: 0 0 10px; font-weight: 600; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.domain { margin-bottom: 14px; page-break-inside: avoid; }
+.domain-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.domain-url { font-weight: 600; font-size: 12px; unicode-bidi: isolate; }
+.status { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+.integrity { font-family: 'Report Sans', 'Report Arabic', Arial, sans-serif; font-size: 11px; font-weight: 600; color: var(--gold); margin-inline-start: 8px; }
+.status.ok { color: #047857; } .status.bad { color: #c2410c; } .status.warn { color: #b45309; }
+.domain ul { margin: 6px 0 0; padding-inline-start: 18px; color: var(--muted); font-size: 11px; }
+.domain li { margin-bottom: 2px; } .domain li.none { color: #047857; } .domain li.more { font-style: italic; }
+.inc-type { color: var(--ink); font-weight: 600; }
+footer { margin-top: 26px; text-align: center; color: #94a3b8; font-size: 9px; border-top: 1px solid var(--line); padding-top: 10px; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>${escapeHtml(workspace.name)}</h1>
+    <h2>${escapeHtml(tr('alerts.pdf.title'))}</h2>
+    <div class="period"><bdo dir="ltr">${escapeHtml(formatDate(startDate))} — ${escapeHtml(formatDate(endDate))}</bdo></div>
+    ${preparedFor ? `<div class="prepared">${escapeHtml(tr('alerts.pdf.preparedFor', { name: preparedFor }))}</div>` : ''}
+  </header>
+
+  <div class="summary">
+    <div class="stat"><span class="k">${escapeHtml(tr('alerts.pdf.domainsMonitored'))}</span><span class="v">${domains.length}</span></div>
+    <div class="stat"><span class="k">${escapeHtml(tr('alerts.pdf.overallUptime'))}</span><span class="v">${uptimePercent}%</span></div>
+    <div class="stat"><span class="k">${escapeHtml(tr('alerts.pdf.totalIncidents'))}</span><span class="v">${totalIncidents}</span></div>
+    <div class="stat"><span class="k">${escapeHtml(tr('alerts.pdf.criticalAlerts'))}</span><span class="v">${criticalIncidents}</span></div>
+    <div class="stat"><span class="k">${escapeHtml(tr('alerts.pdf.integrity'))}</span><span class="v">${avgIntegrity}</span></div>
+  </div>
+
+  <h3>${escapeHtml(tr('alerts.pdf.domainStatus'))}</h3>
+  ${domainRows}
+
+  <footer>${escapeHtml(tr('alerts.pdf.generatedAt', { when: dubaiTimestamp(locale) }))}</footer>
+</body>
+</html>`;
+}
+
+/**
+ * Render the report HTML to PDF with the shared Chromium instance.
+ *
+ * @param {string} html — self-contained report HTML (fonts inlined)
+ * @returns {Promise<Buffer>}
+ */
+async function htmlToPdf(html) {
+    const browser = await getBrowser();
+    const page = await browser.newPage();
+    try {
+        await page.setContent(html, { waitUntil: 'load' });
+        return await page.pdf({
+            format: 'A4',
+            printBackground: true,
+            margin: { top: '12mm', bottom: '12mm', left: '10mm', right: '10mm' }
+        });
+    } finally {
+        try { await page.close(); } catch { /* already closed */ }
+    }
+}
+
+/**
+ * Generate a white-labeled weekly PDF report for a workspace, in the
+ * workspace's notification language (see the design note above).
  *
  * @param {Object} workspace — Workspace record
  * @param {Object[]} domains — Array of domain records with incidents
@@ -61,132 +269,9 @@ const transporter = nodemailer.createTransport({
  * @param {Date} endDate — Report period end
  * @returns {Promise<Buffer>} PDF as a buffer
  */
-function generateReport(workspace, domains, startDate, endDate) {
-    return new Promise((resolve, reject) => {
-        try {
-            const doc = new PDFDocument({
-                size: 'A4',
-                margin: 50,
-                info: {
-                    Title: `Monitoring Report — ${workspace.name}`,
-                    Author: workspace.name,
-                    Subject: 'Weekly Uptime & Security Report'
-                }
-            });
-
-            const chunks = [];
-            doc.on('data', chunk => chunks.push(chunk));
-            doc.on('end', () => resolve(Buffer.concat(chunks)));
-            doc.on('error', reject);
-
-            const formatDate = (d) => new Date(d).toLocaleDateString('en-AE', {
-                year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Dubai'
-            });
-
-            // ── Header ──────────────────────────────────────────────────
-            doc.fontSize(24)
-                .fillColor('#1a1a2e')
-                .text(workspace.name, { align: 'center' });
-
-            doc.moveDown(0.3);
-            doc.fontSize(14)
-                .fillColor('#16213e')
-                .text('Weekly Monitoring Report', { align: 'center' });
-
-            doc.moveDown(0.3);
-            doc.fontSize(10)
-                .fillColor('#666')
-                .text(`${formatDate(startDate)} — ${formatDate(endDate)}`, { align: 'center' });
-
-            doc.moveDown(1);
-
-            // ── Summary Statistics ──────────────────────────────────────
-            const totalDomains = domains.length;
-            const healthyDomains = domains.filter(d => d.last_status === 'healthy').length;
-            const uptimePercent = totalDomains > 0
-                ? ((healthyDomains / totalDomains) * 100).toFixed(1)
-                : '100.0';
-
-            const allIncidents = domains.flatMap(d => d.incidents || []);
-            const totalIncidents = allIncidents.length;
-            const criticalIncidents = allIncidents.filter(i => i.severity === 'critical').length;
-
-            doc.fontSize(12).fillColor('#1a1a2e');
-
-            // Summary box
-            doc.rect(50, doc.y, 495, 80).fill('#f0f4ff').stroke();
-            const summaryY = doc.y + 15;
-
-            doc.fillColor('#1a1a2e')
-                .fontSize(11)
-                .text(`Domains Monitored: ${totalDomains}`, 70, summaryY)
-                .text(`Overall Uptime: ${uptimePercent}%`, 70, summaryY + 20)
-                .text(`Total Incidents: ${totalIncidents}`, 300, summaryY)
-                .text(`Critical Alerts: ${criticalIncidents}`, 300, summaryY + 20);
-
-            doc.y = summaryY + 60;
-            doc.moveDown(1);
-
-            // ── Domain Details ──────────────────────────────────────────
-            doc.fontSize(14)
-                .fillColor('#1a1a2e')
-                .text('Domain Status', { underline: true });
-
-            doc.moveDown(0.5);
-
-            for (const domain of domains) {
-                const incidents = domain.incidents || [];
-                const statusColor = domain.last_status === 'healthy' ? '#27ae60'
-                    : domain.last_status === 'defaced' ? '#e74c3c'
-                        : '#f39c12';
-
-                doc.fontSize(11)
-                    .fillColor('#1a1a2e')
-                    .text(domain.url, { continued: true })
-                    .fillColor(statusColor)
-                    .text(`  [${(domain.last_status || 'unknown').toUpperCase()}]`);
-
-                if (incidents.length > 0) {
-                    doc.fontSize(9).fillColor('#666');
-                    for (const incident of incidents.slice(0, 5)) {
-                        const date = new Date(incident.created_at).toLocaleString('en-AE', {
-                            timeZone: 'Asia/Dubai'
-                        });
-                        doc.text(
-                            `  • ${incident.type} (${incident.severity}) — ${date}`,
-                            { indent: 20 }
-                        );
-                    }
-                    if (incidents.length > 5) {
-                        doc.text(`  ... and ${incidents.length - 5} more`, { indent: 20 });
-                    }
-                } else {
-                    doc.fontSize(9).fillColor('#27ae60')
-                        .text('  No incidents this period', { indent: 20 });
-                }
-
-                doc.moveDown(0.5);
-
-                // Page break if needed
-                if (doc.y > 700) {
-                    doc.addPage();
-                }
-            }
-
-            // ── Footer ──────────────────────────────────────────────────
-            doc.moveDown(2);
-            doc.fontSize(8)
-                .fillColor('#999')
-                .text(
-                    `Generated automatically on ${new Date().toLocaleString('en-AE', { timeZone: 'Asia/Dubai' })}`,
-                    { align: 'center' }
-                );
-
-            doc.end();
-        } catch (err) {
-            reject(err);
-        }
-    });
+async function generateReport(workspace, domains, startDate, endDate, preparedFor = null) {
+    const html = buildReportHtml({ workspace, domains, startDate, endDate, preparedFor });
+    return htmlToPdf(html);
 }
 
 // ============================================================================
@@ -201,21 +286,27 @@ function generateReport(workspace, domains, startDate, endDate) {
  * @param {Date} startDate
  * @param {Date} endDate
  */
-async function sendReport(workspace, pdfBuffer, startDate, endDate) {
+async function sendReport(workspace, pdfBuffer, startDate, endDate, cover = null) {
     const formatDate = (d) => new Date(d).toLocaleDateString('en-AE', {
         year: 'numeric', month: 'short', day: 'numeric'
     });
 
+    // `cover` carries a localized subject/heading/body (client reports render in
+    // the workspace's language like every other alert). Absent = the weekly
+    // report's own English cover.
+    const subject = cover?.subject || `Weekly Monitoring Report — ${formatDate(startDate)} to ${formatDate(endDate)}`;
+    const heading = cover?.heading || 'Weekly Monitoring Report';
+    const body = cover?.body || `Please find attached your weekly monitoring report covering <strong>${formatDate(startDate)}</strong> to <strong>${formatDate(endDate)}</strong>.`;
+
     const mailOptions = {
         from: process.env.SMTP_FROM || process.env.SMTP_USER,
         to: workspace.email,
-        subject: `Weekly Monitoring Report — ${formatDate(startDate)} to ${formatDate(endDate)}`,
+        subject,
         html: `
             <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-                <h2 style="color: #1a1a2e;">Weekly Monitoring Report</h2>
+                <h2 style="color: #1a1a2e;">${heading}</h2>
                 <p>Hi ${workspace.name},</p>
-                <p>Please find attached your weekly monitoring report covering
-                   <strong>${formatDate(startDate)}</strong> to <strong>${formatDate(endDate)}</strong>.</p>
+                <p>${body}</p>
                 <p>This report includes uptime statistics, security alerts, and domain health
                    summaries for all your monitored websites.</p>
                 <hr style="border: 1px solid #eee; margin: 20px 0;">
@@ -252,7 +343,7 @@ async function generateWeeklyReports() {
         // Fetch all active workspaces
         const { data: workspaces, error: wsErr } = await supabaseAdmin
             .from('workspaces')
-            .select('id, name, email, logo_url')
+            .select('id, name, email, logo_url, locale')
             .in('subscription_status', ['active', 'trialing']);
 
         if (wsErr || !workspaces) {
@@ -266,7 +357,8 @@ async function generateWeeklyReports() {
                 const { data: domains, error: domainErr } = await supabaseAdmin
                     .from('domains')
                     .select(`
-                        id, url, last_status, is_active,
+                        id, url, last_status, is_active, last_checked_at,
+                        ssl_expiry_at, dns_baseline, whois_baseline,
                         incidents:incident_logs (
                             id, type, severity, details, created_at
                         )
@@ -313,4 +405,4 @@ if (require.main === module) {
     generateWeeklyReports();
 }
 
-module.exports = { startReportCron, generateWeeklyReports, generateReport };
+module.exports = { startReportCron, generateWeeklyReports, generateReport, buildReportHtml };

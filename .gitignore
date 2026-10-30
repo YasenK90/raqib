@@ -57,3 +57,4 @@ litellm.yaml
 .memory/
 .omc/
 .mcp.json
+.zcode/

@@ -18,7 +18,7 @@ describe('catalogs', () => {
     // Widen this list only for a real surface — nesting under an existing
     // namespace is the right answer for vocabulary that belongs to one feature.
     const allowed =
-      /^(nav|common|auth|settings|domains|incidents|maintenance|alerts|groups|team|billing|invoices|dashboard|admin|notifications|empty|errors)\./;
+      /^(nav|common|auth|settings|domains|incidents|maintenance|alerts|groups|team|billing|invoices|dashboard|admin|notifications|empty|errors|status|apiKeys|oncall|heartbeats)\./;
     const bad = Object.keys(en).filter((k) => !allowed.test(k));
     expect(bad).toEqual([]);
   });

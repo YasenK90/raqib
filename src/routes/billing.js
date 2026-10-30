@@ -13,20 +13,20 @@ const { t } = require('../i18n');
 const log = logger.child({ component: 'billing' });
 const router = express.Router();
 
-// Strict rate-limiting on all billing routes (5 req/min)
-router.use(rateLimiter('strict'));
-
-// ============================================================================
-// GET /api/billing/plans — Return plan definitions (public)
-// ============================================================================
-router.get('/plans', (_req, res) => {
+// Billing mutations are strict rate-limited (5 req/min). /plans is public
+// pricing data the landing page can fetch — it takes the standard bucket so
+// nobody browsing pricing burns the mutation budget.
+// Mutations are strict (5/min); reads and the public plans endpoint are
+// standard, so browsing the Billing page or the landing pricing never burns
+// the mutation budget.
+router.get('/plans', rateLimiter('standard'), (_req, res) => {
     return res.status(200).json({ success: true, plans: PLANS });
 });
 
 // ============================================================================
 // GET /api/billing/current — Workspace billing state
 // ============================================================================
-router.get('/current', requireAuth, requireWorkspace, async (req, res) => {
+router.get('/current', rateLimiter('standard'), requireAuth, requireWorkspace, async (req, res) => {
     try {
         const ws = req.workspace;
         const plan = getPlan(ws.plan_tier);
@@ -59,7 +59,7 @@ router.get('/current', requireAuth, requireWorkspace, async (req, res) => {
 // POST /api/billing/checkout — Create Tap charge for upgrade
 // Requires owner role — only owners can change billing.
 // ============================================================================
-router.post('/checkout', requireAuth, requireWorkspace, requireRole('owner'), async (req, res) => {
+router.post('/checkout', rateLimiter('strict', 'checkout'), requireAuth, requireWorkspace, requireRole('owner'), async (req, res) => {
     try {
         const { target_tier } = req.body;
 
@@ -83,6 +83,26 @@ router.post('/checkout', requireAuth, requireWorkspace, requireRole('owner'), as
 
         // Downgrade: no charge — schedule for period end
         if (isDowngrade(ws.plan_tier, target_tier)) {
+            // The domain limit is enforced only at creation time, so a silent
+            // downgrade under a smaller cap would leave the workspace
+            // monitoring more domains than it pays for, indefinitely. Name the
+            // number and let the operator remove domains first.
+            const { count: domainCount } = await supabaseAdmin
+                .from('domains')
+                .select('id', { count: 'exact', head: true })
+                .eq('workspace_id', ws.id);
+
+            if ((domainCount || 0) > targetPlan.max_domains) {
+                return res.status(409).json({
+                    error: 'DomainsExceedTargetPlan',
+                    message: t('errors.billing.downgradeDomainOverLimit', req.locale, {
+                        current: domainCount || 0,
+                        plan: targetPlan.label,
+                        limit: targetPlan.max_domains
+                    })
+                });
+            }
+
             const { error: updateErr } = await supabaseAdmin
                 .from('workspaces')
                 .update({ pending_plan_tier: target_tier })
@@ -158,31 +178,61 @@ router.post('/checkout', requireAuth, requireWorkspace, requireRole('owner'), as
 // ============================================================================
 router.post('/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
     try {
-        // ── Signature verification ──────────────────────────────────────
-        const webhookSecret = process.env.TAP_WEBHOOK_SECRET;
-        if (webhookSecret) {
-            const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body);
-            const signature = req.headers['x-tap-signature'] || req.headers['hashstring'] || '';
-
-            const expected = crypto
-                .createHmac('sha256', webhookSecret)
-                .update(rawBody)
-                .digest('hex');
-
-            if (!signature || !crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) {
-                log.warn({ signature: signature.slice(0, 8) + '...' }, 'Webhook: invalid signature');
-                return res.status(401).json({ error: 'Invalid webhook signature' });
-            }
-        } else {
-            log.warn('TAP_WEBHOOK_SECRET not set — webhook signature verification disabled');
-        }
-
         let event;
         try {
             const raw = Buffer.isBuffer(req.body) ? req.body.toString() : req.body;
             event = typeof raw === 'string' ? JSON.parse(raw) : raw;
         } catch {
             return res.status(400).json({ error: 'Invalid payload' });
+        }
+
+        // ── Signature verification ──────────────────────────────────────
+        // Tap signs webhooks with hashstring: HMAC-SHA256 over an ordered
+        // concatenation of payload fields, keyed with the Secret API Key —
+        // NOT over the raw body (verified against Tap's webhook docs; the
+        // raw-body HMAC this route used to ship would have rejected every
+        // genuine webhook). Both schemes are accepted during the transition;
+        // the API charge re-verification below stays the authoritative
+        // backstop regardless.
+        // Fail closed in production: an unsigned webhook can mint upgrades.
+        const verificationKeys = [process.env.TAP_SECRET_KEY, process.env.TAP_WEBHOOK_SECRET].filter(Boolean);
+        if (verificationKeys.length) {
+            const signature = req.headers['x-tap-signature'] || req.headers['hashstring'] || '';
+
+            const safeEqual = (expected) => signature
+                && signature.length === expected.length
+                && crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
+
+            // Documented hashstring: x_id{id}x_amount{amt}x_currency{cur}
+            //   x_gateway_reference{ref.gateway}x_payment_reference{ref.payment}
+            //   x_status{status}x_created{transaction.created}
+            // Amount is formatted to the currency's standard decimals.
+            const decimals = ['KWD', 'BHD', 'OMR', 'JOD'].includes(event.currency) ? 3 : 2;
+            const amountStr = Number(event.amount).toFixed(decimals);
+            const hashstring = `x_id${event.id}x_amount${amountStr}x_currency${event.currency}` +
+                `x_gateway_reference${event.reference?.gateway ?? ''}` +
+                `x_payment_reference${event.reference?.payment ?? ''}` +
+                `x_status${event.status}x_created${event.transaction?.created ?? ''}`;
+
+            const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body);
+
+            const verified = verificationKeys.some((key) => {
+                const hashstringExpected = crypto.createHmac('sha256', key).update(hashstring).digest('hex');
+                if (safeEqual(hashstringExpected)) return true;
+                // Transitional: the raw-body scheme this route historically used.
+                const rawExpected = crypto.createHmac('sha256', key).update(rawBody).digest('hex');
+                return safeEqual(rawExpected);
+            });
+
+            if (!verified) {
+                log.warn({ signature: String(signature).slice(0, 8) + '...' }, 'Webhook: invalid signature');
+                return res.status(401).json({ error: 'Invalid webhook signature' });
+            }
+        } else if (process.env.NODE_ENV === 'production') {
+            log.error('TAP_SECRET_KEY not set in production — rejecting webhook (fail closed)');
+            return res.status(503).json({ error: 'Webhook verification not configured' });
+        } else {
+            log.warn('TAP_SECRET_KEY not set — webhook signature verification disabled (non-production)');
         }
 
         const chargeId = event.id;
@@ -295,8 +345,15 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
             });
 
         if (invoiceErr) {
-            log.error({ err: invoiceErr, workspaceId }, 'Webhook: invoice insert failed');
-            // Non-fatal — workspace is already updated
+            // A concurrent delivery of the same charge can lose the insert race
+            // against the tap_charge_id unique index — that is the idempotency
+            // guarantee working, not a failure. Anything else is real.
+            if (invoiceErr.code === '23505') {
+                log.info({ chargeId }, 'Webhook: invoice already recorded (concurrent delivery)');
+            } else {
+                log.error({ err: invoiceErr, workspaceId }, 'Webhook: invoice insert failed');
+                // Non-fatal — workspace is already updated
+            }
         }
 
         log.info({ workspaceId, chargeId, tier: targetTier }, 'Workspace activated via webhook');
@@ -311,7 +368,7 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
 // POST /api/billing/cancel — Set cancel_at_period_end = true
 // Owner only.
 // ============================================================================
-router.post('/cancel', requireAuth, requireWorkspace, requireRole('owner'), async (req, res) => {
+router.post('/cancel', rateLimiter('strict', 'cancel'), requireAuth, requireWorkspace, requireRole('owner'), async (req, res) => {
     try {
         const ws = req.workspace;
 
@@ -356,7 +413,7 @@ router.post('/cancel', requireAuth, requireWorkspace, requireRole('owner'), asyn
 // POST /api/billing/reactivate — Undo pending cancellation
 // Owner only.
 // ============================================================================
-router.post('/reactivate', requireAuth, requireWorkspace, requireRole('owner'), async (req, res) => {
+router.post('/reactivate', rateLimiter('strict', 'reactivate'), requireAuth, requireWorkspace, requireRole('owner'), async (req, res) => {
     try {
         const ws = req.workspace;
 
@@ -392,7 +449,7 @@ router.post('/reactivate', requireAuth, requireWorkspace, requireRole('owner'), 
 // ============================================================================
 // GET /api/billing/invoices — Paginated payment history
 // ============================================================================
-router.get('/invoices', requireAuth, requireWorkspace, async (req, res) => {
+router.get('/invoices', rateLimiter('standard'), requireAuth, requireWorkspace, async (req, res) => {
     try {
         const page = Math.max(1, parseInt(req.query.page) || 1);
         const limit = Math.min(50, Math.max(1, parseInt(req.query.limit) || 20));

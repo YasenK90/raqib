@@ -11,6 +11,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
 
 // DataTable — wrapper around dossier Table with built-in loading/empty/error states.
 // Keeps pages consistent: every list page demonstrates Skeleton (loading),
@@ -24,6 +25,9 @@ const DataTable = ({
   rows,
   loading = false,
   error = null,
+  errorTitle = null,
+  onRetry = null,
+  onRetryLabel = null,
   emptyState,
   skeletonRows = 5,
   rowKey,
@@ -33,8 +37,17 @@ const DataTable = ({
   if (error) {
     return (
       <Alert variant="destructive" className={className}>
-        <AlertTitle>Fetch failed</AlertTitle>
-        <AlertDescription>{String(error)}</AlertDescription>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            {errorTitle && <AlertTitle>{errorTitle}</AlertTitle>}
+            <AlertDescription>{String(error)}</AlertDescription>
+          </div>
+          {onRetry && onRetryLabel && (
+            <Button variant="secondary" size="sm" onClick={onRetry}>
+              {onRetryLabel}
+            </Button>
+          )}
+        </div>
       </Alert>
     )
   }

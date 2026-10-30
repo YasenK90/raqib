@@ -16,6 +16,10 @@ jest.mock('../../src/worker/puppeteer', () => ({
     capturePage: (...args) => mockCapturePage(...args)
 }));
 
+jest.mock('../../src/worker/image', () => ({
+    decodePngToRgba: () => Promise.resolve({ rgba: Buffer.alloc(1280 * 720 * 4), width: 1280, height: 720 })
+}));
+
 jest.mock('../../src/native/index', () => ({
     computeHash: (...args) => mockComputeHash(...args),
     compareHashes: jest.fn()

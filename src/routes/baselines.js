@@ -9,9 +9,16 @@ const { resolveOpenIncident } = require('../worker/incidents');
 const { approveCurrentState } = require('../worker/baseline');
 const { logger } = require('../config/logger');
 const { t } = require('../i18n');
+const redis = require('../config/redis');
 
 const log = logger.child({ component: 'baselines' });
 const router = express.Router();
+
+// A reset runs a full page capture inside the API process — without a cooldown,
+// an owner (or a compromised session) can hold concurrent Chromium pages against
+// this container until the whole API starves. Same discipline as the manual
+// check endpoint, fail closed when Redis is unavailable.
+const RESET_COOLDOWN_S = parseInt(process.env.BASELINE_RESET_COOLDOWN_S, 10) || 60;
 
 router.use(requireAuth);
 router.use(requireWorkspace);
@@ -82,6 +89,26 @@ router.post('/:domainId/reset', requireRole('owner', 'admin'), async (req, res) 
             return res.status(404).json({
                 error: 'DomainNotFound',
                 message: t('errors.domains.notFound', req.locale)
+            });
+        }
+
+        // ── Per-domain cooldown — fail closed when Redis is down ────────
+        const cooldownKey = `baseline-reset:${domain.id}`;
+        try {
+            const exists = await redis.set(cooldownKey, '1', 'EX', RESET_COOLDOWN_S, 'NX');
+            if (!exists) {
+                const ttl = await redis.ttl(cooldownKey);
+                return res.status(429).json({
+                    error: 'ResetCooldown',
+                    message: t('errors.domains.cooldown', req.locale, { seconds: ttl }),
+                    retry_after: ttl
+                });
+            }
+        } catch (redisErr) {
+            log.warn({ err: redisErr }, 'Redis unavailable for reset cooldown, failing closed');
+            return res.status(503).json({
+                error: 'ServiceUnavailable',
+                message: t('errors.domains.serviceUnavailable', req.locale)
             });
         }
 

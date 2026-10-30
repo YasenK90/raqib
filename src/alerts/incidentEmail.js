@@ -12,6 +12,11 @@ const transporter = nodemailer.createTransport({
     host: process.env.SMTP_HOST,
     port: parseInt(process.env.SMTP_PORT, 10) || 587,
     secure: false,
+    // A wedged SMTP server must cost a send attempt, not stall the dispatch
+    // loop that runs on the worker's event loop.
+    connectionTimeout: parseInt(process.env.SMTP_CONNECTION_TIMEOUT_MS, 10) || 10000,
+    greetingTimeout: parseInt(process.env.SMTP_GREETING_TIMEOUT_MS, 10) || 10000,
+    socketTimeout: parseInt(process.env.SMTP_SOCKET_TIMEOUT_MS, 10) || 20000,
     auth: {
         user: process.env.SMTP_USER,
         pass: process.env.SMTP_PASS
@@ -29,6 +34,9 @@ const TYPE_KEYS = {
     defacement: 'alerts.type.defacement',
     ssl_expiry: 'alerts.type.sslExpiry',
     ssl_warning: 'alerts.type.sslWarning',
+    dns_change: 'alerts.type.dnsChange',
+    domain_expiry: 'alerts.type.domainExpiry',
+    whois_change: 'alerts.type.whoisChange',
 };
 
 const SEVERITY_KEYS = {
@@ -85,6 +93,12 @@ async function sendIncidentEmail(workspace, domain, incident) {
     });
     const dashboardUrl = `${FRONTEND_URL}/domains/${domain.domainId}`;
 
+    // An escalation re-send carries its level in details — the operator must
+    // be able to tell a first alert from a third one at a glance.
+    const escalationNote = incident.details?.escalation_level > 0
+        ? tr('alerts.email.escalation', { level: incident.details.escalation_level })
+        : '';
+
     // Build detail line based on incident type
     let detailLine = '';
     if (incident.type === 'defacement' && incident.details?.variance != null) {
@@ -127,6 +141,10 @@ async function sendIncidentEmail(workspace, domain, incident) {
             <p style="margin:0 0 24px;color:#64748b;font-size:14px;">
               ${tr('alerts.email.intro')}
             </p>
+            ${escalationNote ? `
+            <p style="margin:0 0 24px;padding:10px 14px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;color:#b91c1c;font-size:13px;font-weight:600;">
+              ⚠ ${escalationNote}
+            </p>` : ''}
 
             <table width="100%" cellpadding="0" cellspacing="0" dir="${dir}" style="margin-bottom:24px;">
               <tr>

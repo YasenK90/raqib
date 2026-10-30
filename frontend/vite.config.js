@@ -11,6 +11,24 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // Split the dependency mass out of the app chunk: vendor code changes
+        // rarely, so it stays cached across app-code deploys. react-vendor
+        // (react, react-dom, router, scheduler) and supabase are separated
+        // because they version on different cadences than the rest.
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (id.includes('@supabase')) return 'supabase';
+          if (/node_modules\/(react|react-dom|react-router|react-router-dom|@remix-run|scheduler)\//.test(id)) {
+            return 'react-vendor';
+          }
+          return 'vendor';
+        },
+      },
+    },
+  },
   server: {
     proxy: {
       '/api': {

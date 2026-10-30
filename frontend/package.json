@@ -9,7 +9,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "verify:csp": "node scripts/verify-csp.mjs"
   },
   "dependencies": {
     "@fontsource/cormorant-garamond": "^5.3.0",

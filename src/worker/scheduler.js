@@ -7,6 +7,15 @@ const { logger, createCycleLogger } = require('../config/logger');
 const { startHeartbeat, recordCycle } = require('./heartbeat');
 
 const MONITOR_CRON = process.env.MONITOR_CRON || '*/5 * * * *';
+const SCHEDULER_BATCH = parseInt(process.env.SCHEDULER_BATCH, 10) || 500;
+// Regions that run checks. One job per (domain, region): with a single region
+// the behavior is identical to before; adding CHECK_REGIONS=primary,fra later
+// doubles the jobs and the confirmation policy (processor.js) starts
+// correlating observations across regions. No migration — deployment config.
+const REGIONS = (process.env.CHECK_REGIONS || 'primary')
+    .split(',')
+    .map(r => r.trim().toLowerCase())
+    .filter(Boolean);
 
 /**
  * Enqueue domain-check jobs for all active domains that are due.
@@ -17,12 +26,16 @@ async function enqueueDueChecks() {
     log.info('Scheduling cycle started');
 
     try {
+        // Bounded per cycle: a fleet beyond SCHEDULER_BATCH waits one cycle
+        // (five minutes) instead of the query growing without limit. Oldest-
+        // checked-first ordering means the tail is exactly who is next due.
         const { data: domains, error } = await supabaseAdmin
             .from('domains')
-            .select('id, url, workspace_id, baseline_hash, last_checked_at, consecutive_failures, check_interval, workspace:workspaces!inner(subscription_status)')
+            .select('id, url, workspace_id, last_checked_at, consecutive_failures, check_interval, workspace:workspaces!inner(subscription_status)')
             .eq('is_active', true)
             .in('workspace.subscription_status', ['trialing', 'active'])
-            .order('last_checked_at', { ascending: true, nullsFirst: true });
+            .order('last_checked_at', { ascending: true, nullsFirst: true })
+            .limit(SCHEDULER_BATCH);
 
         if (error) {
             log.error({ err: error }, 'Failed to fetch domains');
@@ -50,24 +63,28 @@ async function enqueueDueChecks() {
             return;
         }
 
-        const jobs = dueDomains.map(d => ({
+        // One job per (domain, region). The jobId includes the region so two
+        // regions' jobs for the same domain coexist in the cycle.
+        const jobs = dueDomains.flatMap(d => REGIONS.map(region => ({
             name: 'check',
             data: {
                 domainId: d.id,
                 url: d.url,
                 workspaceId: d.workspace_id,
-                baselineHash: d.baseline_hash,
+                region,
+                // Baselines are read fresh at check time — a queued job must
+                // compare against the reference as it is when it RUNS.
                 consecutiveFailures: d.consecutive_failures || 0,
                 cycleId: log.bindings().cycleId
             },
             opts: {
-                jobId: `${d.id}-${now}`,
+                jobId: `${d.id}-${region}-${now}`,
                 priority: d.consecutive_failures > 0 ? 1 : 5   // Prioritise previously-failing domains
             }
-        }));
+        })));
 
         await domainCheckQueue.addBulk(jobs);
-        log.info({ enqueued: jobs.length }, 'Jobs enqueued');
+        log.info({ enqueued: jobs.length, regions: REGIONS }, 'Jobs enqueued');
         await recordCycle({ total: domains.length, due: dueDomains.length, enqueued: jobs.length });
     } catch (err) {
         log.error({ err }, 'Scheduling cycle failed');

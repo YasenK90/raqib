@@ -1,0 +1,229 @@
+'use strict';
+
+// ============================================================================
+// /api/v1 — the public, versioned API (read-only v1)
+// ----------------------------------------------------------------------------
+// Authenticated by workspace API keys (see middleware/apiKeyAuth). The
+// responses are the same shapes the app serves, minus internal-only fields,
+// plus an `X-RateLimit-*` story from the shared limiter. v1 is read-only:
+// writes stay in the product until a customer asks for write endpoints.
+// ============================================================================
+
+const express = require('express');
+const { supabaseAdmin } = require('../config/supabase');
+const { v1Stack } = require('../middleware/apiKeyAuth');
+const { computeUptimeDays, uptimeAverage } = require('../lib/uptime');
+const { scoreForDomain } = require('../lib/integrityScore');
+const { logger } = require('../config/logger');
+
+const log = logger.child({ component: 'api-v1' });
+const router = express.Router();
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+router.use(...v1Stack());
+
+// ── GET /api/v1/domains — the workspace's monitors ──────────────────────────
+router.get('/domains', async (req, res) => {
+    try {
+        const pageNum = Math.max(1, Math.min(10000, parseInt(req.query.page, 10) || 1));
+        const limit = Math.max(1, Math.min(100, parseInt(req.query.limit, 10) || 50));
+        const offset = (pageNum - 1) * limit;
+
+        const { data, count, error } = await supabaseAdmin
+            .from('domains')
+            .select('id, url, is_active, last_status, last_checked_at, ssl_expiry_at, dns_baseline, whois_baseline, created_at', { count: 'exact' })
+            .eq('workspace_id', req.workspace.id)
+            .order('created_at', { ascending: false })
+            .range(offset, offset + limit - 1);
+
+        if (error) throw error;
+
+        const ids = (data || []).map(d => d.id);
+        const { data: openIncidents } = ids.length > 0
+            ? await supabaseAdmin
+                .from('incident_logs')
+                .select('domain_id, type, severity, status')
+                .in('domain_id', ids)
+                .neq('status', 'resolved')
+            : { data: [] };
+        const byDomain = {};
+        for (const inc of openIncidents || []) {
+            (byDomain[inc.domain_id] = byDomain[inc.domain_id] || []).push(inc);
+        }
+
+        return res.status(200).json({
+            data: (data || []).map(({ dns_baseline, whois_baseline, ...d }) => ({
+                id: d.id,
+                url: d.url,
+                isActive: d.is_active,
+                status: d.last_status || 'pending',
+                lastCheckedAt: d.last_checked_at,
+                sslExpiresAt: d.ssl_expiry_at,
+                createdAt: d.created_at,
+                integrity: {
+                    score: scoreForDomain(
+                        { ...d, dns_baseline, whois_baseline },
+                        byDomain[d.id] || []
+                    ).score,
+                    version: 1,
+                },
+            })),
+            pagination: { page: pageNum, limit, total: count || 0 },
+        });
+    } catch (err) {
+        log.error({ err }, 'v1 domains error');
+        return res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+// ── GET /api/v1/domains/:id — one monitor + its uptime series ───────────────
+router.get('/domains/:id', async (req, res) => {
+    try {
+        const { id } = req.params;
+        if (!UUID_RE.test(id)) {
+            return res.status(404).json({ error: 'NotFound' });
+        }
+
+        const { data: domain } = await supabaseAdmin
+            .from('domains')
+            .select('id, url, is_active, last_status, last_checked_at, ssl_expiry_at, dns_baseline, whois_baseline, created_at')
+            .eq('id', id)
+            .eq('workspace_id', req.workspace.id)
+            .maybeSingle();
+
+        if (!domain) {
+            return res.status(404).json({ error: 'NotFound' });
+        }
+
+        const since = new Date();
+        since.setDate(since.getDate() - 30);
+
+        const { data: incidents } = await supabaseAdmin
+            .from('incident_logs')
+            .select('type, severity, status, created_at, resolved_at')
+            .eq('domain_id', id)
+            .gte('created_at', since.toISOString())
+            .order('created_at', { ascending: true });
+
+        const allInc = incidents || [];
+        const days = computeUptimeDays(allInc.filter(i => i.type === 'downtime'));
+
+        return res.status(200).json({
+            data: {
+                id: domain.id,
+                url: domain.url,
+                isActive: domain.is_active,
+                status: domain.last_status || 'pending',
+                lastCheckedAt: domain.last_checked_at,
+                sslExpiresAt: domain.ssl_expiry_at,
+                createdAt: domain.created_at,
+                uptime30d: uptimeAverage(days),
+                uptimeByDay: days.map(({ date, uptime }) => ({ date, uptime })),
+                integrity: {
+                    score: scoreForDomain(domain, allInc).score,
+                    version: 1,
+                },
+            },
+        });
+    } catch (err) {
+        log.error({ err }, 'v1 domain error');
+        return res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+// ── GET /api/v1/incidents — incident history (public-safe projection) ───────
+router.get('/incidents', async (req, res) => {
+    try {
+        const pageNum = Math.max(1, Math.min(10000, parseInt(req.query.page, 10) || 1));
+        const limit = Math.max(1, Math.min(100, parseInt(req.query.limit, 10) || 50));
+        const offset = (pageNum - 1) * limit;
+
+        const VALID_TYPES = ['downtime', 'defacement', 'ssl_expiry', 'ssl_warning', 'dns_change', 'domain_expiry', 'whois_change'];
+        const VALID_STATUSES = ['open', 'acknowledged', 'resolved'];
+
+        let query = supabaseAdmin
+            .from('incident_logs')
+            .select('id, type, severity, status, resolution, occurrence_count, created_at, resolved_at, domain:domains ( id, url )', { count: 'exact' })
+            .eq('workspace_id', req.workspace.id);
+
+        if (VALID_TYPES.includes(req.query.type)) query = query.eq('type', req.query.type);
+        if (VALID_STATUSES.includes(req.query.status)) query = query.eq('status', req.query.status);
+
+        const { data, count, error } = await query
+            .order('created_at', { ascending: false })
+            .range(offset, offset + limit - 1);
+
+        if (error) throw error;
+
+        return res.status(200).json({
+            data: (data || []).map(inc => ({
+                id: inc.id,
+                type: inc.type,
+                severity: inc.severity,
+                status: inc.status,
+                resolution: inc.resolution,
+                occurrenceCount: inc.occurrence_count,
+                domainUrl: inc.domain?.url || null,
+                createdAt: inc.created_at,
+                resolvedAt: inc.resolved_at,
+            })),
+            pagination: { page: pageNum, limit, total: count || 0 },
+        });
+    } catch (err) {
+        log.error({ err }, 'v1 incidents error');
+        return res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+// ── GET /api/v1/openapi.json — the machine-readable contract ────────────────
+router.get('/openapi.json', (_req, res) => {
+    res.status(200).json({
+        openapi: '3.0.3',
+        info: {
+            title: 'Sentinel Public API',
+            version: '1.0.0',
+            description: 'Read-only access to your workspace monitors and incidents. Authenticate with `Authorization: Bearer sk_live_…`.',
+        },
+        servers: [{ url: '/api/v1' }],
+        components: {
+            securitySchemes: {
+                ApiKey: { type: 'http', scheme: 'bearer', description: 'Workspace API key (sk_live_…)' },
+            },
+        },
+        security: [{ ApiKey: [] }],
+        paths: {
+            '/domains': {
+                get: {
+                    summary: 'List monitors',
+                    parameters: [
+                        { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+                        { name: 'limit', in: 'query', schema: { type: 'integer', default: 50, maximum: 100 } },
+                    ],
+                    responses: { '200': { description: 'Paginated monitors' } },
+                },
+            },
+            '/domains/{id}': {
+                get: {
+                    summary: 'One monitor with its 30-day uptime series',
+                    parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+                    responses: { '200': { description: 'Monitor' }, '404': { description: 'Not found' } },
+                },
+            },
+            '/incidents': {
+                get: {
+                    summary: 'Incident history',
+                    parameters: [
+                        { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+                        { name: 'limit', in: 'query', schema: { type: 'integer', default: 50, maximum: 100 } },
+                        { name: 'type', in: 'query', schema: { type: 'string', enum: ['downtime', 'defacement', 'ssl_expiry', 'ssl_warning', 'dns_change', 'domain_expiry', 'whois_change'] } },
+                        { name: 'status', in: 'query', schema: { type: 'string', enum: ['open', 'acknowledged', 'resolved'] } },
+                    ],
+                    responses: { '200': { description: 'Paginated incidents' } },
+                },
+            },
+        },
+    });
+});
+
+module.exports = router;

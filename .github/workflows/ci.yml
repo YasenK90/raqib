@@ -75,6 +75,20 @@ jobs:
       - name: Build
         run: npm run build
 
+      # The frontend job has frontend/node_modules only; the verification
+      # script drives Puppeteer, which lives in the root devDependencies.
+      - name: Install root dependencies (puppeteer for verification)
+        working-directory: .
+        run: npm ci
+
+      # GitHub runners ship Google Chrome; the script targets it via CHROME_PATH.
+      # Serves dist/ with nginx's CSP and fails on any violation, page error,
+      # console error, or bundle-size regression.
+      - name: Verify CSP + bundle sizes
+        run: npm run verify:csp
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+
   # ── Docker: verify images build ──
   docker:
     name: Docker Build

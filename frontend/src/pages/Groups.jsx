@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Plus, Trash2, Mail, Phone, FolderTree } from 'lucide-react';
 import { api } from '../lib/api';
 import { useLocale } from '../contexts/LocaleContext';
@@ -26,33 +26,47 @@ import { toast } from 'sonner';
 // Groups.jsx (formerly Clients.jsx) — api.groups.list/create/delete.
 
 export const Groups = () => {
-  const { t } = useLocale();
+  const { t, plural } = useLocale();
   const [groups, setGroups] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [formData, setFormData] = useState({ name: '', contact_email: '', contact_phone: '', notes: '' });
   const [formError, setFormError] = useState('');
+  // Pending flags for double-submit/double-delete protection, and a confirm
+  // dialog that names the consequence (window.confirm is unstyled, RTL-blind
+  // and hardcoded English).
+  const [submitting, setSubmitting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(null);
+  const mountedRef = useRef(true);
 
+  useEffect(() => () => { mountedRef.current = false; }, []);
+
+  // Error stored as a key, translated at render — keeps t out of the deps so a
+  // language switch does not tear the page down and re-fetch.
   const fetchGroups = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
       const data = await api.groups.list();
+      if (!mountedRef.current) return;
       setGroups(data.groups || []);
     } catch (err) {
       console.error(err);
-      setError(t('groups.loadFailed'));
+      if (mountedRef.current) setError('groups.loadFailed');
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
-  }, [t]);
+  }, []);
 
   useEffect(() => { fetchGroups(); }, [fetchGroups]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     setFormError('');
+    setSubmitting(true);
     try {
       await api.groups.create(formData);
       setIsAddOpen(false);
@@ -60,18 +74,24 @@ export const Groups = () => {
       toast.success(t('groups.added'), { description: formData.name });
       fetchGroups();
     } catch (err) {
-      setFormError(err.message || 'Failed to add group');
+      setFormError(err.message || t('groups.addFailed'));
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleDelete = async (id) => {
-    if (!window.confirm('Delete this group? Its domains stay monitored and become ungrouped.')) return;
+  const handleDelete = async () => {
+    if (!confirmDelete || deleting) return;
+    setDeleting(true);
     try {
-      await api.groups.delete(id);
-      setGroups(groups.filter(g => g.id !== id));
+      await api.groups.delete(confirmDelete.id);
+      setGroups(groups.filter(g => g.id !== confirmDelete.id));
       toast.success(t('groups.deleted'));
     } catch {
       toast.error(t('groups.deleteFailed'));
+    } finally {
+      setDeleting(false);
+      setConfirmDelete(null);
     }
   };
 
@@ -92,7 +112,7 @@ export const Groups = () => {
       {error && (
         <Alert variant="destructive">
           <AlertTitle>{t('common.fetchFailed')}</AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription>{t(error)}</AlertDescription>
         </Alert>
       )}
 
@@ -111,7 +131,7 @@ export const Groups = () => {
           icon={FolderTree}
           title={t('empty.groups')}
           message={t('groups.emptyMessage')}
-          actionLabel="Add group"
+          actionLabel={t('groups.add')}
           onAction={() => setIsAddOpen(true)}
         />
       ) : (
@@ -121,7 +141,7 @@ export const Groups = () => {
               <Button
                 variant="ghost"
                 size="icon"
-                onClick={() => handleDelete(group.id)}
+                onClick={() => setConfirmDelete(group)}
                 aria-label={t('groups.delete')}
                 className="absolute right-3 top-3 opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
               >
@@ -130,7 +150,8 @@ export const Groups = () => {
 
               <h3 className="pe-8 font-sans text-base font-medium text-foreground">{group.name}</h3>
               <Badge variant="info" className="w-fit">
-                {group.domain_count} domain{group.domain_count !== 1 ? 's' : ''}
+                {group.domain_count}{' '}
+                {plural(group.domain_count, { one: t('domains.unit.one'), other: t('domains.unit.other') })}
               </Badge>
 
               <div className="space-y-2 text-sm text-muted-foreground">
@@ -217,12 +238,32 @@ export const Groups = () => {
               />
             </div>
             <DialogFooter>
-              <Button variant="secondary" type="button" onClick={() => setIsAddOpen(false)}>
+              <Button variant="secondary" type="button" onClick={() => setIsAddOpen(false)} disabled={submitting}>
                 {t('common.cancel')}
               </Button>
-              <Button type="submit">{t('groups.save')}</Button>
+              <Button type="submit" disabled={submitting}>
+                {submitting ? t('common.saving') : t('groups.save')}
+              </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete confirmation — names the consequence instead of "are you sure" */}
+      <Dialog open={!!confirmDelete} onOpenChange={(open) => { if (!open) setConfirmDelete(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t('groups.deleteConfirmTitle')}</DialogTitle>
+            <DialogDescription>{t('groups.deleteConfirmBody')}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="secondary" onClick={() => setConfirmDelete(null)} disabled={deleting}>
+              {t('common.cancel')}
+            </Button>
+            <Button variant="destructive" onClick={handleDelete} disabled={deleting}>
+              {deleting ? t('common.saving') : t('common.delete')}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

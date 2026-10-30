@@ -29,7 +29,7 @@ const mockResolveOpen = jest.fn();
 const mockUpload = jest.fn();
 const mockValidateTargetUrl = jest.fn();
 const mockDomainUpdate = jest.fn();
-const mockLoadBaselineContent = jest.fn();
+const mockLoadBaselineState = jest.fn();
 
 // Only `http` is exercised: the URLs under test are http://, so the TLS branch is
 // skipped entirely. SSL resolution is covered in incidents.lifecycle.test.js.
@@ -47,6 +47,9 @@ jest.mock('../../src/worker/ssrf', () => ({
 }));
 jest.mock('../../src/worker/puppeteer', () => ({
     capturePage: (...args) => mockCapturePage(...args)
+}));
+jest.mock('../../src/worker/image', () => ({
+    decodePngToRgba: () => Promise.resolve({ rgba: Buffer.alloc(1280 * 720 * 4), width: 1280, height: 720 })
 }));
 jest.mock('../../src/native/index', () => ({
     computeHash: (...args) => mockComputeHash(...args),
@@ -81,7 +84,7 @@ jest.mock('../../src/config/supabase', () => ({
             chain.select = jest.fn(() => chain);
             chain.eq = jest.fn(() => chain);
             chain.update = jest.fn((patch) => { mockDomainUpdate(patch); return chain; });
-            chain.maybeSingle = jest.fn(() => Promise.resolve(mockLoadBaselineContent()));
+            chain.maybeSingle = jest.fn(() => Promise.resolve(mockLoadBaselineState()));
             chain.then = (resolve) => resolve({ data: null, error: null });
             return chain;
         }
@@ -128,7 +131,7 @@ beforeEach(() => {
     mockOpenOrUpdate.mockResolvedValue({ id: 'inc_1', isNew: true, occurrenceCount: 1 });
     mockResolveOpen.mockResolvedValue({ resolved: false, id: null });
     mockNotifyIncident.mockResolvedValue({ notified: true, reason: 'ok', channels: ['email'], failures: [] });
-    mockLoadBaselineContent.mockReturnValue({ data: { baseline_content: { version: 1 } }, error: null });
+    mockLoadBaselineState.mockReturnValue({ data: { baseline_content: { version: 1 }, baseline_hash: 'aaaaaaaaaaaaaaaa' }, error: null });
     httpResponds(200);
 });
 
@@ -310,7 +313,8 @@ describe('checkDomain — content detection', () => {
 
 describe('checkDomain — baseline and failure paths', () => {
     it('writes both baselines on a first check and raises nothing', async () => {
-        const result = await checkDomain({ ...JOB, baselineHash: null }, log);
+        mockLoadBaselineState.mockReturnValue({ data: { baseline_content: null, baseline_hash: null }, error: null });
+        const result = await checkDomain({ ...JOB }, log);
 
         expect(result.status).toBe('baseline_set');
         expect(mockDomainUpdate).toHaveBeenCalledWith(expect.objectContaining({
@@ -343,7 +347,7 @@ describe('checkDomain — baseline and failure paths', () => {
     });
 
     it('compares no content when the domain has no content baseline yet', async () => {
-        mockLoadBaselineContent.mockReturnValue({ data: { baseline_content: null }, error: null });
+        mockLoadBaselineState.mockReturnValue({ data: { baseline_content: null }, error: null });
 
         await checkDomain(JOB, log);
 

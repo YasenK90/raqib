@@ -26,6 +26,13 @@
 # }
 
 {$APP_DOMAIN} {
+	# ── Response compression ──
+	# Incident lists, stats and signed-URL payloads are JSON that compresses
+	# 5-10x. Caddy does not compress unless told to, and /api/* goes to Express
+	# directly (not through nginx), so this is the only compression on the API
+	# path.
+	encode zstd gzip
+
 	# ── API routes → Express backend ──
 	handle /api/* {
 		reverse_proxy api:3000

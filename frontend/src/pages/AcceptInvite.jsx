@@ -57,7 +57,7 @@ export function AcceptInvite() {
             <Kicker rule={false}>{t('auth.invite.invalid')}</Kicker>
             <h1 className="font-display text-2xl font-medium text-foreground">{t('auth.invite.invalidLink')}</h1>
             <p role="alert" className="text-sm text-muted-foreground">
-              This invitation link is missing a token. Please ask the workspace owner for a new link.
+              {t('auth.invite.missingToken')}
             </p>
             <Link to="/login">
               <Button variant="secondary">{t('auth.goToLogin')}</Button>
@@ -79,8 +79,7 @@ export function AcceptInvite() {
               {t('auth.invite.invited')}
             </h1>
             <p className="text-sm leading-relaxed text-muted-foreground">
-              Someone invited you to join their workspace on Sentinel.
-              Sign in or create an account to accept the invitation.
+              {t('auth.invite.signInPrompt')}
             </p>
             <div className="space-y-3 pt-2">
               <Link to={`/login?redirect=${encodeURIComponent(`/invite?token=${token}`)}`} className="block no-underline">

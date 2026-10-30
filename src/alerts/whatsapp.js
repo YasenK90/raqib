@@ -3,6 +3,7 @@
 const axios = require('axios');
 const { logger } = require('../config/logger');
 const { t, DEFAULT_LOCALE } = require('../i18n');
+const { composeIncidentText } = require('./textAlert');
 
 const log = logger.child({ component: 'whatsapp' });
 
@@ -124,6 +125,32 @@ async function sendDefacementAlert(domain, variance, screenshot) {
 }
 
 /**
+ * Compose and send a plain-text incident alert — the non-defacement branch of
+ * the WhatsApp channel. The image alert is screenshot-first by nature; for a
+ * downtime or SSL incident the message is the same fields the email renders,
+ * as text, in the workspace's language.
+ *
+ * @param {Object} domain    — { url }
+ * @param {Object} incident  — { type, severity, details }
+ * @param {Object} workspace — { whatsapp_number, name, locale }
+ */
+async function sendTextIncidentAlert(domain, incident, workspace) {
+    if (!WA_PHONE_ID || !WA_TOKEN) return;
+
+    const body = composeIncidentText({
+        locale: workspace.locale,
+        domainUrl: domain.url,
+        incident,
+        workspaceName: workspace.name,
+        bold: true   // WhatsApp markdown
+    });
+
+    await sendTextAlert(workspace.whatsapp_number, body);
+
+    log.info({ to: workspace.whatsapp_number, domain: domain.url, type: incident.type, locale: workspace.locale || 'en' }, 'Text alert sent');
+}
+
+/**
  * Send a plain text WhatsApp message (for downtime alerts, etc.)
  */
 async function sendTextAlert(phoneNumber, message) {
@@ -148,4 +175,4 @@ async function sendTextAlert(phoneNumber, message) {
     );
 }
 
-module.exports = { sendDefacementAlert, sendTextAlert, uploadMedia };
+module.exports = { sendDefacementAlert, sendTextAlert, sendTextIncidentAlert, uploadMedia };

@@ -15,7 +15,7 @@ describe('Arabic font stack', () => {
     expect(pkg.dependencies['@fontsource/ibm-plex-sans-arabic']).toBeDefined();
     // CLAUDE.md §2: @fontsource imports live only in main.jsx.
     for (const weight of [400, 500, 600]) {
-      expect(main).toContain(`@fontsource/ibm-plex-sans-arabic/${weight}.css`);
+      expect(main).toContain(`@fontsource/ibm-plex-sans-arabic/arabic-${weight}.css`);
     }
   });
 

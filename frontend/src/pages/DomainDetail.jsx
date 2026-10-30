@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useState, useCallback } from 'react';
+import React, { Suspense, lazy, useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
   Camera,
@@ -11,12 +11,15 @@ import {
 import { api } from '../lib/api';
 import { incidentSummary, detectedBy } from '../lib/incidentSummary';
 import { SignalList } from '../components/incidents/SignalList';
+import { BaselineChangeEvidence } from '../components/incidents/BaselineChangeEvidence';
 import { IncidentEvidence } from '../components/incidents/IncidentEvidence';
 import { IncidentTimeline } from '../components/incidents/IncidentTimeline';
 import { useLocale } from '../contexts/LocaleContext';
+import { formatDate, formatDateTime } from '../lib/format';
 import { useAuth } from '../contexts/AuthContext';
 import { cn } from '@/lib/utils';
 import { PageHeader } from '@/components/ui/page-header';
+import { DomainAlertPreferences } from '@/components/domains/DomainAlertPreferences';
 import { SectionHeading } from '@/components/ui/section-heading';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -26,6 +29,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { DossierRow } from '@/components/ui/dossier-grid';
+import { IntegrityDial } from '@/components/integrity/IntegrityDial';
+import { useIncidentStream } from '../lib/useIncidentStream';
 import { toast } from 'sonner';
 
 const UptimeChart = lazy(() => import('../components/charts/UptimeChart'));
@@ -50,6 +55,9 @@ function typeLabel(type) {
     defacement: 'Defacement',
     ssl_expiry: 'SSL Expired',
     ssl_warning: 'SSL Warning',
+    dns_change: 'DNS Change',
+    domain_expiry: 'Domain Expired',
+    whois_change: 'Registration Change',
   };
   return map[type] || type.replace(/_/g, ' ');
 }
@@ -91,7 +99,9 @@ function IncidentActions({ incident, onChanged, canResolve }) {
   if (incident.status === 'resolved') return null;
 
   const isOpenDefacement = incident.type === 'defacement';
+  const baselineType = { dns_change: 'Dns', whois_change: 'Whois' }[incident.type] || null;
   const showResolve = isOpenDefacement && canResolve;
+  const showAcceptBaseline = baselineType && canResolve;
 
   async function run(action, fn, successKey, failureKey) {
     setBusy(true);
@@ -109,7 +119,38 @@ function IncidentActions({ incident, onChanged, canResolve }) {
   }
 
   if (confirming) {
+    const isBaseline = confirming === 'baseline_accepted';
     const isAccept = confirming === 'accepted';
+    if (isBaseline) {
+      // DNS and WHOIS incidents share one confirm shape: the observed record
+      // becomes the reference; the copy names what that means per type.
+      const isWhois = incident.type === 'whois_change';
+      return (
+        <Alert variant="destructive" className="mt-2">
+          <AlertTitle>{t(isWhois ? 'incidents.confirmWhois.title' : 'incidents.confirmDns.title')}</AlertTitle>
+          <AlertDescription className="space-y-3">
+            <p>{t(isWhois ? 'incidents.confirmWhois.body' : 'incidents.confirmDns.body')}</p>
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() => run(
+                  'resolve',
+                  () => api.incidents.resolve(incident.id, 'accepted'),
+                  'incidents.resolved',
+                  'incidents.resolveFailed'
+                )}
+              >
+                {t('incidents.confirm.confirm')}
+              </Button>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirming(null)}>
+                {t('incidents.confirm.cancel')}
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
+      );
+    }
     return (
       <Alert variant={isAccept ? 'destructive' : 'default'} className="mt-2">
         <AlertTitle>
@@ -166,6 +207,11 @@ function IncidentActions({ incident, onChanged, canResolve }) {
           </Button>
         </>
       )}
+      {showAcceptBaseline && (
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirming('baseline_accepted')}>
+          {t(baselineType === 'Whois' ? 'incidents.action.acceptWhois' : 'incidents.action.acceptDns')}
+        </Button>
+      )}
     </div>
   );
 }
@@ -174,7 +220,7 @@ export const DomainDetail = () => {
   const { id } = useParams();
   const { membership } = useAuth();
 
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [domain, setDomain] = useState(null);
   const [baseline, setBaseline] = useState(null);
   const [uptimeDays, setUptimeDays] = useState([]);
@@ -186,6 +232,13 @@ export const DomainDetail = () => {
 
   const userRole = membership?.role || 'member';
   const canResetBaseline = userRole === 'owner' || userRole === 'admin';
+
+  // The manual check refreshes the page 8s later, once the worker has probably
+  // finished. The timer must not fire after unmount (navigate away inside the
+  // window and it would setState into a detached page), so it lives in a ref
+  // cleared on unmount and replaced on re-check.
+  const refreshTimerRef = useRef(null);
+  useEffect(() => () => clearTimeout(refreshTimerRef.current), []);
 
   const fetchData = useCallback(async () => {
     try {
@@ -207,6 +260,10 @@ export const DomainDetail = () => {
 
   useEffect(() => { fetchData(); }, [fetchData]);
 
+  // Live updates: an incident event for this domain triggers a refresh —
+  // polling stays as the fallback, the stream only makes updates sooner.
+  useIncidentStream({ domainId: id, onEvent: () => fetchData() });
+
   const handleCheck = async () => {
     setCheckLoading(true);
     setCheckMessage('');
@@ -214,7 +271,8 @@ export const DomainDetail = () => {
       const res = await api.domains.check(id);
       setCheckMessage(res.message || 'Check enqueued.');
       toast.success(t('domains.checkEnqueued'), { description: res.message || t('domains.manualCheckQueued') });
-      setTimeout(() => {
+      clearTimeout(refreshTimerRef.current);
+      refreshTimerRef.current = setTimeout(() => {
         fetchData();
         setCheckMessage('');
       }, 8000);
@@ -242,7 +300,7 @@ export const DomainDetail = () => {
   const uptimeSeries = React.useMemo(
     () =>
       uptimeDays.map(({ date, uptime }) => ({
-        date: new Date(date + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+        date: formatDate(date + 'T00:00:00', locale, { withYear: false }),
         uptime,
       })),
     [uptimeDays]
@@ -399,7 +457,7 @@ export const DomainDetail = () => {
                       [t('domains.checkInterval'), <span className="font-mono text-foreground">{t('domains.minutesShort', { n: domain.check_interval / 60 })}</span>],
                       [t('domains.lastChecked'), (
                         <span className="font-mono text-foreground">
-                          {domain.last_checked_at ? new Date(domain.last_checked_at).toLocaleTimeString() : t('domains.never')}
+                          {domain.last_checked_at ? formatDateTime(domain.last_checked_at, locale) : t('domains.never')}
                         </span>
                       )],
                       [t('domains.consecutiveFailures'), (
@@ -419,6 +477,30 @@ export const DomainDetail = () => {
                 </CardContent>
               </Card>
 
+              {domain.integrity && (
+                <Card>
+                  <CardHeader>
+                    <div className="flex items-center gap-2">
+                      <Shield className="h-4 w-4 text-primary" aria-hidden="true" />
+                      <CardTitle>{t('status.integrity.title')}</CardTitle>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="flex items-center justify-around">
+                    <IntegrityDial score={domain.integrity.score} version={domain.integrity.version} />
+                    <div className="space-y-2 text-sm">
+                      {Object.entries(domain.integrity.components).map(([name, points]) => (
+                        <div key={name} className="flex items-center justify-between gap-6">
+                          <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
+                            {t(`status.integrity.component.${name}`)}
+                          </span>
+                          <span className="font-mono text-foreground">{points}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
+
               <Card>
                 <CardHeader>
                   <div className="flex items-center gap-2">
@@ -434,7 +516,7 @@ export const DomainDetail = () => {
                           {t('domains.expiresOn')}
                         </dt>
                         <dd className="font-mono text-foreground">
-                          {new Date(domain.ssl_expiry_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                          {formatDate(domain.ssl_expiry_at, locale)}
                         </dd>
                       </div>
                       <div className="flex items-center justify-between text-sm">
@@ -493,7 +575,7 @@ export const DomainDetail = () => {
                           {t('domains.captured')}
                         </span>
                         <span className="font-mono text-foreground">
-                          {new Date(baseline.set_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                          {formatDate(baseline.set_at, locale)}
                         </span>
                       </div>
                       {canResetBaseline ? (
@@ -559,7 +641,7 @@ export const DomainDetail = () => {
                             {t(INCIDENT_STATE_KEY[incident.status] ?? 'incidents.state.open')}
                           </Badge>
                           <span className="font-mono text-[0.6875rem] text-muted-foreground">
-                            {new Date(incident.created_at).toLocaleString()}
+                            {formatDateTime(incident.created_at, locale)}
                           </span>
                           {incident.occurrence_count > 1 && (
                             <span className="font-mono text-[0.6875rem] text-muted-foreground">
@@ -587,6 +669,10 @@ export const DomainDetail = () => {
                           threshold={incident.details?.signal_threshold}
                           className="pt-1"
                         />
+
+                        {/* Registration-level evidence: nameservers, registrar,
+                            expiry — whatever the new detectors recorded. */}
+                        <BaselineChangeEvidence incident={incident} />
 
                         <IncidentEvidence
                           incident={incident}
@@ -638,11 +724,15 @@ export const DomainDetail = () => {
                   </dd>
                 </div>
               </dl>
-              <p className="mt-4 border-t border-border pt-4 text-sm text-muted-foreground">
-                {t('domains.settingsApiNote')}
-              </p>
             </CardContent>
           </Card>
+
+          {/* Per-domain channel/severity overrides — replaces the old
+              "configure via API" note this tab used to end with. */}
+          <DomainAlertPreferences
+            domain={domain}
+            onSaved={fetchData}
+          />
         </TabsContent>
       </Tabs>
     </div>

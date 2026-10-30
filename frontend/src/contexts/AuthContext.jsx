@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
 import { api, setActiveWorkspaceId } from '../lib/api';
 import { supabase } from '../lib/supabase';
 
@@ -15,6 +15,19 @@ const withTimeout = (promise, ms, fallback) =>
     ]);
 
 
+/**
+ * Full-screen boot state shown while the session is restored. Language-neutral
+ * on purpose: LocaleProvider sits *inside* AuthProvider, so t() is unavailable
+ * here.
+ */
+function BootFallback() {
+    return (
+        <div className="flex min-h-screen items-center justify-center bg-card" role="status" aria-busy="true">
+            <div className="h-10 w-10 animate-spin rounded-full border-2 border-muted border-t-primary" />
+        </div>
+    );
+}
+
 export const AuthProvider = ({ children }) => {
     const [user, setUser] = useState(null);
     const [workspace, setWorkspace] = useState(null);
@@ -24,8 +37,9 @@ export const AuthProvider = ({ children }) => {
     const [isAdmin, setIsAdmin] = useState(false);
     const [loading, setLoading] = useState(true);
 
-    // Helper to apply profile data from any auth endpoint
-    const applyProfile = (data) => {
+    // Helpers the memoised context value depends on — all wrapped in
+    // useCallback so the value holds between renders.
+    const applyProfile = useCallback((data) => {
         setUser(data.user);
         const ws = data.workspace || null;
         setWorkspace(ws);
@@ -38,9 +52,9 @@ export const AuthProvider = ({ children }) => {
             setActiveWorkspaceId(ws.id);
             try { localStorage.setItem(WS_STORAGE_KEY, ws.id); } catch { /* storage unavailable */ }
         }
-    };
+    }, []);
 
-    const clearProfile = () => {
+    const clearProfile = useCallback(() => {
         setUser(null);
         setWorkspace(null);
         setProfile(null);
@@ -49,7 +63,7 @@ export const AuthProvider = ({ children }) => {
         setIsAdmin(false);
         setActiveWorkspaceId(null);
         try { localStorage.removeItem(WS_STORAGE_KEY); } catch { /* storage unavailable */ }
-    };
+    }, []);
 
     // Fetch all workspaces the user belongs to
     const fetchWorkspaces = useCallback(async () => {
@@ -101,12 +115,16 @@ export const AuthProvider = ({ children }) => {
                 );
 
                 if (session) {
-                    const data = await api.auth.me();
+                    // Profile and workspace list are independent — fetch them
+                    // concurrently instead of two sequential round trips on
+                    // every hard reload.
+                    const [data, wsList] = await Promise.all([
+                        api.auth.me(),
+                        api.auth.workspaces().then(r => r.workspaces || []).catch(() => []),
+                    ]);
                     if (mounted) {
                         applyProfile(data);
 
-                        // Fetch all workspaces
-                        const wsList = await api.auth.workspaces().then(r => r.workspaces || []).catch(() => []);
                         if (mounted) {
                             setWorkspaces(wsList);
 
@@ -155,10 +173,14 @@ export const AuthProvider = ({ children }) => {
                 setTimeout(async () => {
                     if (!mounted) return;
                     try {
-                        const data = await api.auth.me();
-                        applyProfile(data);
-                        const wsList = await api.auth.workspaces().then(r => r.workspaces || []).catch(() => []);
-                        if (mounted) setWorkspaces(wsList);
+                        const [data, wsList] = await Promise.all([
+                            api.auth.me(),
+                            api.auth.workspaces().then(r => r.workspaces || []).catch(() => []),
+                        ]);
+                        if (mounted) {
+                            applyProfile(data);
+                            setWorkspaces(wsList);
+                        }
                     } catch (err) {
                         console.error('Failed to sync user data after auth event', err);
                     }
@@ -174,7 +196,7 @@ export const AuthProvider = ({ children }) => {
         };
     }, []);
 
-    const login = async (email, password) => {
+    const login = useCallback(async (email, password) => {
         const data = await api.auth.login({ email, password });
         applyProfile(data);
         if (data.access_token && data.refresh_token) {
@@ -186,9 +208,9 @@ export const AuthProvider = ({ children }) => {
         // Fetch workspaces after login
         fetchWorkspaces();
         return data;
-    };
+    }, [fetchWorkspaces]);
 
-    const loginWithGoogle = async () => {
+    const loginWithGoogle = useCallback(async () => {
         const { error } = await supabase.auth.signInWithOAuth({
             provider: 'google',
             options: {
@@ -196,9 +218,9 @@ export const AuthProvider = ({ children }) => {
             }
         });
         if (error) throw error;
-    };
+    }, []);
 
-    const signup = async (email, password, workspace_name) => {
+    const signup = useCallback(async (email, password, workspace_name) => {
         const data = await api.auth.signup({ email, password, workspace_name });
         applyProfile(data);
         if (data.access_token && data.refresh_token) {
@@ -209,17 +231,17 @@ export const AuthProvider = ({ children }) => {
         }
         fetchWorkspaces();
         return data;
-    };
+    }, [fetchWorkspaces]);
 
-    const logout = async () => {
+    const logout = useCallback(async () => {
         try {
             await supabase.auth.signOut();
         } finally {
             clearProfile();
         }
-    };
+    }, [clearProfile]);
 
-    const refreshProfile = async () => {
+    const refreshProfile = useCallback(async () => {
         try {
             const data = await api.auth.me();
             applyProfile(data);
@@ -227,9 +249,11 @@ export const AuthProvider = ({ children }) => {
         } catch (err) {
             console.error('Failed to refresh profile', err);
         }
-    };
+    }, [applyProfile, fetchWorkspaces]);
 
-    const value = {
+    // Memoised: every consumer (Layout, the notification bell, all pages)
+    // re-renders on any auth state tick otherwise.
+    const value = useMemo(() => ({
         user,
         workspace,
         profile,
@@ -244,11 +268,14 @@ export const AuthProvider = ({ children }) => {
         refreshProfile,
         switchWorkspace,
         fetchWorkspaces,
-    };
+    }), [user, workspace, profile, membership, workspaces, isAdmin, loading,
+        login, loginWithGoogle, signup, logout, refreshProfile, switchWorkspace, fetchWorkspaces]);
 
     return (
         <AuthContext.Provider value={value}>
-            {!loading && children}
+            {/* Boot screen: session restore runs getSession + /auth/me + workspaces,
+                so a hard reload into /dashboard otherwise renders pure blank. */}
+            {loading ? <BootFallback /> : children}
         </AuthContext.Provider>
     );
 };

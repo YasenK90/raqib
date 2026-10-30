@@ -119,9 +119,10 @@ describe('notifyIncident', () => {
         expect(mockSendDefacementAlert).not.toHaveBeenCalled();
         // The incident is still recorded — only the notification was withheld.
         expect(updates[0]).toEqual(expect.objectContaining({
-            notified_at: null,
             suppressed_reason: 'maintenance_window'
         }));
+        // The receipt of any earlier alert is never erased by a later suppression.
+        expect(updates[0].notified_at).toBeUndefined();
     });
 
     it('applies a per-domain override over the workspace preference', async () => {

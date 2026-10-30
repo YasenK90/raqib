@@ -29,7 +29,7 @@ const mockAxiosPost = jest.fn().mockResolvedValue({ data: { id: 'media_1' } });
 jest.mock('axios', () => ({ post: (...a) => mockAxiosPost(...a) }));
 
 const { sendIncidentEmail, getWorkspaceEmail } = require('../../src/alerts/incidentEmail');
-const { sendDefacementAlert } = require('../../src/alerts/whatsapp');
+const { sendDefacementAlert, sendTextIncidentAlert } = require('../../src/alerts/whatsapp');
 
 const DOMAIN = { domainId: 'dom_1', url: 'https://example.com/login' };
 const INCIDENT = {
@@ -176,5 +176,54 @@ describe('WhatsApp alert localisation', () => {
 
         expect(caption()).toContain('DEFACEMENT ALERT');
         expect(caption()).not.toContain('⁦');
+    });
+});
+
+describe('WhatsApp text incident alert (downtime / SSL)', () => {
+    const OLD_ENV = { ...process.env };
+    beforeAll(() => {
+        process.env.WHATSAPP_PHONE_NUMBER_ID = '123';
+        process.env.WHATSAPP_ACCESS_TOKEN = 'tok';
+    });
+    afterAll(() => { process.env = OLD_ENV; });
+
+    function textBody() {
+        const messageCall = mockAxiosPost.mock.calls.find(([url]) => url.endsWith('/messages'));
+        return messageCall?.[1]?.text?.body || '';
+    }
+
+    it('renders the same fields as the email, in the workspace language', async () => {
+        mockSingle.mockResolvedValue({
+            data: { whatsapp_number: '+971500000000', name: 'Acme', locale: 'en' },
+            error: null,
+        });
+
+        await sendTextIncidentAlert(
+            { url: 'https://example.com' },
+            { type: 'downtime', severity: 'high', details: { status_code: 503 } },
+            { whatsapp_number: '+971500000000', name: 'Acme', locale: 'en' }
+        );
+
+        expect(textBody()).toContain('MONITORING ALERT');
+        expect(textBody()).toContain('Downtime');
+        expect(textBody()).toContain('503');
+        expect(textBody()).not.toContain('alerts.whatsapp.');
+    });
+
+    it('localises and isolates machine-readable values for an Arabic workspace', async () => {
+        mockSingle.mockResolvedValue({
+            data: { whatsapp_number: '+971500000000', name: 'أكمل', locale: 'ar' },
+            error: null,
+        });
+
+        await sendTextIncidentAlert(
+            { url: 'https://example.com' },
+            { type: 'ssl_expiry', severity: 'critical', details: { message: 'انتهت صلاحية الشهادة' } },
+            { whatsapp_number: '+971500000000', name: 'أكمل', locale: 'ar' }
+        );
+
+        expect(textBody()).toContain('تنبيه مراقبة');
+        expect(textBody()).toContain('⁦https://example.com⁩');
+        expect(textBody()).toContain('انتهت صلاحية الشهادة');
     });
 });

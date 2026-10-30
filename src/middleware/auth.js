@@ -120,10 +120,11 @@ async function requireWorkspace(req, res, next) {
             });
         }
 
-        // Check membership
+        // Membership and workspace in one round trip — the embedded workspace
+        // is detached from req.membership below so its public shape is unchanged.
         const { data: membership, error: memberErr } = await supabaseAdmin
             .from('memberships')
-            .select('id, role, workspace_id, user_id')
+            .select('id, role, workspace_id, user_id, workspace:workspaces(*)')
             .eq('workspace_id', workspaceId)
             .eq('user_id', req.user.id)
             .single();
@@ -135,14 +136,9 @@ async function requireWorkspace(req, res, next) {
             });
         }
 
-        // Fetch workspace
-        const { data: workspace, error: wsErr } = await supabaseAdmin
-            .from('workspaces')
-            .select('*')
-            .eq('id', workspaceId)
-            .single();
+        const { workspace, ...membershipRow } = membership;
 
-        if (wsErr || !workspace) {
+        if (!workspace) {
             return res.status(404).json({
                 error: 'Not Found',
                 message: t('errors.admin.workspaceNotFound', req.locale)
@@ -150,7 +146,7 @@ async function requireWorkspace(req, res, next) {
         }
 
         req.workspace = workspace;
-        req.membership = membership;
+        req.membership = membershipRow;
 
         next();
     } catch (err) {

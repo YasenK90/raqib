@@ -4,6 +4,7 @@ import { CheckCircle2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { incidentSummary } from '../lib/incidentSummary';
 import { useLocale } from '../contexts/LocaleContext';
+import { formatDateTime } from '../lib/format';
 import { PageHeader } from '@/components/ui/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -33,6 +34,9 @@ const TYPE_KEY = {
   downtime: 'incidents.type.downtime',
   ssl_expiry: 'incidents.type.sslExpiry',
   ssl_warning: 'incidents.type.sslWarning',
+  dns_change: 'incidents.type.dnsChange',
+  domain_expiry: 'incidents.type.domainExpiry',
+  whois_change: 'incidents.type.whoisChange',
 };
 const STATE_KEY = {
   open: 'incidents.state.open',
@@ -62,7 +66,7 @@ function typeVariant(type) {
 }
 
 export const Incidents = () => {
-  const { t, plural } = useLocale();
+  const { t, plural, locale } = useLocale();
   const [incidents, setIncidents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -98,7 +102,7 @@ export const Incidents = () => {
       header: t('incidents.timestamp'),
       render: (inc) => (
         <span className="whitespace-nowrap font-mono text-[0.8rem] text-muted-foreground">
-          {new Date(inc.created_at).toLocaleString()}
+          {formatDateTime(inc.created_at, locale)}
         </span>
       ),
     },
@@ -169,7 +173,7 @@ export const Incidents = () => {
       {/* Filters */}
       <div className="flex flex-wrap items-end gap-4">
         <div className="space-y-2">
-          <Label htmlFor="filter-type">Type</Label>
+          <Label htmlFor="filter-type">{t('common.type')}</Label>
           <Select
             value={filters.type || 'all'}
             onValueChange={(v) => setFilters({ ...filters, type: v === 'all' ? '' : v, page: 1 })}
@@ -183,6 +187,9 @@ export const Incidents = () => {
               <SelectItem value="downtime">{t('incidents.type.downtime')}</SelectItem>
               <SelectItem value="ssl_expiry">{t('incidents.type.sslExpiry')}</SelectItem>
               <SelectItem value="ssl_warning">{t('incidents.type.sslWarning')}</SelectItem>
+              <SelectItem value="dns_change">{t('incidents.type.dnsChange')}</SelectItem>
+              <SelectItem value="domain_expiry">{t('incidents.type.domainExpiry')}</SelectItem>
+              <SelectItem value="whois_change">{t('incidents.type.whoisChange')}</SelectItem>
             </SelectContent>
           </Select>
         </div>

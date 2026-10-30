@@ -44,7 +44,10 @@ function daysFromNow(n) {
 function hoursAgo(h) {
     return new Date(Date.now() - h * 3600_000).toISOString();
 }
+// Invitations store only the SHA-256 of the token (migration 09) — the raw
+// token exists in the invite URL, never at rest.
 function tok() { return crypto.randomBytes(24).toString('hex'); }
+function tokHash() { return crypto.createHash('sha256').update(tok(), 'utf8').digest('hex'); }
 
 async function createUser(email, workspaceName) {
     const { data, error } = await admin.auth.admin.createUser({
@@ -249,9 +252,9 @@ async function seed() {
     // 10. Invitations (one pending per workspace)
     console.log('\n── Inserting invitations…');
     await admin.from('invitations').insert([
-        { workspace_id: wsHQ.id,   email: 'analyst@sentinel.test',  role: 'member', token: tok(), invited_by: owners['apimaster90@gmail.com'].id, expires_at: daysFromNow(7) },
-        { workspace_id: wsAcme.id, email: 'designer@acme.test',     role: 'member', token: tok(), invited_by: owners['owner@acme.test'].id,       expires_at: daysFromNow(7) },
-        { workspace_id: wsNova.id, email: 'contractor@nova.test',   role: 'admin',  token: tok(), invited_by: owners['owner@nova.test'].id,        expires_at: daysFromNow(3) },
+        { workspace_id: wsHQ.id,   email: 'analyst@sentinel.test',  role: 'member', token_hash: tokHash(), invited_by: owners['apimaster90@gmail.com'].id, expires_at: daysFromNow(7) },
+        { workspace_id: wsAcme.id, email: 'designer@acme.test',     role: 'member', token_hash: tokHash(), invited_by: owners['owner@acme.test'].id,       expires_at: daysFromNow(7) },
+        { workspace_id: wsNova.id, email: 'contractor@nova.test',   role: 'admin',  token_hash: tokHash(), invited_by: owners['owner@nova.test'].id,        expires_at: daysFromNow(3) },
     ]);
     console.log('  ✓ 3 invitations');
 

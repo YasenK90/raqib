@@ -181,7 +181,7 @@ do not fight it in `.env`.
 | `ADMIN_EMAILS` | `you@yourdomain.com` | Comma-separated. Grants `/admin` and `/api/admin/*`. Must match the signup email exactly, lowercased |
 | `TAP_SECRET_KEY` | `sk_test_…` then `sk_live_…` | Start in test mode |
 | `TAP_PUBLIC_KEY` | `pk_test_…` | |
-| `TAP_WEBHOOK_SECRET` | `whsec_…` | From the Tap webhook config |
+| `TAP_WEBHOOK_SECRET` | optional | Legacy alternative HMAC key for webhook verification; `TAP_SECRET_KEY` is the documented one |
 | `TAP_CURRENCY` | `USD` (or `AED`/`SAR`) | Must be enabled on your Tap account |
 | `TAP_REDIRECT_URL` | `https://app.yourdomain.com/billing/success` | Where Tap returns the user post-3DS |
 | `WEBHOOK_URL` | `https://app.yourdomain.com/api/billing/webhook` | Replace the ngrok placeholder |
@@ -275,7 +275,9 @@ skipped by design, which is a common "why did checks stop" answer.
 
 1. Tap dashboard → **Webhooks** → add endpoint
    `https://app.yourdomain.com/api/billing/webhook`, subscribed to charge
-   events. Copy the signing secret into `TAP_WEBHOOK_SECRET`.
+   events. Verification uses `TAP_SECRET_KEY` (Tap signs with an HMAC over
+   ordered payload fields — the "hashstring" scheme — keyed with the Secret
+   API Key; `TAP_WEBHOOK_SECRET` is accepted as a legacy alternative key).
 
 2. The webhook route is deliberately **unauthenticated** — Tap has no session.
    It is protected by re-fetching the charge from the Tap API and verifying the
@@ -431,8 +433,9 @@ docker compose exec api node -e "
 "
 ```
 
-**Pass:** a white-labeled PDF arrives by email. It is English regardless of the
-workspace's notification language — see the known-gaps table below.
+**Pass:** a white-labeled PDF arrives by email. It follows the workspace's
+notification language — Arabic workspaces get an RTL report rendered by
+Chromium with the same font pairing the web app ships.
 
 ### 8.10 Alert language follows the workspace setting
 
@@ -498,7 +501,7 @@ These are real and worth knowing before customers hit them:
 | Gap | Consequence |
 |---|---|
 | No screenshot retention policy | Storage grows without bound. Prune old `incidents/` objects periodically. |
-| Weekly PDF report is English-only | Incident emails and WhatsApp captions follow the workspace's notification language; the PDF does not. PDFKit's built-in fonts silently drop Arabic, and rendering it properly needs an embedded TTF plus Arabic shaping and bidi reordering. See the note at the top of `src/alerts/pdfReport.js`. Arabic-preferring customers get an English PDF, not a broken one. |
+| ~~Weekly PDF report is English-only~~ — closed | The report is now an HTML template printed by Chromium (`src/alerts/pdfReport.js`), which shapes and reorders Arabic natively; labels follow `workspace.locale` and fonts are inlined from `fonts/`. |
 | Single host, single region | One VPS is a single point of failure, and checks originate from one network vantage point (occasional false-positive downtime). |
 
 **Worker liveness is covered** — point an uptime monitor at
@@ -525,7 +528,7 @@ other failure is visible in the UI, but a dead worker is not.
 | WhatsApp alerts stop after a day | Meta test token expired | Use a permanent System User token. |
 | WhatsApp returns 400 on send | Outside 24h window, template not approved | Message the business number, or get a template approved. |
 | Email `verify()` hangs | VPS blocks the SMTP port | Use 587, or ask the provider to unblock. |
-| Webhook received but subscription unchanged | Signature verification failing | Confirm `TAP_WEBHOOK_SECRET`; confirm `express.raw()` still precedes `express.json()` for that path in `server.js`. |
+| Webhook received but subscription unchanged | Signature verification failing | Confirm `TAP_SECRET_KEY` matches the Tap account (the hashstring key); confirm `express.raw()` still precedes `express.json()` for that path in `server.js`. |
 | Rate limiter returns 429 unexpectedly | Redis unreachable → in-memory fallback with per-process counters | `docker compose logs api \| grep "in-memory fallback"`; fix Redis. |
 
 ---

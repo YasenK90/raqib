@@ -1,0 +1,104 @@
+'use strict';
+
+// ============================================================================
+// Screenshot retention
+// ----------------------------------------------------------------------------
+// Screenshots have persisted since PR #2, and storage now grows unbounded: an
+// incident's capture is evidence while the incident is live, but a year of
+// resolved incidents is a bucket of dead PNGs. This sweep ages out *incident*
+// screenshots past the retention window and nulls the stored path, so the
+// evidence UI keeps saying "screenshot no longer retained" instead of 400ing
+// on a signed URL for an object that is gone.
+//
+// Baselines are never touched: they live in their own bucket, they are the
+// detector's reference state, and sweeping one would blind the check pipeline.
+// Open incidents keep their screenshots — that evidence is exactly why they
+// are still open.
+// ============================================================================
+
+const cron = require('node-cron');
+const { supabaseAdmin } = require('../config/supabase');
+const { BUCKETS } = require('../storage/screenshots');
+const { logger } = require('../config/logger');
+
+const log = logger.child({ component: 'retention' });
+
+const RETENTION_DAYS = parseInt(process.env.SCREENSHOT_RETENTION_DAYS, 10) || 90;
+const BATCH = 200;
+
+/**
+ * Delete stored screenshots for resolved incidents older than the retention
+ * window, in batches until the backlog is clear.
+ *
+ * @param {Date} [now] — injectable for tests
+ * @returns {Promise<{deleted: number, disabled?: boolean}>}
+ */
+async function runRetentionSweep(now = new Date()) {
+    if (process.env.SCREENSHOT_RETENTION_DAYS === '0') {
+        return { deleted: 0, disabled: true };
+    }
+
+    const cutoff = new Date(now.getTime() - RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+    let deleted = 0;
+
+    for (;;) {
+        const { data: expired, error } = await supabaseAdmin
+            .from('incident_logs')
+            .select('id, screenshot_path')
+            .eq('status', 'resolved')
+            .not('screenshot_path', 'is', null)
+            .lt('resolved_at', cutoff)
+            .limit(BATCH);
+
+        if (error) {
+            log.error({ err: error }, 'Retention query failed');
+            return { deleted, error: error.message };
+        }
+
+        if (!expired || expired.length === 0) break;
+
+        const paths = expired.map(i => i.screenshot_path);
+        const { error: removeErr } = await supabaseAdmin
+            .storage
+            .from(BUCKETS.INCIDENTS)
+            .remove(paths);
+
+        if (removeErr) {
+            // Bucket state is the source of truth for deletion — if storage
+            // says no, leave the paths so the next sweep retries them.
+            log.error({ err: removeErr, count: paths.length }, 'Screenshot deletion failed');
+            return { deleted, error: removeErr.message };
+        }
+
+        // Null the paths whether or not every object existed — a path whose
+        // object is already gone must not pin the row in this sweep forever.
+        const { error: nullErr } = await supabaseAdmin
+            .from('incident_logs')
+            .update({ screenshot_path: null })
+            .in('id', expired.map(i => i.id));
+
+        if (nullErr) {
+            log.error({ err: nullErr }, 'Could not clear screenshot paths');
+            return { deleted };
+        }
+
+        deleted += paths.length;
+        log.info({ count: paths.length }, 'Incident screenshots aged out');
+
+        if (expired.length < BATCH) break;
+    }
+
+    return { deleted };
+}
+
+/** Start the daily cron. Staggered after the 03:00 Dubai billing renewal. */
+function startRetentionCron() {
+    const cronExpr = process.env.SCREENSHOT_RETENTION_CRON || '0 4 * * *';
+
+    log.info({ cron: cronExpr, retentionDays: RETENTION_DAYS }, 'Starting screenshot retention');
+    return cron.schedule(cronExpr, () => {
+        runRetentionSweep().catch(err => log.error({ err }, 'Retention sweep failed'));
+    }, { timezone: 'Asia/Dubai' });
+}
+
+module.exports = { runRetentionSweep, startRetentionCron };

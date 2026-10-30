@@ -3,6 +3,7 @@ import { CalendarClock, Plus, Trash2, Pencil } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../lib/api';
 import { useLocale } from '../contexts/LocaleContext';
+import { formatDateTime } from '../lib/format';
 import { useAuth } from '../contexts/AuthContext';
 import { PageHeader } from '@/components/ui/page-header';
 import { Card, CardContent } from '@/components/ui/card';
@@ -49,7 +50,7 @@ function toLocalInput(iso) {
 }
 
 export const Maintenance = () => {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const { membership } = useAuth();
   const canManage = ['owner', 'admin'].includes(membership?.role);
 
@@ -173,7 +174,7 @@ export const Maintenance = () => {
 
   function describe(win) {
     if (win.recurrence === 'once') {
-      return `${new Date(win.starts_at).toLocaleString()} → ${new Date(win.ends_at).toLocaleString()}`;
+      return `${formatDateTime(win.starts_at, locale)} → ${formatDateTime(win.ends_at, locale)}`;
     }
     const range = `${(win.start_time || '').slice(0, 5)}–${(win.end_time || '').slice(0, 5)}`;
     const days = win.recurrence === 'weekly'

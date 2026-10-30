@@ -3,10 +3,12 @@ import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Download, Receipt } from 'lucide-react';
 import { api } from '../lib/api';
 import { useLocale } from '../contexts/LocaleContext';
+import { formatDate } from '../lib/format';
 import { PageHeader } from '@/components/ui/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DataTable } from '@/components/ui/data-table';
+import { PaginationFooter } from '@/components/ui/pagination-footer';
 import { Skeleton } from '@/components/ui/skeleton';
 
 // DOSSIER REGISTER (CLAUDE.md v2.2 Phase 6). Logic preserved verbatim from
@@ -39,7 +41,7 @@ function formatAmount(amount, currency = 'USD') {
 const LIMIT = 15;
 
 export function Invoices() {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [invoices, setInvoices] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
   const [loading, setLoading] = useState(true);
@@ -72,9 +74,7 @@ export function Invoices() {
       header: t('invoices.date'),
       render: (inv) => (
         <span className="whitespace-nowrap font-mono text-[0.8rem] text-muted-foreground">
-          {new Date(inv.paid_at || inv.created_at).toLocaleDateString('en-US', {
-            month: 'short', day: 'numeric', year: 'numeric',
-          })}
+          {formatDate(inv.paid_at || inv.created_at, locale)}
         </span>
       ),
     },
@@ -171,58 +171,15 @@ export function Invoices() {
       />
 
       {/* Pagination */}
-      {pagination.pages > 1 && (
-        <div className="flex items-center justify-between border border-border bg-card px-5 py-3">
-          <p className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
-            Page {pagination.page} of {pagination.pages}
-          </p>
-          <div className="flex items-center gap-1.5">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => goToPage(pagination.page - 1)}
-              disabled={pagination.page <= 1}
-              aria-label={t('common.previousPage')}
-            >
-              <ChevronLeft className="icon-directional h-4 w-4" aria-hidden="true" />
-            </Button>
-            {Array.from({ length: pagination.pages }, (_, i) => i + 1)
-              .filter((p) => p === 1 || p === pagination.pages || Math.abs(p - pagination.page) <= 1)
-              .reduce((acc, p, i, arr) => {
-                if (i > 0 && p - arr[i - 1] > 1) acc.push('...');
-                acc.push(p);
-                return acc;
-              }, [])
-              .map((p, i) =>
-                p === '...' ? (
-                  <span key={`ellipsis-${i}`} className="px-1 font-mono text-[0.6875rem] text-muted-foreground">
-                    …
-                  </span>
-                ) : (
-                  <Button
-                    key={p}
-                    variant={p === pagination.page ? 'default' : 'ghost'}
-                    size="icon"
-                    onClick={() => goToPage(p)}
-                    aria-label={t('invoices.page', { n: p })}
-                    aria-current={p === pagination.page ? 'page' : undefined}
-                  >
-                    {p}
-                  </Button>
-                )
-              )}
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => goToPage(pagination.page + 1)}
-              disabled={pagination.page >= pagination.pages}
-              aria-label={t('common.nextPage')}
-            >
-              <ChevronRight className="icon-directional h-4 w-4" aria-hidden="true" />
-            </Button>
-          </div>
-        </div>
-      )}
+      <PaginationFooter
+        page={pagination.page}
+        pages={pagination.pages}
+        onPage={goToPage}
+        pageOf={t('common.pageOf', { page: pagination.page, pages: pagination.pages })}
+        ariaPageLabel={(p) => t('invoices.page', { n: p })}
+      ariaPrevious={t('common.previousPage')}
+      ariaNext={t('common.nextPage')}
+      />
     </div>
   );
 }

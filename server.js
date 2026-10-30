@@ -3,6 +3,7 @@
 // Load environment variables first
 require('dotenv').config();
 
+const crypto = require('crypto');
 const express = require('express');
 const sessionConfig = require('./src/config/session');
 const { helmetMiddleware, corsMiddleware } = require('./src/middleware/security');
@@ -46,12 +47,40 @@ app.set('trust proxy', 1);
 // 4. Session middleware (HttpOnly, Secure, SameSite=Strict cookies)
 app.use(sessionConfig);
 
-// 5. Body parsers
+// 5. Request ID + access log — one line per request with a stable id that
+//    also rides the X-Request-Id response header and every error log from
+//    that request, so a user report maps to exact log lines. Health probes
+//    are logged at debug: an uptime monitor hitting /health every 30s must
+//    not be the loudest thing in the log.
+app.use((req, res, next) => {
+    const requestId = req.get('x-request-id') || crypto.randomUUID();
+    req.id = requestId;
+    res.setHeader('X-Request-Id', requestId);
+    const start = process.hrtime.bigint();
+    res.on('finish', () => {
+        const durationMs = Number(process.hrtime.bigint() - start) / 1e6;
+        const entry = {
+            requestId,
+            method: req.method,
+            path: req.originalUrl.split('?')[0],
+            status: res.statusCode,
+            durationMs: Math.round(durationMs)
+        };
+        if (req.path.startsWith('/health')) {
+            log.debug(entry, 'request');
+        } else {
+            log.info(entry, 'request');
+        }
+    });
+    next();
+});
+
+// 6. Body parsers
 //    Note: billing webhook uses raw body, so mount that BEFORE json parser on its route
 app.use('/api/billing/webhook', express.raw({ type: 'application/json' }));
 app.use(express.json({ limit: '1mb' }));
 
-// 6. Content-Language — stamps the default on every response; requireAuth
+// 7. Content-Language — stamps the default on every response; requireAuth
 //    overwrites it with the actor's locale once resolved.
 app.use(contentLanguage);
 
@@ -92,6 +121,23 @@ app.use('/api/maintenance', maintenanceRoutes);
 // Invite routes (mixed: workspace-scoped create/list/revoke + standalone accept)
 app.use('/api', inviteRoutes);
 
+// Public surfaces: status pages (GET /api/public/status/:slug, strict field
+// allowlist) + workspace-scoped status-page CRUD for Settings (/api/status-page).
+app.use('/api', require('./src/routes/public'));
+
+// Public API: workspace keys (management at /api/keys) + the versioned
+// read-only API at /api/v1 (authenticated by API key, not session).
+app.use('/api/keys', require('./src/routes/apiKeys'));
+app.use('/api/oncall', require('./src/routes/oncall'));
+
+// Heartbeat pings: the customer's cron. Unauthenticated by design — the token
+// IS the credential. Mounted before the JSON body parser (empty POST body).
+app.use('/api/heartbeats', require('./src/routes/heartbeatPing'));
+app.use('/api/v1', require('./src/routes/v1'));
+
+// SSE incident stream (fetch-based consumption; EventSource can't send headers).
+app.use('/api/events', require('./src/routes/events'));
+
 // ============================================================================
 // 404 HANDLER
 // ============================================================================
@@ -120,10 +166,26 @@ app.use((err, req, res, _next) => {
 });
 
 // ============================================================================
+// PROCESS-LEVEL SAFETY NET
+// ----------------------------------------------------------------------------
+// Node ≥ 22 makes unhandled rejections fatal. The API must log and keep serving
+// (a failed webhook parse must not take down every tenant), so both channels are
+// handled here. uncaughtException continues only because the alternative — dying
+// between SIGTERM and container restart — drops more requests than it protects;
+// the healthcheck still catches a genuinely wedged process.
+// ============================================================================
+process.on('unhandledRejection', (reason) => {
+    log.error({ err: reason }, 'Unhandled promise rejection');
+});
+process.on('uncaughtException', (err) => {
+    log.error({ err }, 'Uncaught exception — continuing (see THREAT_MODEL notes on crash policy)');
+});
+
+// ============================================================================
 // START SERVER
 // ============================================================================
 if (process.env.NODE_ENV !== 'test') {
-    app.listen(PORT, () => {
+    const server = app.listen(PORT, () => {
         log.info({
             version: '1.0.0',
             env: process.env.NODE_ENV || 'development',
@@ -137,6 +199,16 @@ if (process.env.NODE_ENV !== 'test') {
         // Start weekly PDF report cron
         startReportCron();
     });
+
+    // Graceful shutdown: stop accepting, finish in-flight responses, then exit.
+    for (const signal of ['SIGTERM', 'SIGINT']) {
+        process.on(signal, () => {
+            log.info({ signal }, 'Shutting down');
+            server.close(() => process.exit(0));
+            // Force the exit if connections refuse to drain.
+            setTimeout(() => process.exit(1), 10000).unref();
+        });
+    }
 }
 
 module.exports = app;

@@ -5,6 +5,7 @@ const { supabaseAdmin } = require('../config/supabase');
 const { requireAuth } = require('../middleware/auth');
 const { requireAdmin } = require('../middleware/adminAuth');
 const { rateLimiter } = require('../middleware/rateLimiter');
+const { PLANS, getPlan } = require('../config/plans');
 const { logger } = require('../config/logger');
 const { t } = require('../i18n');
 
@@ -19,67 +20,46 @@ router.use(requireAdmin);
 // ============================================================================
 // GET /api/admin/stats — Platform-wide statistics
 // ============================================================================
+const DOMAIN_STATUSES = ['pending', 'healthy', 'down', 'defaced', 'ssl_warning'];
+
+function headCount(table) {
+    return supabaseAdmin.from(table).select('*', { count: 'exact', head: true });
+}
+
 router.get('/stats', async (req, res) => {
     try {
-        // Total workspaces
-        const { count: totalWorkspaces } = await supabaseAdmin
-            .from('workspaces')
-            .select('*', { count: 'exact', head: true });
-
-        // Active subscriptions
-        const { count: activeSubscriptions } = await supabaseAdmin
-            .from('workspaces')
-            .select('*', { count: 'exact', head: true })
-            .eq('subscription_status', 'active');
-
-        // Trialing workspaces
-        const { count: trialingWorkspaces } = await supabaseAdmin
-            .from('workspaces')
-            .select('*', { count: 'exact', head: true })
-            .eq('subscription_status', 'trialing');
-
-        // Total domains
-        const { count: totalDomains } = await supabaseAdmin
-            .from('domains')
-            .select('*', { count: 'exact', head: true });
-
-        // Active domains
-        const { count: activeDomains } = await supabaseAdmin
-            .from('domains')
-            .select('*', { count: 'exact', head: true })
-            .eq('is_active', true);
-
-        // Total incidents
-        const { count: totalIncidents } = await supabaseAdmin
-            .from('incident_logs')
-            .select('*', { count: 'exact', head: true });
-
-        // Incidents in the last 24 hours
         const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-        const { count: recentIncidents } = await supabaseAdmin
-            .from('incident_logs')
-            .select('*', { count: 'exact', head: true })
-            .gte('created_at', oneDayAgo);
 
-        // Domains by status
-        const { data: statusData } = await supabaseAdmin
-            .from('domains')
-            .select('last_status');
+        // Every figure is a head-count over a known enum or an indexed column —
+        // no full-table row fetches — and the independent counts run concurrently.
+        const [
+            totalWorkspaces, activeSubscriptions, trialingWorkspaces,
+            totalDomains, activeDomains, totalIncidents, recentIncidents,
+            ...statusTotals
+        ] = await Promise.all([
+            headCount('workspaces'),
+            headCount('workspaces').eq('subscription_status', 'active'),
+            headCount('workspaces').eq('subscription_status', 'trialing'),
+            headCount('domains'),
+            headCount('domains').eq('is_active', true),
+            headCount('incident_logs'),
+            headCount('incident_logs').gte('created_at', oneDayAgo),
+            ...DOMAIN_STATUSES.map(s => headCount('domains').eq('last_status', s))
+        ]).then(results => results.map(r => {
+            if (r.error) throw r.error;
+            return r.count;
+        }));
+
+        // Plan tier breakdown — tiers come from config, not the table.
+        const tiers = Object.keys(require('../config/plans').PLANS);
+        const tierCounts = await Promise.all(
+            tiers.map(tier => headCount('workspaces').eq('plan_tier', tier)
+                .then(r => [tier, r.count || 0]))
+        );
+        const planBreakdown = Object.fromEntries(tierCounts);
 
         const statusCounts = {};
-        (statusData || []).forEach(d => {
-            statusCounts[d.last_status] = (statusCounts[d.last_status] || 0) + 1;
-        });
-
-        // Plan tier breakdown
-        const { data: tierData } = await supabaseAdmin
-            .from('workspaces')
-            .select('plan_tier');
-
-        const planBreakdown = {};
-        (tierData || []).forEach(a => {
-            planBreakdown[a.plan_tier] = (planBreakdown[a.plan_tier] || 0) + 1;
-        });
+        DOMAIN_STATUSES.forEach((s, i) => { statusCounts[s] = statusTotals[i] || 0; });
 
         return res.json({
             success: true,
@@ -105,33 +85,45 @@ router.get('/stats', async (req, res) => {
 });
 
 // ============================================================================
-// GET /api/admin/workspaces — List all workspaces
+// GET /api/admin/workspaces — List all workspaces (paginated)
 // ============================================================================
 router.get('/workspaces', async (req, res) => {
     try {
-        const { data: workspaces, error } = await supabaseAdmin
+        const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+        const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 50));
+        const offset = (page - 1) * limit;
+
+        const { data: workspaces, count, error } = await supabaseAdmin
             .from('workspaces')
-            .select('id, name, email, subscription_status, plan_tier, max_domains, created_at, updated_at')
-            .order('created_at', { ascending: false });
+            .select('id, name, email, subscription_status, plan_tier, max_domains, created_at, updated_at', { count: 'exact' })
+            .order('created_at', { ascending: false })
+            .range(offset, offset + limit - 1);
 
         if (error) throw error;
 
-        // Get domain counts per workspace
-        const { data: domainCounts } = await supabaseAdmin
-            .from('domains')
-            .select('workspace_id');
-
-        const countMap = {};
-        (domainCounts || []).forEach(d => {
-            countMap[d.workspace_id] = (countMap[d.workspace_id] || 0) + 1;
-        });
+        // Domain counts for just this page: one head-count per workspace,
+        // concurrently — never a full scan of the domains table.
+        const ids = (workspaces || []).map(w => w.id);
+        const counts = await Promise.all(ids.map(id =>
+            headCount('domains').eq('workspace_id', id).then(r => [id, r.count || 0])
+        ));
+        const countMap = Object.fromEntries(counts);
 
         const enriched = (workspaces || []).map(w => ({
             ...w,
             domain_count: countMap[w.id] || 0
         }));
 
-        return res.json({ success: true, workspaces: enriched });
+        return res.json({
+            success: true,
+            workspaces: enriched,
+            pagination: {
+                page,
+                limit,
+                total: count || 0,
+                totalPages: Math.ceil((count || 0) / limit)
+            }
+        });
     } catch (err) {
         log.error({ err }, 'List workspaces error');
         return res.status(500).json({
@@ -159,26 +151,25 @@ router.get('/workspaces/:id', async (req, res) => {
             });
         }
 
-        // Get domains for this workspace
-        const { data: domains } = await supabaseAdmin
-            .from('domains')
-            .select('id, url, is_active, last_status, last_checked_at')
-            .eq('workspace_id', workspace.id)
-            .order('created_at', { ascending: false });
-
-        // Get recent incidents
-        const { data: incidents } = await supabaseAdmin
-            .from('incident_logs')
-            .select('id, type, severity, created_at, domain_id')
-            .eq('workspace_id', workspace.id)
-            .order('created_at', { ascending: false })
-            .limit(20);
-
-        // Get members
-        const { data: members } = await supabaseAdmin
-            .from('memberships')
-            .select('id, user_id, role, created_at')
-            .eq('workspace_id', workspace.id);
+        // Independent reads — run concurrently.
+        const [{ data: domains }, { data: incidents }, { data: members }] = await Promise.all([
+            supabaseAdmin
+                .from('domains')
+                .select('id, url, is_active, last_status, last_checked_at')
+                .eq('workspace_id', workspace.id)
+                .order('created_at', { ascending: false })
+                .limit(100),
+            supabaseAdmin
+                .from('incident_logs')
+                .select('id, type, severity, created_at, domain_id')
+                .eq('workspace_id', workspace.id)
+                .order('created_at', { ascending: false })
+                .limit(20),
+            supabaseAdmin
+                .from('memberships')
+                .select('id, user_id, role, created_at')
+                .eq('workspace_id', workspace.id)
+        ]);
 
         return res.json({
             success: true,
@@ -199,8 +190,19 @@ router.get('/workspaces/:id', async (req, res) => {
 // ============================================================================
 // PATCH /api/admin/workspaces/:id — Update workspace (plan, limits, status)
 // ============================================================================
+const WORKSPACE_STATUSES = ['trialing', 'active', 'past_due', 'canceled'];
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 router.patch('/workspaces/:id', async (req, res) => {
     try {
+        if (!UUID_RE.test(req.params.id)) {
+            return res.status(404).json({
+                error: 'WorkspaceNotFound',
+                message: t('errors.admin.workspaceNotFound', req.locale)
+            });
+        }
+
         const allowedFields = ['plan_tier', 'max_domains', 'subscription_status', 'name'];
         const updates = {};
 
@@ -208,6 +210,42 @@ router.patch('/workspaces/:id', async (req, res) => {
             if (req.body[field] !== undefined) {
                 updates[field] = req.body[field];
             }
+        }
+
+        // Validate against the enums the schema CHECK constraints enforce anyway —
+        // a bogus plan_tier here breaks getPlan() lookups and domain limits later.
+        if (updates.plan_tier !== undefined && !getPlan(updates.plan_tier)) {
+            return res.status(400).json({
+                error: 'InvalidPlanTier',
+                message: t('errors.admin.invalidPlanTier', req.locale, { tiers: Object.keys(PLANS).join(', ') })
+            });
+        }
+        if (updates.subscription_status !== undefined) {
+            if (!WORKSPACE_STATUSES.includes(updates.subscription_status)) {
+                return res.status(400).json({
+                    error: 'InvalidSubscriptionStatus',
+                    message: t('errors.admin.invalidSubscriptionStatus', req.locale, { statuses: WORKSPACE_STATUSES.join(', ') })
+                });
+            }
+        }
+        if (updates.max_domains !== undefined) {
+            const max = Number(updates.max_domains);
+            if (!Number.isInteger(max) || max < 1 || max > 10000) {
+                return res.status(400).json({
+                    error: 'InvalidMaxDomains',
+                    message: t('errors.admin.invalidMaxDomains', req.locale)
+                });
+            }
+            updates.max_domains = max;
+        }
+        if (updates.name !== undefined) {
+            if (typeof updates.name !== 'string' || !updates.name.trim()) {
+                return res.status(400).json({
+                    error: 'InvalidName',
+                    message: t('errors.admin.invalidName', req.locale)
+                });
+            }
+            updates.name = updates.name.trim();
         }
 
         if (Object.keys(updates).length === 0) {
@@ -244,7 +282,11 @@ router.get('/domains', async (req, res) => {
         const page = Math.max(1, parseInt(req.query.page) || 1);
         const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 25));
         const offset = (page - 1) * limit;
-        const status = req.query.status;
+
+        // Whitelist filter values (same discipline as /api/incidents): unknown
+        // values are ignored rather than passed to PostgREST.
+        const VALID_STATUSES = ['pending', 'healthy', 'down', 'defaced', 'ssl_warning'];
+        const status = VALID_STATUSES.includes(req.query.status) ? req.query.status : null;
 
         let query = supabaseAdmin
             .from('domains')
@@ -302,8 +344,11 @@ router.get('/incidents', async (req, res) => {
         const page = Math.max(1, parseInt(req.query.page) || 1);
         const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 25));
         const offset = (page - 1) * limit;
-        const type = req.query.type;
-        const severity = req.query.severity;
+
+        const VALID_TYPES = ['downtime', 'defacement', 'ssl_expiry', 'ssl_warning', 'dns_change', 'domain_expiry', 'whois_change'];
+        const VALID_SEVERITIES = ['low', 'medium', 'high', 'critical'];
+        const type = VALID_TYPES.includes(req.query.type) ? req.query.type : null;
+        const severity = VALID_SEVERITIES.includes(req.query.severity) ? req.query.severity : null;
 
         let query = supabaseAdmin
             .from('incident_logs')

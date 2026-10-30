@@ -12,3 +12,4 @@ coverage
 .dockerignore
 Dockerfile
 docker-compose*.yml
+src/native/build

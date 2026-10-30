@@ -156,7 +156,7 @@ describe('shouldNotify', () => {
     it('notifies on both channels by default', () => {
         const verdict = shouldNotify(base);
         expect(verdict.notify).toBe(true);
-        expect(verdict.channels).toEqual(['email', 'whatsapp']);
+        expect(verdict.channels).toEqual(['email', 'whatsapp', 'slack', 'telegram', 'webhook']);
         expect(verdict.reason).toBe(SUPPRESSION.OK);
     });
 
@@ -214,13 +214,13 @@ describe('shouldNotify', () => {
         });
 
         expect(verdict.notify).toBe(true);
-        expect(verdict.channels).toEqual(['email']);
+        expect(verdict.channels).toEqual(['email', 'slack', 'telegram', 'webhook']);
     });
 
     it('suppresses when every channel is off', () => {
         const verdict = shouldNotify({
             ...base,
-            prefs: { ...DEFAULT_PREFS, email: false, whatsapp: false }
+            prefs: { ...DEFAULT_PREFS, email: false, whatsapp: false, slack: false, telegram: false, webhook: false }
         });
 
         expect(verdict.notify).toBe(false);

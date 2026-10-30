@@ -5,12 +5,16 @@ require('dotenv').config();
 const https = require('https');
 const http = require('http');
 const tls = require('tls');
+const net = require('net');
 const { URL } = require('url');
 const { Worker: BullWorker } = require('bullmq');
 const { supabaseAdmin } = require('../config/supabase');
 const { validateTargetUrl } = require('./ssrf');
 const { capturePage } = require('./puppeteer');
 const { computeHash, compareHashes } = require('../native/index');
+const { decodePngToRgba } = require('./image');
+const { processConfirmation } = require('./regions');
+const { publishWorkspaceEvent } = require('../lib/eventBus');
 const { fingerprint, compare: compareContent } = require('./content');
 const { assess, confirmSignals } = require('./contentPolicy');
 const { notifyIncident } = require('../alerts/dispatch');
@@ -32,22 +36,54 @@ const MAX_CONCURRENT = parseInt(process.env.MAX_CONCURRENT_CHECKS, 10) || 5;
 // HTTP STATUS CHECK
 // ============================================================================
 
-function httpCheck(url) {
+function httpCheck(url, { pinnedIP, timeoutMs } = {}) {
+    // Total deadline, not just a socket-idle timeout: a server dribbling one
+    // byte every few seconds resets the idle timer forever, and a check that
+    // never settles holds a concurrency slot for the whole stretch.
+    const totalMs = timeoutMs || parseInt(process.env.HTTP_CHECK_TIMEOUT_MS, 10) || 20000;
+
     return new Promise((resolve, reject) => {
         const parsed = new URL(url);
         const client = parsed.protocol === 'https:' ? https : http;
 
-        const req = client.get(url, { timeout: 15000 }, (res) => {
+        // Pin DNS: connect to the IP validateTargetUrl approved while keeping
+        // the Host header and TLS SNI pointed at the hostname. Without this,
+        // the window between validation and connect is a DNS-rebinding hole —
+        // the same hole capturePage already closes with its pinned rewrite.
+        const options = { timeout: 15000 };
+        if (pinnedIP) {
+            options.lookup = (_hostname, opts, cb) => {
+                process.nextTick(() => cb(null, pinnedIP, net.isIP(pinnedIP)));
+            };
+        }
+
+        let settled = false;
+        let req;
+        const settle = (fn, value) => {
+            if (settled) return;
+            settled = true;
+            fn(value);
+        };
+        // The deadline is NOT cleared when headers arrive: a server that sends
+        // headers then dribbles body bytes forever would hold the socket (and
+        // Node's parser) open indefinitely. When it fires it destroys the
+        // socket; the promise, already settled, is unaffected.
+        const deadline = setTimeout(() => {
+            if (req) req.destroy(new Error('HTTP check timed out'));
+            settle(reject, new Error('HTTP check timed out'));
+        }, totalMs);
+
+        req = client.get(url, options, (res) => {
             res.resume();
-            resolve({ statusCode: res.statusCode, headers: res.headers });
+            settle(resolve, { statusCode: res.statusCode, headers: res.headers });
         });
 
         req.on('timeout', () => {
             req.destroy();
-            reject(new Error('HTTP check timed out'));
+            settle(reject, new Error('HTTP check timed out'));
         });
 
-        req.on('error', reject);
+        req.on('error', (err) => settle(reject, err));
     });
 }
 
@@ -55,9 +91,11 @@ function httpCheck(url) {
 // SSL CERTIFICATE EXPIRY CHECK
 // ============================================================================
 
-function sslCheck(hostname) {
+function sslCheck(hostname, pinnedIP) {
     return new Promise((resolve, reject) => {
-        const socket = tls.connect(443, hostname, {
+        // Connect to the validated IP, validate the certificate against the
+        // hostname (servername keeps SNI and chain verification intact).
+        const socket = tls.connect(443, pinnedIP || hostname, {
             servername: hostname,
             timeout: 10000
         }, () => {
@@ -96,13 +134,14 @@ function sslCheck(hostname) {
  * SEO link block, a miner script. One navigation, two signals; nothing here loads
  * the page twice.
  */
-async function pageCheck(url, { baselineHash, baselineContent, log, pinnedIP }) {
+async function pageCheck(url, { baselineHash, baselineContent, log }) {
     log.debug('Capturing page');
-    const { screenshot, dom, finalUrl } = await capturePage(url, { pinnedIP });
+    const { screenshot, dom, finalUrl } = await capturePage(url);
 
-    const width = 1280;
-    const height = 720;
-    const currentHash = computeHash(screenshot, width, height);
+    // Puppeteer returns PNG bytes; the hasher wants pixels. Hash the decoded
+    // dimensions — the clip height follows the page, not the viewport.
+    const { rgba, width, height } = await decodePngToRgba(screenshot);
+    const currentHash = computeHash(rgba, width, height);
     const currentContent = dom ? fingerprint(dom, { finalUrl }) : null;
 
     if (!baselineHash) {
@@ -151,25 +190,32 @@ async function pageCheck(url, { baselineHash, baselineContent, log, pinnedIP }) 
 // ============================================================================
 
 /**
- * Read the stored content fingerprint for a domain.
+ * Read the stored references for a domain at check time.
  *
  * Kept out of the BullMQ job payload deliberately: a fingerprint carries the
  * page's normalised text, and putting that in every queued job would push the
- * whole monitored fleet's page content through Redis on every cycle.
+ * whole monitored fleet's page content through Redis on every cycle. The hash
+ * rides along for a reason that matters more: a job enqueued before an
+ * operator accepted a defacement but executed after must compare against the
+ * *current* reference, not the pre-acceptance snapshot — otherwise the
+ * acceptance is re-flagged within minutes of being closed.
  */
-async function loadBaselineContent(domainId) {
+async function loadBaselineState(domainId) {
     const { data, error } = await supabaseAdmin
         .from('domains')
-        .select('baseline_content')
+        .select('baseline_content, baseline_hash')
         .eq('id', domainId)
         .maybeSingle();
 
     if (error) {
-        logger.warn({ err: error, domainId }, 'Could not read content baseline — skipping content comparison');
-        return null;
+        logger.warn({ err: error, domainId }, 'Could not read baselines — skipping comparisons');
+        return { baselineContent: null, baselineHash: null };
     }
 
-    return data?.baseline_content || null;
+    return {
+        baselineContent: data?.baseline_content || null,
+        baselineHash: data?.baseline_hash || null,
+    };
 }
 
 async function updateDomainStatus(domainId, status, extra = {}) {
@@ -185,38 +231,56 @@ async function updateDomainStatus(domainId, status, extra = {}) {
 }
 
 async function logIncident(domain, type, severity, details, screenshot) {
-    let screenshotPath = null;
-    let evidenceError = null;
+    // Folds into the already-open incident for this (domain, type) when one
+    // exists. `isNew` is true exactly once per incident, including when a
+    // concurrent check wins the race, so callers gate notification on it rather
+    // than alerting on every detection — which is what produced 288 emails for a
+    // day-long outage.
+    const incident = await openOrUpdateIncident({
+        domainId: domain.domainId,
+        workspaceId: domain.workspaceId,
+        type,
+        severity,
+        details
+    });
 
-    if (screenshot) {
+    // Upload only for a newly opened incident: a repeat keeps the first
+    // screenshot (the evidence the operator was shown), and uploading on every
+    // detection would orphan a fresh PNG in the bucket every five minutes —
+    // referenced by no row, invisible to retention.
+    if (incident.isNew && screenshot) {
         const path = incidentPath(domain.workspaceId, domain.domainId);
         const upload = await uploadScreenshot(BUCKETS.INCIDENTS, path, screenshot);
 
+        let evidenceError = null;
         if (upload.ok) {
-            screenshotPath = upload.path;
+            await supabaseAdmin
+                .from('incident_logs')
+                .update({ screenshot_path: upload.path })
+                .eq('id', incident.id);
         } else {
             // Recorded on the incident so the UI can say the screenshot is
             // unavailable, rather than rendering blank space indistinguishable
             // from "nothing happened". The incident itself still gets written —
             // degraded evidence beats a lost incident.
             evidenceError = upload.error;
+            await supabaseAdmin
+                .from('incident_logs')
+                .update({ details: { ...details, evidence_error: evidenceError } })
+                .eq('id', incident.id);
         }
     }
 
-    // Folds into the already-open incident for this (domain, type) when one
-    // exists. `isNew` is true exactly once per incident, including when a
-    // concurrent check wins the race, so callers gate notification on it rather
-    // than alerting on every detection — which is what produced 288 emails for a
-    // day-long outage.
-    return openOrUpdateIncident({
+    publishWorkspaceEvent(domain.workspaceId, {
+        kind: 'incident',
         domainId: domain.domainId,
-        workspaceId: domain.workspaceId,
+        incidentId: incident.id,
         type,
-        severity,
-        details,
-        screenshotPath,
-        evidenceError
+        status: incident.isNew ? 'open' : 'updated',
+        at: new Date().toISOString()
     });
+
+    return incident;
 }
 
 function sleep(ms) {
@@ -250,6 +314,15 @@ async function notifyRecoveries(recoveries, { domainId, url, workspaceId }, log)
 
         log.info({ type: recovery.type, notified: result.notified, reason: result.reason },
             'Recovery notification processed');
+
+        publishWorkspaceEvent(workspaceId, {
+            kind: 'incident',
+            domainId,
+            incidentId: recovery.incidentId,
+            type: recovery.type,
+            status: 'resolved',
+            at: new Date().toISOString()
+        });
     }
 }
 
@@ -258,7 +331,7 @@ async function notifyRecoveries(recoveries, { domainId, url, workspaceId }, log)
 // ============================================================================
 
 async function checkDomain(jobData, log) {
-    const { domainId, url, workspaceId, baselineHash, consecutiveFailures } = jobData;
+    const { domainId, url, workspaceId, region = 'primary', consecutiveFailures } = jobData;
 
     // Incidents closed during this check. Collected rather than notified inline so
     // recovery mail goes out once, after the check has actually finished.
@@ -281,7 +354,7 @@ async function checkDomain(jobData, log) {
     let httpOk = false;
 
     try {
-        httpResult = await httpCheck(url);
+        httpResult = await httpCheck(url, { pinnedIP: resolvedIPs?.[0] });
         httpOk = httpResult.statusCode >= 200 && httpResult.statusCode < 400;
         log.debug({ statusCode: httpResult.statusCode }, 'HTTP check complete');
     } catch (err) {
@@ -293,16 +366,22 @@ async function checkDomain(jobData, log) {
     const parsed = new URL(url);
     if (parsed.protocol === 'https:') {
         try {
-            sslResult = await sslCheck(parsed.hostname);
+            sslResult = await sslCheck(parsed.hostname, resolvedIPs?.[0]);
             log.debug({ daysRemaining: sslResult.daysRemaining }, 'SSL check complete');
         } catch (err) {
-            sslResult = { valid: false, error: err.message };
+            // valid: null = no observation. An unreachable site is a downtime
+            // question, not evidence of an expired certificate — conflating
+            // them used to open a critical ssl_expiry (and "recover" any open
+            // ssl_warning) for every network blip.
+            sslResult = { valid: null, error: err.message };
             log.debug({ err }, 'SSL check failed');
         }
     }
 
     // ── Handle SSL warnings ─────────────────────────────────────────────
-    if (sslResult) {
+    // Only a real observation (valid true/false) drives incidents; an errored
+    // check says nothing about the certificate.
+    if (sslResult && sslResult.valid !== null) {
         await supabaseAdmin
             .from('domains')
             .update({ ssl_expiry_at: sslResult.expiresAt })
@@ -347,7 +426,7 @@ async function checkDomain(jobData, log) {
         await sleep(DOUBLE_TAP_DELAY);
 
         try {
-            httpResult = await httpCheck(url);
+            httpResult = await httpCheck(url, { pinnedIP: resolvedIPs?.[0] });
             httpOk = httpResult.statusCode >= 200 && httpResult.statusCode < 400;
             log.debug({ statusCode: httpResult.statusCode }, 'Retry HTTP check complete');
         } catch (err) {
@@ -360,15 +439,21 @@ async function checkDomain(jobData, log) {
     if (!httpOk) {
         log.error({ statusCode: httpResult.statusCode, error: httpResult.error }, 'Domain confirmed down');
 
+        // Multi-region: one region seeing down is `suspected` — recorded, not
+        // paged. Confirmed when enough regions agree inside the window.
+        const confirmation = processConfirmation(domainId, 'downtime', region);
+
         const incident = await logIncident(jobData, 'downtime', 'high', {
             status_code: httpResult.statusCode,
-            error: httpResult.error || 'Non-2xx/3xx response'
+            error: httpResult.error || 'Non-2xx/3xx response',
+            region,
+            confirmation_regions: confirmation.regions,
         });
 
-        // Alert only when the incident is newly opened. A domain down for a day
-        // is one outage, not 288 of them. The dispatcher then decides whether the
-        // workspace wants to hear about it right now.
-        if (incident.isNew) {
+        // Alert only when the incident is newly opened AND confirmed. A domain
+        // down for a day is one outage, not 288 of them; a single region's
+        // network fault is not an outage at all.
+        if (incident.isNew && confirmation.confirmed) {
             const dispatched = await notifyIncident({
                 workspaceId,
                 domainId,
@@ -413,13 +498,12 @@ async function checkDomain(jobData, log) {
         // Fetched here rather than carried in the job payload: a fingerprint holds
         // normalised page text, and multiplying that across every queued job would
         // put the whole fleet's page content into Redis on every cycle.
-        const baselineContent = await loadBaselineContent(domainId);
+        const { baselineContent, baselineHash: currentBaselineHash } = await loadBaselineState(domainId);
 
         const result = await pageCheck(url, {
-            baselineHash,
+            baselineHash: currentBaselineHash,
             baselineContent,
-            log,
-            pinnedIP: resolvedIPs?.[0]
+            log
         });
 
         if (result.isBaseline) {
@@ -464,10 +548,9 @@ async function checkDomain(jobData, log) {
 
             try {
                 const second = await pageCheck(url, {
-                    baselineHash,
+                    baselineHash: currentBaselineHash,
                     baselineContent,
-                    log,
-                    pinnedIP: resolvedIPs?.[0]
+                    log
                 });
                 const confirmed = confirmSignals(result.signals, second.signals);
                 verdict = assess(confirmed);
@@ -502,10 +585,12 @@ async function checkDomain(jobData, log) {
                 score: verdict.score
             }, 'DEFACEMENT DETECTED');
 
+            const confirmation = processConfirmation(domainId, 'defacement', region);
+
             const incident = await logIncident(jobData, 'defacement', severity, {
                 variance: result.variance,
                 threshold: DEFACEMENT_THRESHOLD,
-                previous_hash: baselineHash,
+                previous_hash: currentBaselineHash,
                 current_hash: result.hash,
                 detected_by: detectedBy,
                 // Named observations, not a verdict — this is what the evidence UI
@@ -513,13 +598,15 @@ async function checkDomain(jobData, log) {
                 signals: verdict.signals,
                 signal_score: verdict.score,
                 signal_threshold: verdict.threshold,
-                final_url: result.finalUrl
+                final_url: result.finalUrl,
+                region,
+                confirmation_regions: confirmation.regions
             }, result.screenshot);
 
             // A defacement stays defaced against the stored baseline on every
             // subsequent check. Alerting each time would page an operator every
             // five minutes about a page they have already been told about.
-            if (incident.isNew) {
+            if (incident.isNew && confirmation.confirmed) {
                 const dispatched = await notifyIncident({
                     workspaceId,
                     domainId,
@@ -622,10 +709,55 @@ function startProcessor() {
 // ENTRY POINT — run scheduler + processor in one process
 // ============================================================================
 
+// ============================================================================
+// PROCESS-LEVEL SAFETY NET + GRACEFUL SHUTDOWN
+// ----------------------------------------------------------------------------
+// Node ≥ 22 makes unhandled rejections fatal. A detector edge case must cost one
+// inconclusive check, not the monitoring fleet. The uncaughtException handler
+// keeps the process alive the same way the API's does — the /health/worker
+// heartbeat is the backstop for a genuinely wedged worker.
+// ============================================================================
+if (require.main === module) {
+    process.on('unhandledRejection', (reason) => {
+        logger.error({ err: reason }, 'Worker: unhandled promise rejection');
+    });
+    process.on('uncaughtException', (err) => {
+        logger.error({ err }, 'Worker: uncaught exception — continuing');
+    });
+}
+
 if (require.main === module) {
     const { startScheduler } = require('./scheduler');
     startScheduler();
-    startProcessor();
+    const worker = startProcessor();
+
+    // Escalation re-fires unacknowledged incidents; retention ages out old
+    // resolved-incident screenshots. Both are worker-owned crons, like the
+    // scheduler itself.
+    const { startEscalationSweep } = require('./escalation');
+    startEscalationSweep();
+    const { startRetentionCron } = require('./retention');
+    startRetentionCron();
+    const { startDnsMonitor } = require('./dns');
+    startDnsMonitor();
+    const { startWhoisMonitor } = require('./whois');
+    startWhoisMonitor();
+    const { startHeartbeatMonitor } = require('./heartbeatMonitor');
+    startHeartbeatMonitor();
+
+    for (const signal of ['SIGTERM', 'SIGINT']) {
+        process.on(signal, async () => {
+            logger.info({ signal }, 'Worker shutting down');
+            try {
+                await worker.close();          // finish or release current jobs
+                const { closeBrowser } = require('./puppeteer');
+                await closeBrowser();
+            } catch (err) {
+                logger.warn({ err }, 'Worker shutdown cleanup failed');
+            }
+            process.exit(0);
+        });
+    }
 }
 
 module.exports = { startProcessor, checkDomain };

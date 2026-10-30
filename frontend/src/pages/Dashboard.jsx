@@ -1,7 +1,9 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
+import { useIncidentStream } from '../lib/useIncidentStream';
 import { useLocale } from '../contexts/LocaleContext';
+import { formatDate, relativeTime } from '../lib/format';
 import { PageHeader } from '@/components/ui/page-header';
 import { SectionHeading } from '@/components/ui/section-heading';
 import { DossierGrid, DossierCell } from '@/components/ui/dossier-grid';
@@ -48,19 +50,9 @@ function incidentBadgeVariant(type) {
 // Module scope, so t() is passed in rather than hooked. Arabic puts the
 // preposition first ("قبل 5 دقيقة"), which a `${n} + suffix` template cannot
 // express — hence full interpolated strings per bucket.
-function relativeTime(iso, t) {
-  const diff = Date.now() - new Date(iso).getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return t('common.justNow');
-  if (mins < 60) return t('common.minutesAgo', { n: mins });
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return t('common.hoursAgo', { n: hrs });
-  const days = Math.floor(hrs / 24);
-  return t('common.daysAgo', { n: days });
-}
 
 export const Dashboard = () => {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [stats, setStats] = useState(null);
   const [recentIncidents, setRecentIncidents] = useState([]);
   const [domains, setDomains] = useState([]);
@@ -68,30 +60,37 @@ export const Dashboard = () => {
   const [error, setError] = useState(null);
   const [period, setPeriod] = useState('7d');
 
+  // Component-scoped so the live stream can trigger it; t rides the closure.
+  const fetchData = async () => {
+    try {
+      const [statsRes, incidentsRes, domainsRes] = await Promise.all([
+        api.stats.getOverview(),
+        api.incidents.list({ limit: 20 }),
+        api.domains.list()
+      ]);
+      setStats(statsRes.stats);
+      setRecentIncidents(incidentsRes.incidents || []);
+      setDomains(domainsRes.domains || domainsRes || []);
+      setError(null);
+    } catch (err) {
+      console.error('Failed to load dashboard', err);
+      setError(t('dashboard.loadFailed'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
   useEffect(() => {
-    const fetchData = async () => {
-      try {
-        const [statsRes, incidentsRes, domainsRes] = await Promise.all([
-          api.stats.getOverview(),
-          api.incidents.list({ limit: 20 }),
-          api.domains.list()
-        ]);
-        setStats(statsRes.stats);
-        setRecentIncidents(incidentsRes.incidents || []);
-        setDomains(domainsRes.domains || domainsRes || []);
-      } catch (err) {
-        console.error('Failed to load dashboard', err);
-        setError(t('dashboard.loadFailed'));
-      } finally {
-        setLoading(false);
-      }
-    };
     fetchData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- t is deliberate (locale switch refetches)
   }, [t]);
+
+  // Live incident updates: refresh stats + map when the worker reports anything.
+  useIncidentStream({ onEvent: () => fetchData() });
 
   const activity = React.useMemo(() => {
     const series = (stats?.activityByDay || []).map(({ date, count }) => ({
-      date: new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+      date: formatDate(date, locale, { withYear: false }),
       count,
     }));
     const days = period === '30d' ? 30 : 7;
@@ -318,10 +317,19 @@ export const Dashboard = () => {
               {domains.map((d) => (
                 <DossierCell key={d.id} to={`/domains/${d.id}`} className="space-y-2 p-4">
                   <div className="flex items-center gap-2">
-                    <StatusDot status={d.status || 'unknown'} />
+                    <StatusDot status={d.last_status || 'unknown'} />
                     <span dir="ltr" className="truncate text-start font-mono text-[0.8rem] text-foreground">
                       {d.url}
                     </span>
+                    {d.integrity && (
+                      <span
+                        className="ms-auto font-mono text-[0.6875rem] font-semibold"
+                        title={t('status.integrity.title')}
+                        style={{ color: d.integrity.score >= 80 ? 'var(--status-healthy)' : d.integrity.score >= 50 ? 'var(--status-warning)' : 'var(--status-down)' }}
+                      >
+                        {d.integrity.score}
+                      </span>
+                    )}
                   </div>
                   <p className="font-mono text-[0.6875rem] text-muted-foreground">
                     {d.last_checked_at

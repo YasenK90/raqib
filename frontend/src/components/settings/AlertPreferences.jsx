@@ -24,6 +24,9 @@ const SEVERITIES = ['low', 'medium', 'high', 'critical'];
 const DEFAULTS = {
     email: true,
     whatsapp: true,
+    slack: true,
+    telegram: true,
+    webhook: true,
     min_severity: 'low',
     quiet_hours: null,
 };
@@ -74,6 +77,9 @@ export function AlertPreferences() {
                 alert_prefs: {
                     email: prefs.email,
                     whatsapp: prefs.whatsapp,
+                    slack: prefs.slack,
+                    telegram: prefs.telegram,
+                    webhook: prefs.webhook,
                     min_severity: prefs.min_severity,
                     // Explicit null clears it server-side rather than leaving a
                     // half-configured range behind.
@@ -117,6 +123,27 @@ export function AlertPreferences() {
                             onChange={(v) => setPrefs({ ...prefs, whatsapp: v })}
                             label={t('alerts.channel.whatsapp')}
                             help={t('alerts.channel.whatsappHelp')}
+                        />
+                        <Toggle
+                            id="alerts-slack"
+                            checked={prefs.slack !== false}
+                            onChange={(v) => setPrefs({ ...prefs, slack: v })}
+                            label={t('alerts.channel.slack')}
+                            help={t('alerts.channel.slackHelp')}
+                        />
+                        <Toggle
+                            id="alerts-telegram"
+                            checked={prefs.telegram !== false}
+                            onChange={(v) => setPrefs({ ...prefs, telegram: v })}
+                            label={t('alerts.channel.telegram')}
+                            help={t('alerts.channel.telegramHelp')}
+                        />
+                        <Toggle
+                            id="alerts-webhook"
+                            checked={prefs.webhook !== false}
+                            onChange={(v) => setPrefs({ ...prefs, webhook: v })}
+                            label={t('alerts.channel.webhook')}
+                            help={t('alerts.channel.webhookHelp')}
                         />
                     </fieldset>
 

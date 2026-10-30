@@ -30,6 +30,17 @@ export function incidentSummary(incident, t) {
         case 'ssl_warning':
             return details.message || '';
 
+        case 'dns_change':
+            return t('incidents.dnsChangeSummary');
+
+        case 'domain_expiry':
+            return details.expired
+                ? t('incidents.domainExpired')
+                : t('incidents.domainExpiring', { n: details.days_remaining ?? '?' });
+
+        case 'whois_change':
+            return t('incidents.whoisChangeSummary');
+
         case 'defacement': {
             const detectedBy = details.detected_by;
             const visual = !Array.isArray(detectedBy) || detectedBy.includes('visual_hash');

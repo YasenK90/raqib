@@ -24,8 +24,11 @@ router.get('/', async (req, res) => {
         // Get user's membership (includes notification_read_at)
         const readAt = req.membership.notification_read_at || null;
 
-        // Fetch 20 most recent incidents for this workspace (RLS-scoped)
-        const { data: notifications, error: fetchErr } = await req.userClient
+        // The list is a window (20 most recent); the unread count is a real
+        // head-count over everything past the read watermark. Counting within
+        // the window alone capped the badge at 20 no matter how many were
+        // actually unread.
+        const listQuery = req.userClient
             .from('incident_logs')
             .select(`
                 id,
@@ -40,17 +43,24 @@ router.get('/', async (req, res) => {
             .order('created_at', { ascending: false })
             .limit(20);
 
-        if (fetchErr) throw fetchErr;
+        const unreadQuery = req.userClient
+            .from('incident_logs')
+            .select('id', { count: 'exact', head: true })
+            .eq('workspace_id', workspaceId);
 
-        // Calculate unread count
-        const unread_count = readAt
-            ? (notifications || []).filter(n => new Date(n.created_at) > new Date(readAt)).length
-            : (notifications || []).length;
+        const [{ data: notifications, error: fetchErr }, { count: unreadCount, error: unreadErr }] =
+            await Promise.all([
+                listQuery,
+                readAt ? unreadQuery.gt('created_at', readAt) : unreadQuery
+            ]);
+
+        if (fetchErr) throw fetchErr;
+        if (unreadErr) throw unreadErr;
 
         return res.status(200).json({
             success: true,
             notifications: notifications || [],
-            unread_count,
+            unread_count: unreadCount || 0,
         });
     } catch (err) {
         log.error({ err }, 'Fetch notifications error');

@@ -1,0 +1,175 @@
+import React, { useEffect, useState } from 'react';
+import { toast } from 'sonner';
+import { api } from '../../lib/api';
+import { useLocale } from '../../contexts/LocaleContext';
+import { useAuth } from '../../contexts/AuthContext';
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Skeleton } from '@/components/ui/skeleton';
+
+// STATUS PAGE EDITOR — slug, title, publish toggle, domain selection. One page
+// per workspace (backend enforces UNIQUE workspace_id); the public URL is
+// /status/:slug and the page only exists publicly once published.
+
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/;
+
+export function StatusPageEditor() {
+    const { t } = useLocale();
+    // Stable references: the [workspace]-style effects elsewhere in the app
+    // loop on fresh object literals; here the values are only read once.
+    const { workspace, membership } = useAuth();
+    const userRole = membership?.role || 'member';
+    const canEdit = userRole === 'owner' || userRole === 'admin';
+
+    const [loading, setLoading] = useState(true);
+    const [saving, setSaving] = useState(false);
+    const [slug, setSlug] = useState('');
+    const [title, setTitle] = useState('');
+    const [published, setPublished] = useState(false);
+    const [domainIds, setDomainIds] = useState([]);
+    const [domains, setDomains] = useState([]);
+
+    useEffect(() => {
+        api.statusPage.get()
+            .then((res) => {
+                if (res.statusPage) {
+                    setSlug(res.statusPage.slug || '');
+                    setTitle(res.statusPage.title || '');
+                    setPublished(!!res.statusPage.published);
+                    setDomainIds(res.statusPage.domain_ids || []);
+                } else {
+                    // First run: suggest a slug from the workspace name.
+                    setSlug((workspace?.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60));
+                }
+                setDomains(res.domains || []);
+            })
+            .catch(() => toast.error(t('status.editor.loadFailed')))
+            .finally(() => setLoading(false));
+    }, []);
+
+    function toggleDomain(id) {
+        setDomainIds((ids) => (ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id]));
+    }
+
+    async function handleSave(e) {
+        e.preventDefault();
+        if (!SLUG_RE.test(slug)) {
+            toast.error(t('status.editor.invalidSlug'));
+            return;
+        }
+        setSaving(true);
+        try {
+            const res = await api.statusPage.update({
+                slug,
+                title,
+                published,
+                domain_ids: domainIds,
+            });
+            setSlug(res.statusPage.slug);
+            toast.success(t('status.editor.saved', { url: `/status/${res.statusPage.slug}` }));
+        } catch (err) {
+            toast.error(err.message || t('status.editor.saveFailed'));
+        } finally {
+            setSaving(false);
+        }
+    }
+
+    if (loading) {
+        return (
+            <Card>
+                <CardHeader><CardTitle>{t('status.editor.title')}</CardTitle></CardHeader>
+                <CardContent className="space-y-3">
+                    <Skeleton className="h-9 w-full" />
+                    <Skeleton className="h-9 w-full" />
+                    <Skeleton className="h-9 w-2/3" />
+                </CardContent>
+            </Card>
+        );
+    }
+
+    return (
+        <Card>
+            <form onSubmit={handleSave}>
+                <CardHeader>
+                    <CardTitle>{t('status.editor.title')}</CardTitle>
+                </CardHeader>
+
+                <CardContent className="space-y-6">
+                    <p className="max-w-[600px] text-[0.9rem] leading-relaxed text-muted-foreground">
+                        {t('status.editor.subtitle')}
+                    </p>
+
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <div className="space-y-2">
+                            <Label htmlFor="status-slug">{t('status.editor.slug')}</Label>
+                            <Input
+                                id="status-slug"
+                                dir="ltr"
+                                className="font-mono text-[0.8rem]"
+                                value={slug}
+                                onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
+                                disabled={!canEdit}
+                                required
+                            />
+                            <p className="text-[0.8rem] text-muted-foreground" dir="ltr">/status/{slug || '…'}</p>
+                        </div>
+                        <div className="space-y-2">
+                            <Label htmlFor="status-title">{t('status.editor.pageTitle')}</Label>
+                            <Input
+                                id="status-title"
+                                value={title}
+                                onChange={(e) => setTitle(e.target.value)}
+                                disabled={!canEdit}
+                            />
+                        </div>
+                    </div>
+
+                    <div className="space-y-2">
+                        <Label>{t('status.editor.domains')}</Label>
+                        {domains.length === 0 ? (
+                            <p className="text-[0.8rem] text-muted-foreground">{t('status.editor.noDomains')}</p>
+                        ) : (
+                            <div className="max-h-48 space-y-1.5 overflow-y-auto border border-border p-3">
+                                {domains.map((d) => (
+                                    <label key={d.id} className="flex cursor-pointer items-center gap-3">
+                                        <input
+                                            type="checkbox"
+                                            checked={domainIds.length === 0 || domainIds.includes(d.id)}
+                                            onChange={() => toggleDomain(d.id)}
+                                            disabled={!canEdit}
+                                            className="size-4 accent-[var(--color-primary)]"
+                                        />
+                                        <span dir="ltr" className="font-mono text-[0.8rem] text-foreground">{d.url}</span>
+                                        {!d.isActive && <span className="text-[0.75rem] text-muted-foreground">{t('domains.status.paused')}</span>}
+                                    </label>
+                                ))}
+                            </div>
+                        )}
+                        <p className="text-[0.8rem] text-muted-foreground">{t('status.editor.domainsHelp')}</p>
+                    </div>
+
+                    <label className="flex cursor-pointer items-center gap-3">
+                        <input
+                            type="checkbox"
+                            checked={published}
+                            onChange={(e) => setPublished(e.target.checked)}
+                            disabled={!canEdit}
+                            className="size-4 accent-[var(--color-primary)]"
+                        />
+                        <span className="text-sm text-foreground">{t('status.editor.published')}</span>
+                    </label>
+                </CardContent>
+
+                {canEdit && (
+                    <CardFooter>
+                        <Button type="submit" disabled={saving}>
+                            {saving ? t('common.saving') : t('common.saveChanges')}
+                        </Button>
+                    </CardFooter>
+                )}
+            </form>
+        </Card>
+    );
+}

@@ -14,6 +14,15 @@ const router = express.Router();
 const INVITE_EXPIRY_DAYS = 7;
 const FRONTEND_URL = (process.env.FRONTEND_URL || '').replace(/\/$/, '');
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Invitation tokens are stored only as their SHA-256 hash (migration 09): the
+// raw token exists in the invite URL and nowhere at rest. Lookups hash the
+// presented value and hit a unique index — no token comparison, no plaintext
+// for a table read or a leaked dump to expose.
+function hashToken(rawToken) {
+    return crypto.createHash('sha256').update(rawToken, 'utf8').digest('hex');
+}
 
 // ============================================================================
 // POST /api/workspaces/:workspaceId/invites — Create an invitation link
@@ -21,7 +30,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // ============================================================================
 router.post(
     '/workspaces/:workspaceId/invites',
-    rateLimiter('strict'),
+    rateLimiter('strict', 'invite-create'),
     requireAuth,
     requireWorkspace,
     requireRole('owner', 'admin'),
@@ -37,6 +46,13 @@ router.post(
             }
 
             const normalizedEmail = email.trim().toLowerCase();
+
+            if (!EMAIL_RE.test(normalizedEmail) || normalizedEmail.length > 255) {
+                return res.status(400).json({
+                    error: 'InvalidEmail',
+                    message: t('errors.invites.invalidEmail', req.locale)
+                });
+            }
 
             // Validate role — owners can't be invited, only assigned at creation
             const allowedRoles = ['admin', 'member'];
@@ -96,7 +112,7 @@ router.post(
                     .eq('id', existingInvite.id);
             }
 
-            // Generate secure token
+            // Generate secure token — 256 bits. Only its hash is stored.
             const token = crypto.randomBytes(32).toString('hex');
             const expiresAt = new Date();
             expiresAt.setDate(expiresAt.getDate() + INVITE_EXPIRY_DAYS);
@@ -107,7 +123,7 @@ router.post(
                     workspace_id: req.workspace.id,
                     email: normalizedEmail,
                     role: inviteRole,
-                    token,
+                    token_hash: hashToken(token),
                     invited_by: req.user.id,
                     expires_at: expiresAt.toISOString()
                 })
@@ -233,7 +249,7 @@ router.delete(
 // ============================================================================
 router.post(
     '/invites/accept',
-    rateLimiter('strict'),
+    rateLimiter('strict', 'invite-accept'),
     requireAuth,
     async (req, res) => {
         try {
@@ -246,11 +262,13 @@ router.post(
                 });
             }
 
-            // Fetch invitation
+            // Fetch invitation by the hash of the presented token. A wrong
+            // guess hashes to a value with no row, and cannot leak anything
+            // about the real token through timing.
             const { data: invitation, error: fetchErr } = await supabaseAdmin
                 .from('invitations')
                 .select('id, workspace_id, email, role, expires_at')
-                .eq('token', token)
+                .eq('token_hash', hashToken(token))
                 .maybeSingle();
 
             if (fetchErr || !invitation) {

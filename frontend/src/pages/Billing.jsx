@@ -4,7 +4,8 @@ import { Check, Crown, Minus, Shield, Zap } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../lib/api';
 import { useLocale } from '../contexts/LocaleContext';
-import { cn } from '@/lib/utils';
+import { formatDate } from '../lib/format';
+import { cn, isCheckoutUrl } from '@/lib/utils';
 import { PageHeader } from '@/components/ui/page-header';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -162,7 +163,7 @@ function PlanCell({ plan, currentTier, subscriptionStatus, cancelAtPeriodEnd, on
 export const Billing = () => {
   const { workspace, refreshProfile } = useAuth();
 
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const [plans, setPlans] = useState(null);
   const [billing, setBilling] = useState(null);
   const [invoices, setInvoices] = useState([]);
@@ -207,7 +208,11 @@ export const Billing = () => {
       const res = await api.billing.checkout({ target_tier: modal.tier });
 
       if (res.checkout_url) {
-        window.location.href = res.checkout_url;
+        if (isCheckoutUrl(res.checkout_url)) {
+          window.location.href = res.checkout_url;
+        } else {
+          toast.error(t('billing.checkoutFailed'));
+        }
         return;
       }
 
@@ -273,7 +278,7 @@ export const Billing = () => {
   const status = billing?.subscription_status || workspace?.subscription_status || 'trialing';
   const statusBadge = STATUS_BADGE[status] || STATUS_BADGE.trialing;
   const periodEnd = billing?.current_period_end
-    ? new Date(billing.current_period_end).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
+    ? formatDate(billing.current_period_end, locale, { month: 'long' })
     : null;
   const pendingDowngrade = billing?.pending_plan_tier;
   const cancelAtPeriodEnd = billing?.cancel_at_period_end;
@@ -290,7 +295,7 @@ export const Billing = () => {
       header: t('invoices.date'),
       render: (inv) => (
         <span className="whitespace-nowrap font-mono text-[0.8rem] text-muted-foreground">
-          {new Date(inv.paid_at || inv.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+          {formatDate(inv.paid_at || inv.created_at, locale)}
         </span>
       ),
     },
@@ -522,7 +527,7 @@ export const Billing = () => {
               {t('common.cancel')}
             </Button>
             <Button variant="destructive" onClick={confirmAction} disabled={actionLoading}>
-              {actionLoading ? 'Working…' : 'Schedule downgrade'}
+              {actionLoading ? t('common.working') : t('billing.scheduleDowngrade')}
             </Button>
           </DialogFooter>
         </DialogContent>

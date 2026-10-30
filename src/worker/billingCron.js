@@ -88,6 +88,21 @@ async function handleCancellation(workspace, jobLog) {
     const newTier = workspace.pending_plan_tier || 'starter';
     const plan = getPlan(newTier);
 
+    // The checkout route blocks downgrades below the current domain count, so
+    // landing here with an over-limit workspace means the plan moved some other
+    // way (admin patch, seed). Log loudly — monitoring outlives its plan tier.
+    const { count: domainCount } = await supabaseAdmin
+        .from('domains')
+        .select('id', { count: 'exact', head: true })
+        .eq('workspace_id', workspace.id);
+    if ((domainCount || 0) > plan.max_domains) {
+        jobLog.warn({
+            workspaceId: workspace.id,
+            domains: domainCount,
+            newMax: plan.max_domains
+        }, 'Downgraded below current domain count — excess domains stay monitored');
+    }
+
     const { error } = await supabaseAdmin
         .from('workspaces')
         .update({

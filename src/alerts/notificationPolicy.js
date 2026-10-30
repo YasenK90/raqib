@@ -27,6 +27,9 @@
 const DEFAULT_PREFS = Object.freeze({
     email: true,
     whatsapp: true,
+    slack: true,
+    telegram: true,
+    webhook: true,
     min_severity: 'low',
     quiet_hours: null
 });
@@ -40,7 +43,9 @@ const SUPPRESSION = Object.freeze({
 });
 
 const SEVERITY_ORDER = ['low', 'medium', 'high', 'critical'];
-const CHANNELS = ['email', 'whatsapp'];
+// Order matters for tests and docs only — the policy filters booleans, and
+// dispatch's reachability check decides what is actually sendable.
+const CHANNELS = ['email', 'whatsapp', 'slack', 'telegram', 'webhook'];
 
 const DEFAULT_TIMEZONE = process.env.ALERT_TIMEZONE || 'Asia/Dubai';
 

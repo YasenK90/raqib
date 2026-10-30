@@ -29,7 +29,7 @@ const log = logger.child({ component: 'incident-lifecycle' });
 // stored baseline, so a "passing" visual check only happens once somebody has
 // already reset the baseline. Auto-resolving on it would report an automatic
 // recovery that in fact always trails a human action.
-const AUTO_RESOLVING_TYPES = new Set(['downtime', 'ssl_warning', 'ssl_expiry']);
+const AUTO_RESOLVING_TYPES = new Set(['downtime', 'ssl_warning', 'ssl_expiry', 'dns_change', 'domain_expiry']);
 
 const SEVERITY_ORDER = ['low', 'medium', 'high', 'critical'];
 
@@ -56,10 +56,13 @@ function findOpen(domainId, type) {
 async function applyRepeat(existing, { severity, details, evidenceError }) {
     const occurrenceCount = (existing.occurrence_count || 1) + 1;
 
+    const newSeverity = higherSeverity(existing.severity, severity);
+    const severityRaised = newSeverity !== existing.severity;
+
     const patch = {
         last_seen_at: new Date().toISOString(),
         occurrence_count: occurrenceCount,
-        severity: higherSeverity(existing.severity, severity),
+        severity: newSeverity,
         details: mergeDetails(existing.details, details, evidenceError)
     };
     // `status` is deliberately absent: a repeat detection on an acknowledged
@@ -75,7 +78,7 @@ async function applyRepeat(existing, { severity, details, evidenceError }) {
         log.error({ err: error, incidentId: existing.id }, 'Failed to update open incident');
     }
 
-    return { id: existing.id, isNew: false, occurrenceCount };
+    return { id: existing.id, isNew: false, occurrenceCount, severityRaised };
 }
 
 function mergeDetails(existingDetails, details, evidenceError) {
@@ -88,9 +91,12 @@ function mergeDetails(existingDetails, details, evidenceError) {
 /**
  * Open an incident, or fold this detection into the one already open.
  *
- * @returns {Promise<{id: string|null, isNew: boolean, occurrenceCount: number}>}
+ * @returns {Promise<{id: string|null, isNew: boolean, occurrenceCount: number,
+ *                     severityRaised: boolean}>}
  *   `isNew` is the notification gate: true exactly once per incident, including
  *   under concurrency, so callers can alert on it without deduplicating again.
+ *   `severityRaised` is the second gate: a fold-in that escalates severity
+ *   (e.g. a domain_expiry warning lapsing to critical) is news too.
  */
 async function openOrUpdateIncident({
     domainId, workspaceId, type, severity, details, screenshotPath = null, evidenceError = null
@@ -135,11 +141,11 @@ async function openOrUpdateIncident({
         if (winner) {
             return applyRepeat(winner, { severity, details, evidenceError });
         }
-        return { id: null, isNew: false, occurrenceCount: 1 };
+        return { id: null, isNew: false, occurrenceCount: 1, severityRaised: false };
     }
 
     log.error({ err: error, domainId, type }, 'Failed to open incident');
-    return { id: null, isNew: false, occurrenceCount: 1 };
+    return { id: null, isNew: false, occurrenceCount: 1, severityRaised: false };
 }
 
 /**

@@ -12,6 +12,9 @@ function helmetMiddleware() {
         contentSecurityPolicy: {
             directives: {
                 defaultSrc: ["'self'"],
+                // Strict: no inline scripts anywhere. The SPA's pre-paint
+                // theme boot is a same-origin file (frontend/public/
+                // theme-boot.js) — guard tests assert both sides of that.
                 scriptSrc: ["'self'"],
                 styleSrc: ["'self'"],
                 imgSrc: ["'self'", 'data:'],

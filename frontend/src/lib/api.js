@@ -135,11 +135,42 @@ export const api = {
         markRead: () => fetchApi('/notifications/read', { method: 'PUT' }),
     },
 
+    // Public status pages (unauthenticated) + the Settings editor surface
+    publicStatus: (slug) => fetchApi(`/public/status/${encodeURIComponent(slug)}`),
+    statusPage: {
+        get: () => fetchApi('/status-page'),
+        update: (data) => fetchApi('/status-page', { method: 'PUT', body: JSON.stringify(data) }),
+    },
+
+    // Workspace API keys (public API credentials)
+    keys: {
+        list: () => fetchApi('/keys'),
+        create: (data) => fetchApi('/keys', { method: 'POST', body: JSON.stringify(data) }),
+        revoke: (id) => fetchApi(`/keys/${id}`, { method: 'DELETE' }),
+    },
+
+    // On-call schedule (one weekly rotation per workspace)
+    oncall: {
+        get: () => fetchApi('/oncall'),
+        update: (data) => fetchApi('/oncall', { method: 'PUT', body: JSON.stringify(data) }),
+    },
+
+    // Heartbeats (cron monitoring for the customer's own jobs)
+    heartbeats: {
+        list: () => fetchApi('/heartbeats'),
+        create: (data) => fetchApi('/heartbeats', { method: 'POST', body: JSON.stringify(data) }),
+        update: (id, data) => fetchApi(`/heartbeats/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+        remove: (id) => fetchApi(`/heartbeats/${id}`, { method: 'DELETE' }),
+    },
+
     // Admin
     admin: {
         stats: () => fetchApi('/admin/stats'),
         workspaces: {
-            list: () => fetchApi('/admin/workspaces'),
+            list: (params = {}) => {
+                const query = new URLSearchParams(params).toString();
+                return fetchApi(`/admin/workspaces${query ? `?${query}` : ''}`);
+            },
             get: (id) => fetchApi(`/admin/workspaces/${id}`),
             update: (id, data) => fetchApi(`/admin/workspaces/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
         },

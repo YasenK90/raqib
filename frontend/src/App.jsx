@@ -1,5 +1,6 @@
 import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { ThemeProvider } from './contexts/ThemeContext';
 import { AuthProvider } from './contexts/AuthContext';
 import { LocaleProvider } from './contexts/LocaleContext';
 import { ProtectedRoute } from './components/ProtectedRoute';
@@ -7,73 +8,90 @@ import { Layout } from './components/Layout';
 // Sanctioned additive line (CLAUDE.md v2.2 Principle 2 exception):
 // cosmetic route-transition bar, runs on auth + app routes. No logic changed.
 import { RouteProgress } from './components/RouteProgress';
-
-// Auth Pages
-import { Login } from './pages/Login';
-import { Signup } from './pages/Signup';
-import { ForgotPassword } from './pages/ForgotPassword';
-import { AuthCallback } from './pages/AuthCallback';
 import { Landing } from './pages/landing/Landing';
 
-// Protected Pages
-import { Dashboard } from './pages/Dashboard';
-import { Domains } from './pages/Domains';
-import { DomainDetail } from './pages/DomainDetail';
-import { Groups } from './pages/Groups';
-import { Incidents } from './pages/Incidents';
-import { Maintenance } from './pages/Maintenance';
-import { Billing } from './pages/Billing';
-import { Invoices } from './pages/Invoices';
-import { Settings } from './pages/Settings';
-import { Team } from './pages/Team';
-import { AcceptInvite } from './pages/AcceptInvite';
-
-// Admin Pages
-const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
-const AdminWorkspaces = lazy(() => import('./pages/admin/AdminWorkspaces').then((m) => ({ default: m.AdminWorkspaces })));
-const AdminDomains = lazy(() => import('./pages/admin/AdminDomains').then((m) => ({ default: m.AdminDomains })));
-const AdminIncidents = lazy(() => import('./pages/admin/AdminIncidents').then((m) => ({ default: m.AdminIncidents })));
-
-const adminFallback = (
+// ── Route-level code splitting ──────────────────────────────────────────────
+// Landing stays in the entry chunk so an anonymous first paint is instant.
+// Everything else — the whole authenticated app (Billing, Maintenance, Team,
+// charts' parents, admin) plus the auth pages — is split per route: an
+// anonymous visitor to `/` used to download and parse all of it.
+const pageFallback = (
   <div className="p-6">
     <div className="h-8 w-48 animate-pulse rounded-[2px] bg-muted" />
   </div>
 );
 
+function lazyPage(loader) {
+  const Component = lazy(loader);
+  return (
+    <Suspense fallback={pageFallback}>
+      <Component />
+    </Suspense>
+  );
+}
+
+// Auth pages
+const LoginPage = lazyPage(() => import('./pages/Login').then((m) => ({ default: m.Login })));
+const SignupPage = lazyPage(() => import('./pages/Signup').then((m) => ({ default: m.Signup })));
+const ForgotPasswordPage = lazyPage(() => import('./pages/ForgotPassword').then((m) => ({ default: m.ForgotPassword })));
+const AuthCallbackPage = lazyPage(() => import('./pages/AuthCallback').then((m) => ({ default: m.AuthCallback })));
+const AcceptInvitePage = lazyPage(() => import('./pages/AcceptInvite').then((m) => ({ default: m.AcceptInvite })));
+const PublicStatusPage = lazyPage(() => import('./pages/status/PublicStatusPage').then((m) => ({ default: m.PublicStatusPage })));
+
+// Protected pages
+const Dashboard = lazyPage(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })));
+const Domains = lazyPage(() => import('./pages/Domains').then((m) => ({ default: m.Domains })));
+const DomainDetail = lazyPage(() => import('./pages/DomainDetail').then((m) => ({ default: m.DomainDetail })));
+const Groups = lazyPage(() => import('./pages/Groups').then((m) => ({ default: m.Groups })));
+const Incidents = lazyPage(() => import('./pages/Incidents').then((m) => ({ default: m.Incidents })));
+const Maintenance = lazyPage(() => import('./pages/Maintenance').then((m) => ({ default: m.Maintenance })));
+const Billing = lazyPage(() => import('./pages/Billing').then((m) => ({ default: m.Billing })));
+const Invoices = lazyPage(() => import('./pages/Invoices').then((m) => ({ default: m.Invoices })));
+const Settings = lazyPage(() => import('./pages/Settings').then((m) => ({ default: m.Settings })));
+const Team = lazyPage(() => import('./pages/Team').then((m) => ({ default: m.Team })));
+
+// Admin pages
+const AdminDashboard = lazyPage(() => import('./pages/admin/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
+const AdminWorkspaces = lazyPage(() => import('./pages/admin/AdminWorkspaces').then((m) => ({ default: m.AdminWorkspaces })));
+const AdminDomains = lazyPage(() => import('./pages/admin/AdminDomains').then((m) => ({ default: m.AdminDomains })));
+const AdminIncidents = lazyPage(() => import('./pages/admin/AdminIncidents').then((m) => ({ default: m.AdminIncidents })));
+
 export default function App() {
   return (
-    <AuthProvider>
+    <ThemeProvider>
+      <AuthProvider>
       <LocaleProvider>
         <BrowserRouter>
           <RouteProgress />
           <Routes>
             {/* Public Routes */}
             <Route path="/" element={<Landing />} />
-            <Route path="/login" element={<Login />} />
-            <Route path="/signup" element={<Signup />} />
-            <Route path="/forgot-password" element={<ForgotPassword />} />
-            <Route path="/auth/callback" element={<AuthCallback />} />
-            <Route path="/invite" element={<AcceptInvite />} />
+            <Route path="/login" element={LoginPage} />
+            <Route path="/signup" element={SignupPage} />
+            <Route path="/forgot-password" element={ForgotPasswordPage} />
+            <Route path="/auth/callback" element={AuthCallbackPage} />
+            <Route path="/invite" element={AcceptInvitePage} />
+            <Route path="/status/:slug" element={PublicStatusPage} />
 
             {/* Protected Area */}
             <Route element={<ProtectedRoute />}>
               <Route element={<Layout />}>
-                <Route path="/dashboard" element={<Dashboard />} />
-                <Route path="/domains" element={<Domains />} />
-                <Route path="/domains/:id" element={<DomainDetail />} />
-                <Route path="/groups" element={<Groups />} />
-                <Route path="/incidents" element={<Incidents />} />
-                <Route path="/maintenance" element={<Maintenance />} />
-                <Route path="/billing" element={<Billing />} />
-                <Route path="/billing/invoices" element={<Invoices />} />
-                <Route path="/settings" element={<Settings />} />
-                <Route path="/team" element={<Team />} />
+                <Route path="/dashboard" element={Dashboard} />
+                <Route path="/domains" element={Domains} />
+                <Route path="/domains/:id" element={DomainDetail} />
+                <Route path="/groups" element={Groups} />
+                <Route path="/incidents" element={Incidents} />
+                <Route path="/maintenance" element={Maintenance} />
+                <Route path="/billing" element={Billing} />
+                <Route path="/billing/invoices" element={Invoices} />
+                <Route path="/settings" element={Settings} />
+                <Route path="/team" element={Team} />
 
                 {/* Admin Routes */}
-                <Route path="/admin" element={<Suspense fallback={adminFallback}><AdminDashboard /></Suspense>} />
-                <Route path="/admin/workspaces" element={<Suspense fallback={adminFallback}><AdminWorkspaces /></Suspense>} />
-                <Route path="/admin/domains" element={<Suspense fallback={adminFallback}><AdminDomains /></Suspense>} />
-                <Route path="/admin/incidents" element={<Suspense fallback={adminFallback}><AdminIncidents /></Suspense>} />
+                <Route path="/admin" element={AdminDashboard} />
+                <Route path="/admin/workspaces" element={AdminWorkspaces} />
+                <Route path="/admin/domains" element={AdminDomains} />
+                <Route path="/admin/incidents" element={AdminIncidents} />
               </Route>
             </Route>
 
@@ -82,6 +100,7 @@ export default function App() {
           </Routes>
         </BrowserRouter>
       </LocaleProvider>
-    </AuthProvider>
+      </AuthProvider>
+    </ThemeProvider>
   );
 }

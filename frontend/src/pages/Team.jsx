@@ -3,6 +3,7 @@ import { Check, Clipboard, Mail, Plus, Users } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../lib/api';
 import { useLocale } from '../contexts/LocaleContext';
+import { formatDate } from '../lib/format';
 import { PageHeader } from '@/components/ui/page-header';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -39,7 +40,8 @@ const ROLE_BADGE = {
 };
 
 /* ── Invite dialog ── */
-function InviteDialog({ open, onClose, workspaceId, userRole, onInvited }) {
+// Named export: behavioural tests render the dialog directly.
+export function InviteDialog({ open, onClose, workspaceId, userRole, onInvited }) {
   const { t } = useLocale();
   const [email, setEmail] = useState('');
   const [role, setRole] = useState('member');
@@ -176,7 +178,7 @@ function InviteDialog({ open, onClose, workspaceId, userRole, onInvited }) {
 /* ── Team page ── */
 export function Team() {
   const { workspace, membership } = useAuth();
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
 
   const [invitations, setInvitations] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -322,7 +324,7 @@ export function Team() {
                           <span dir="ltr" className="inline-block text-start">{invite.email}</span>
                         </p>
                         <p className="font-mono text-[0.6875rem] text-muted-foreground">
-                          Expires {new Date(invite.expires_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                          Expires {formatDate(invite.expires_at, locale)}
                         </p>
                       </div>
                     </div>
@@ -368,7 +370,7 @@ export function Team() {
                     <div className="min-w-0">
                       <p dir="ltr" className="truncate text-start font-mono text-[0.8rem] text-muted-foreground">{invite.email}</p>
                       <p className="font-mono text-[0.6875rem] text-muted-foreground">
-                        Expired {new Date(invite.expires_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                        Expired {formatDate(invite.expires_at, locale)}
                       </p>
                     </div>
                   </div>

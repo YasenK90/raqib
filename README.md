@@ -235,8 +235,7 @@ defacement-monitor/
 
 ## Testing
 
-Backend: `npm test` runs 26 suites (unit, integration, security) — **338 tests, all
-passing**. Redis and Supabase are mocked, so no live services are required.
+Backend: `npm test` runs 34 suites (unit, integration, security) — **406 tests, all passing**. Frontend: `npm test` runs 26 Vitest suites — **112 tests, all passing** — plus a CI verification pass that loads the built app in headless Chromium under the production CSP (`npm run verify:csp`). Redis and Supabase are mocked, so no live services are required.
 
 Frontend: `cd frontend && npm test` runs 14 Vitest suites (**69 tests, all passing**) —
 locale context, catalog parity, bidi/RTL behaviour, font loading, typography policy, the

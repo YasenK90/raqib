@@ -3,6 +3,7 @@ import { Globe } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { api } from '../../lib/api';
 import { useLocale } from '../../contexts/LocaleContext';
+import { formatDateTime } from '../../lib/format';
 import { PageHeader } from '@/components/ui/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -32,7 +33,7 @@ function statusLabel(status) {
 }
 
 export const AdminDomains = () => {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const { isAdmin } = useAuth();
   const [domains, setDomains] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -122,7 +123,7 @@ export const AdminDomains = () => {
       header: t('domains.lastChecked'),
       render: (domain) => (
         <span className="whitespace-nowrap font-mono text-[0.8rem] text-muted-foreground">
-          {domain.last_checked_at ? new Date(domain.last_checked_at).toLocaleString() : t('domains.never')}
+          {domain.last_checked_at ? formatDateTime(domain.last_checked_at, locale) : t('domains.never')}
         </span>
       ),
     },
@@ -159,7 +160,7 @@ export const AdminDomains = () => {
           </Select>
         </div>
         <p className="ms-auto font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
-          Showing {domains.length} of {pagination?.total || 0} domains
+          {t('common.showingOf', { shown: domains.length, total: pagination?.total || 0, unit: t('domains.unit.other') })}
         </p>
       </div>
 
@@ -188,7 +189,7 @@ export const AdminDomains = () => {
             {t('common.previous')}
           </Button>
           <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
-            Page {pagination.page} of {pagination.totalPages}
+            {t('common.pageOf', { page: pagination.page, pages: pagination.totalPages })}
           </span>
           <Button
             variant="secondary"
