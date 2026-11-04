@@ -98,7 +98,7 @@ describe('Billing checkout', () => {
         await waitFor(() => {
             expect(assignedUrl).toBe('https://checkout.tap.company/charge/123');
         });
-        expect(checkout).toHaveBeenCalledWith({ target_tier: 'professional' });
+        expect(checkout).toHaveBeenCalledWith({ target_tier: 'professional', billing_cycle: 'monthly' });
     });
 
     it('refuses a non-https checkout URL without navigating', async () => {
@@ -131,6 +131,6 @@ describe('Billing checkout', () => {
             expect(toast.success).toHaveBeenCalled();
         });
         expect(assignedUrl).toBeNull();
-        expect(checkout).toHaveBeenCalledWith({ target_tier: 'starter' });
+        expect(checkout).toHaveBeenCalledWith({ target_tier: 'starter', billing_cycle: 'monthly' });
     });
 });

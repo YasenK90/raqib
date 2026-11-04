@@ -205,6 +205,7 @@ module.exports = {
     'errors.billing.onlyActiveCancellable': 'Only active subscriptions can be cancelled.',
     'errors.billing.downgradeDomainOverLimit': 'You are monitoring {current} domains; the {plan} plan allows {limit}. Remove or pause domains before downgrading.',
     'errors.billing.invalidTargetTier': 'That target plan is not valid.',
+    'errors.billing.invalidCycle': 'billing_cycle must be monthly or annual.',
 
     // ── Additional invitation cases ─────────────────────────────────────
     'errors.invites.ownerOnlyInvitesAdmins': 'Only owners can invite admins.',

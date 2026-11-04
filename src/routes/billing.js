@@ -6,7 +6,7 @@ const axios = require('axios');
 const { supabaseAdmin } = require('../config/supabase');
 const { requireAuth, requireWorkspace, requireRole } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
-const { PLANS, getPlan, isDowngrade } = require('../config/plans');
+const { PLANS, getPlan, isDowngrade, cyclePrice } = require('../config/plans');
 const { logger } = require('../config/logger');
 const { t } = require('../i18n');
 
@@ -61,7 +61,8 @@ router.get('/current', rateLimiter('standard'), requireAuth, requireWorkspace, a
 // ============================================================================
 router.post('/checkout', rateLimiter('strict', 'checkout'), requireAuth, requireWorkspace, requireRole('owner'), async (req, res) => {
     try {
-        const { target_tier } = req.body;
+        const { target_tier, billing_cycle } = req.body;
+        const cycle = billing_cycle === 'annual' ? 'annual' : 'monthly';
 
         if (!target_tier || !getPlan(target_tier)) {
             return res.status(400).json({
@@ -120,15 +121,16 @@ router.post('/checkout', rateLimiter('strict', 'checkout'), requireAuth, require
         }
 
         // Upgrade: create Tap charge
+        const chargeAmount = cyclePrice(target_tier, cycle);
         const chargePayload = {
-            amount: targetPlan.price,
+            amount: chargeAmount,
             currency: targetPlan.currency,
             threeDSecure: true,
             save_card: true,
-            description: `Defacement Monitor — ${targetPlan.label} Plan`,
+            description: `Defacement Monitor — ${targetPlan.label} Plan (${cycle})`,
             statement_descriptor: 'MONITOR-SAAS',
             reference: {
-                order: `${ws.id}::${target_tier}`
+                order: `${ws.id}::${target_tier}::${cycle}`
             },
             receipt: { email: true, sms: true },
             customer: {
@@ -153,12 +155,21 @@ router.post('/checkout', rateLimiter('strict', 'checkout'), requireAuth, require
             }
         );
 
-        log.info({ workspaceId: ws.id, chargeId: charge.id, tier: target_tier }, 'Checkout charge created');
+        // Record the cycle now so the renewal cron charges the right amount
+        // even if the webhook arrives before the customer finishes 3DS.
+        const { error: cycleErr } = await supabaseAdmin
+            .from('workspaces')
+            .update({ billing_cycle: cycle })
+            .eq('id', ws.id);
+        if (cycleErr) throw cycleErr;
+
+        log.info({ workspaceId: ws.id, chargeId: charge.id, tier: target_tier, cycle }, 'Checkout charge created');
 
         return res.status(200).json({
             success: true,
             checkout_url: charge.transaction?.url,
-            charge_id: charge.id
+            charge_id: charge.id,
+            billing_cycle: cycle
         });
     } catch (err) {
         log.error({ err: err.response?.data || err.message }, 'Checkout error');
@@ -272,6 +283,8 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
         const parts = ref.split('::');
         const workspaceId = parts[0];
         const targetTier = parts[1];
+        // Cycles ride the reference: 'monthly' (legacy charges) or 'annual'.
+        const cycle = parts[2] === 'annual' ? 'annual' : 'monthly';
 
         if (!workspaceId || !targetTier) {
             log.error({ chargeId, ref }, 'Webhook: malformed reference');
@@ -305,7 +318,7 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
 
         const now = new Date();
         const periodEnd = new Date(now);
-        periodEnd.setDate(periodEnd.getDate() + 30);
+        periodEnd.setDate(periodEnd.getDate() + (cycle === 'annual' ? 365 : 30));
 
         // Update workspace
         const { error: updateErr } = await supabaseAdmin
@@ -313,6 +326,7 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
             .update({
                 subscription_status: 'active',
                 plan_tier: targetTier,
+                billing_cycle: cycle,
                 max_domains: plan.max_domains,
                 tap_customer_id: verified.customer?.id || null,
                 current_period_start: now.toISOString(),
@@ -337,7 +351,7 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
                 amount: verified.amount,
                 currency: verified.currency || 'USD',
                 status: 'paid',
-                description: `${plan.label} Plan — Monthly`,
+                description: `${plan.label} Plan — ${cycle === 'annual' ? 'Annual' : 'Monthly'}`,
                 plan_tier: targetTier,
                 period_start: now.toISOString(),
                 period_end: periodEnd.toISOString(),
@@ -356,7 +370,7 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
             }
         }
 
-        log.info({ workspaceId, chargeId, tier: targetTier }, 'Workspace activated via webhook');
+        log.info({ workspaceId, chargeId, tier: targetTier, cycle }, 'Workspace activated via webhook');
         return res.status(200).json({ received: true, processed: true });
     } catch (err) {
         log.error({ err: err.message }, 'Webhook error');

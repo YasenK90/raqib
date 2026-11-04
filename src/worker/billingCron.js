@@ -52,7 +52,7 @@ async function processRenewals() {
 
         const { data: workspaces, error } = await supabaseAdmin
             .from('workspaces')
-            .select('id, email, name, plan_tier, tap_customer_id, cancel_at_period_end, pending_plan_tier, current_period_end')
+            .select('id, email, name, plan_tier, tap_customer_id, cancel_at_period_end, pending_plan_tier, current_period_end, billing_cycle')
             .eq('subscription_status', 'active')
             .lte('current_period_end', now);
 

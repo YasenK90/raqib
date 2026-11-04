@@ -204,6 +204,7 @@ module.exports = {
     'errors.billing.onlyActiveCancellable': 'يمكن إلغاء الاشتراكات النشطة فقط.',
     'errors.billing.downgradeDomainOverLimit': 'أنت تراقب {current} نطاقًا؛ خطة {plan} تسمح بـ {limit}. يرجى حذف النطاقات أو إيقافها مؤقتًا قبل التخفيض.',
     'errors.billing.invalidTargetTier': 'الخطة المستهدفة غير صالحة.',
+    'errors.billing.invalidCycle': 'يجب أن تكون دورة الفوترة شهرية أو سنوية.',
 
     // ── Additional invitation cases ─────────────────────────────────────
     'errors.invites.ownerOnlyInvitesAdmins': 'يمكن للمالكين فقط دعوة المدراء.',

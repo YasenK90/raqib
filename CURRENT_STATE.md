@@ -1077,3 +1077,16 @@ uniform clamps — fixes admin/billing unbounded-offset drift); oncall route
 N+1 fixed and profiles scans filtered; checkJs on the four documented lib
 modules via `npm run typecheck` (non-blocking CI advisory) — it caught real
 null-narrowing and shape issues in integrityScore.js on the first run.
+
+### Phase 1 (round 2) — Annual billing (2026-11-04)
+
+The billing cycle is now first-class. **Migration 24** adds
+`workspaces.billing_cycle` ('monthly' | 'annual', default monthly). Checkout
+accepts `billing_cycle`, charges the plan's `annual_price` (2 months free:
+professional 490 / enterprise 1490), records the cycle at charge creation,
+and encodes it in the charge reference (`ws::tier::cycle`). The webhook
+parses the 3-part reference (legacy 2-part charges default to monthly),
+extends the period 365 days for annual, and the renewal cron charges and
+extends cycle-aware. The Billing page gains a Monthly/Annual toggle with
+per-cycle price display. Legacy 2-part references (all existing invoices)
+continue to parse as monthly.

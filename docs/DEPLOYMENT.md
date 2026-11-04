@@ -278,6 +278,9 @@ skipped by design, which is a common "why did checks stop" answer.
    events. Verification uses `TAP_SECRET_KEY` (Tap signs with an HMAC over
    ordered payload fields — the "hashstring" scheme — keyed with the Secret
    API Key; `TAP_WEBHOOK_SECRET` is accepted as a legacy alternative key).
+   Annual billing: checkout passes the cycle in the charge reference
+   (`ws::tier::annual`); the webhook extends the period 365 days instead of
+   30 and the renewal cron charges the annual price.
 
 2. The webhook route is deliberately **unauthenticated** — Tap has no session.
    It is protected by re-fetching the charge from the Tap API and verifying the

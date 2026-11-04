@@ -39,7 +39,7 @@ const CHARGE = {
     amount: 49,
     currency: 'USD',
     status: 'CAPTURED',
-    reference: { gateway: 'gwref', payment: 'payref' },
+    reference: { gateway: 'gwref', payment: 'payref', order: 'ws_1::professional::monthly' },
     transaction: { created: '2026-10-28T10:00:00Z' },
 };
 
@@ -79,6 +79,21 @@ describe('POST /api/billing/webhook — signature gate', () => {
             expect.stringContaining('/charges/chg_123'),
             expect.objectContaining({ timeout: 10000 })
         );
+    });
+
+    it('accepts an annual-cycle webhook (3-part reference)', async () => {
+        const annual = {
+            ...CHARGE,
+            amount: 490,
+            reference: { gateway: 'gwref', payment: 'payref', order: 'ws_1::professional::annual' },
+        };
+        const res = await request(app)
+            .post('/api/billing/webhook')
+            .set('content-type', 'application/json')
+            .set('hashstring', hashstringFor(annual, 'sk_test_abcdef'))
+            .send(annual);
+
+        expect(res.status).not.toBe(401);
     });
 
     it('rejects a wrong signature with 401', async () => {

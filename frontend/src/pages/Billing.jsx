@@ -86,7 +86,7 @@ function formatAmount(amount, currency = 'USD') {
 }
 
 /* ── Plan tier card (lives in DossierGrid) ── */
-function PlanCell({ plan, currentTier, subscriptionStatus, cancelAtPeriodEnd, onAction }) {
+function PlanCell({ plan, currentTier, subscriptionStatus, cancelAtPeriodEnd, billingCycle, onAction }) {
   const { t } = useLocale();
   const tier = plan.tier;
   const idx = tierIndex(tier);
@@ -122,11 +122,11 @@ function PlanCell({ plan, currentTier, subscriptionStatus, cancelAtPeriodEnd, on
 
       <div className="flex items-baseline gap-1">
         <span className="font-mono text-3xl font-medium text-foreground">
-          {plan.price === 0 ? 'Free' : `$${plan.price}`}
+          {plan.price === 0 ? 'Free' : `$${billingCycle === 'annual' ? plan.annual_price : plan.price}`}
         </span>
         {plan.price > 0 && (
           <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-button) text-muted-foreground">
-            {t('billing.perMonth')}
+            {billingCycle === 'annual' ? t('billing.perYear') : t('billing.perMonth')}
           </span>
         )}
       </div>
@@ -171,6 +171,7 @@ export const Billing = () => {
   const [error, setError] = useState('');
 
   const [modal, setModal] = useState({ open: false, type: null, tier: null });
+  const [billingCycle, setBillingCycle] = useState('monthly');
   const [actionLoading, setActionLoading] = useState(false);
   const [actionError, setActionError] = useState('');
 
@@ -205,7 +206,7 @@ export const Billing = () => {
     setActionLoading(true);
     setActionError('');
     try {
-      const res = await api.billing.checkout({ target_tier: modal.tier });
+      const res = await api.billing.checkout({ target_tier: modal.tier, billing_cycle: billingCycle });
 
       if (res.checkout_url) {
         if (isCheckoutUrl(res.checkout_url)) {
@@ -395,6 +396,28 @@ export const Billing = () => {
         </CardContent>
       </Card>
 
+      {/* Billing cycle toggle — paid plans only */}
+      <div className="flex items-center gap-2" role="radiogroup" aria-label={t('billing.cycleToggle')}>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={billingCycle === 'monthly'}
+          onClick={() => setBillingCycle('monthly')}
+          className={`rounded-[2px] px-4 py-2 font-mono text-[0.6875rem] uppercase tracking-(--tracking-button) ${billingCycle === 'monthly' ? 'bg-primary text-primary-foreground' : 'border border-border text-muted-foreground'}`}
+        >
+          {t('billing.cycleMonthly')}
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={billingCycle === 'annual'}
+          onClick={() => setBillingCycle('annual')}
+          className={`rounded-[2px] px-4 py-2 font-mono text-[0.6875rem] uppercase tracking-(--tracking-button) ${billingCycle === 'annual' ? 'bg-primary text-primary-foreground' : 'border border-border text-muted-foreground'}`}
+        >
+          {t('billing.cycleAnnual')}
+        </button>
+      </div>
+
       {/* Plan tiers — 3-cell dossier grid */}
       <DossierGrid cols="md:grid-cols-3">
         {planEntries.map((plan) => (
@@ -404,6 +427,7 @@ export const Billing = () => {
             currentTier={currentTier}
             subscriptionStatus={status}
             cancelAtPeriodEnd={cancelAtPeriodEnd}
+            billingCycle={billingCycle}
             onAction={handlePlanAction}
           />
         ))}
