@@ -97,6 +97,10 @@ services:
       args:
         VITE_SUPABASE_URL: ${SUPABASE_URL}
         VITE_SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY}
+        # Bare app hostname (no scheme/port) — lets the SPA detect it is
+        # running on a custom status-page domain and render that instead of
+        # the landing. Same value as APP_DOMAIN.
+        VITE_APP_DOMAIN: ${APP_DOMAIN}
     container_name: sentinel-frontend
     restart: unless-stopped
     expose:

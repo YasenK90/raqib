@@ -23,12 +23,23 @@ const mockSubscriberUpserts = [];
 jest.mock('../../src/config/supabase', () => ({
     supabaseAdmin: {
         from: jest.fn((table) => {
-            const state = { publishedOnly: false };
+            const state = { publishedOnly: false, customDomain: undefined, verifiedRequired: false };
             const chain = {
                 select: jest.fn(() => chain),
                 eq: jest.fn((col, val) => {
                     if (table === 'status_pages' && col === 'published') {
                         state.publishedOnly = val === true;
+                    }
+                    if (table === 'status_pages' && col === 'custom_domain') {
+                        state.customDomain = val;
+                    }
+                    return chain;
+                }),
+                not: jest.fn((col, _op, val) => {
+                    // The by-host and domain-check routes require
+                    // custom_domain_verified_at to be set (IS NOT NULL).
+                    if (table === 'status_pages' && col === 'custom_domain_verified_at' && val === null) {
+                        state.verifiedRequired = true;
                     }
                     return chain;
                 }),
@@ -47,8 +58,17 @@ jest.mock('../../src/config/supabase', () => ({
                 }),
                 maybeSingle: jest.fn(() => {
                     if (table === 'status_pages') {
-                        const visible = page.current && (!state.publishedOnly || page.current.published);
-                        return Promise.resolve({ data: visible ? page.current : null, error: null });
+                        const p = page.current;
+                        let visible = p && (!state.publishedOnly || p.published);
+                        if (visible && state.customDomain !== undefined) {
+                            // by-host / domain-check lookup: the row must
+                            // carry this exact custom domain.
+                            visible = p.custom_domain === state.customDomain;
+                        }
+                        if (visible && state.verifiedRequired) {
+                            visible = !!p.custom_domain_verified_at;
+                        }
+                        return Promise.resolve({ data: visible ? p : null, error: null });
                     }
                     if (table === 'status_page_subscribers') {
                         return Promise.resolve({ data: null, error: null });
@@ -66,6 +86,11 @@ jest.mock('../../src/config/supabase', () => ({
             return chain;
         }),
     },
+}));
+
+const mockVerifyOwnership = jest.fn();
+jest.mock('../../src/lib/domainVerify', () => ({
+    verifyDomainOwnership: (...args) => mockVerifyOwnership(...args),
 }));
 
 const app = require('../../server');
@@ -105,6 +130,7 @@ const DOMAINS = [
 
 beforeEach(() => {
     jest.clearAllMocks();
+    mockVerifyOwnership.mockResolvedValue({ verified: false, method: null });
     mockUpdatePatches.length = 0;
     page.current = PAGE;
     domainRows.current = DOMAINS;
@@ -220,5 +246,197 @@ describe('POST /api/public/status/:slug/subscribe', () => {
             .send({ email: 'not-an-email' });
         expect(badEmail.status).toBe(400);
         expect(badEmail.body.error).toBe('InvalidEmail');
+    });
+});
+
+describe('GET /api/public/status/by-host/:hostname', () => {
+    const VERIFIED_PAGE = {
+        ...PAGE,
+        custom_domain: 'status.client.com',
+        custom_domain_verified_at: '2026-11-01T00:00:00Z',
+    };
+
+    it('serves a published, verified custom-domain page with the same payload shape as by-slug', async () => {
+        page.current = VERIFIED_PAGE;
+        const res = await request(app).get('/api/public/status/by-host/status.client.com');
+
+        expect(res.status).toBe(200);
+        // Shape parity with the by-slug route: both render the same component.
+        expect(res.body.page).toEqual({ slug: 'acme', title: 'Acme Status' });
+        expect(res.body.summary).toEqual({ overall: 'degraded', openIncidents: 1 });
+        expect(res.body.domains[0]).toMatchObject({ url: 'https://a.example/', status: 'healthy', uptime30d: 100 });
+        expect(res.body.domains[0].uptimeByDay).toHaveLength(30);
+        expect(res.body.domains[0].integrity).toEqual({ score: expect.any(Number), version: 1 });
+        expect(Array.isArray(res.body.maintenance)).toBe(true);
+        expect(res.headers['cache-control']).toBe('public, max-age=30');
+    });
+
+    it('404s an unverified domain, a wrong hostname, and a malformed hostname', async () => {
+        page.current = { ...VERIFIED_PAGE, custom_domain_verified_at: null };
+        expect((await request(app).get('/api/public/status/by-host/status.client.com')).status).toBe(404);
+
+        page.current = VERIFIED_PAGE;
+        // A different hostname than the page's custom domain.
+        expect((await request(app).get('/api/public/status/by-host/other.example')).status).toBe(404);
+        // Not a hostname at all.
+        expect((await request(app).get('/api/public/status/by-host/UPPER')).status).toBe(404);
+        expect((await request(app).get('/api/public/status/by-host/-leading.example')).status).toBe(404);
+    });
+
+    it('never leaks internal fields on the by-host response', async () => {
+        page.current = VERIFIED_PAGE;
+        const res = await request(app).get('/api/public/status/by-host/status.client.com');
+        const body = JSON.stringify(res.body);
+        expect(body).not.toContain('secret');
+        expect(body).not.toContain('screenshot');
+        expect(body).not.toContain('ws_1');
+        expect(body).not.toContain('custom_domain_token');
+    });
+});
+
+describe('GET /api/public/domain-check (Caddy on-demand TLS ask endpoint)', () => {
+    it('allows a published, verified custom-domain hostname', async () => {
+        page.current = {
+            ...PAGE,
+            custom_domain: 'status.client.com',
+            custom_domain_verified_at: '2026-11-01T00:00:00Z',
+        };
+        const res = await request(app).get('/api/public/domain-check?domain=status.client.com');
+        expect(res.status).toBe(200);
+        expect(res.body).toEqual({ ok: true });
+    });
+
+    it('denies an unverified domain, an unknown domain, and a malformed domain', async () => {
+        page.current = { ...PAGE, custom_domain: 'status.client.com', custom_domain_verified_at: null };
+        expect((await request(app).get('/api/public/domain-check?domain=status.client.com')).status).toBe(403);
+
+        page.current = { ...PAGE, custom_domain: 'status.client.com', custom_domain_verified_at: '2026-11-01T00:00:00Z' };
+        expect((await request(app).get('/api/public/domain-check?domain=unknown.example')).status).toBe(403);
+        // No domain parameter at all.
+        expect((await request(app).get('/api/public/domain-check')).status).toBe(403);
+    });
+});
+
+describe('PUT /api/status-page custom domain', () => {
+    it('sets a custom domain: validates the shape, generates a token, resets verification, returns the token', async () => {
+        const res = await request(app).put('/api/status-page')
+            .send({ slug: 'acme', custom_domain: 'Status.Client.com.' });
+
+        expect(res.status).toBe(200);
+        expect(mockUpdatePatches[0]).toEqual(expect.objectContaining({
+            custom_domain: 'status.client.com',
+            custom_domain_verified_at: null,
+            custom_domain_token: expect.any(String),
+        }));
+        expect(mockUpdatePatches[0].custom_domain_token).toMatch(/^[a-f0-9]{32}$/);
+        // The one-time token surfaces in the response so the editor can show
+        // the TXT instructions.
+        expect(res.body.customDomainToken).toBe(mockUpdatePatches[0].custom_domain_token);
+    });
+
+    it('rejects an invalid hostname', async () => {
+        const res = await request(app).put('/api/status-page')
+            .send({ custom_domain: 'not a domain!' });
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe('InvalidCustomDomain');
+    });
+
+    it('clearing the custom domain nulls the token and verification', async () => {
+        // The page previously had a custom domain — clearing it must wipe the
+        // token and verification state too.
+        page.current = { ...PAGE, custom_domain: 'status.client.com', custom_domain_verified_at: '2026-11-01T00:00:00Z' };
+        const res = await request(app).put('/api/status-page')
+            .send({ custom_domain: null });
+
+        expect(res.status).toBe(200);
+        expect(mockUpdatePatches[0]).toEqual(expect.objectContaining({
+            custom_domain: null,
+            custom_domain_verified_at: null,
+            custom_domain_token: null,
+        }));
+        expect(res.body.customDomainToken).toBeUndefined();
+    });
+
+    it('re-saving with an unchanged domain keeps verification and does not rotate the token', async () => {
+        // The editor sends custom_domain on every save; an unrelated edit
+        // (title) must not silently de-verify a verified domain.
+        page.current = {
+            ...PAGE,
+            custom_domain: 'status.client.com',
+            custom_domain_verified_at: '2026-11-01T00:00:00Z',
+            custom_domain_token: 'existing-token',
+        };
+        const res = await request(app).put('/api/status-page')
+            .send({ slug: 'acme', title: 'New Title', custom_domain: 'status.client.com' });
+
+        expect(res.status).toBe(200);
+        expect(mockUpdatePatches[0]).not.toHaveProperty('custom_domain');
+        expect(mockUpdatePatches[0]).not.toHaveProperty('custom_domain_token');
+        expect(mockUpdatePatches[0]).not.toHaveProperty('custom_domain_verified_at');
+        expect(res.body.customDomainToken).toBeUndefined();
+    });
+
+    it('re-saving with a changed domain resets verification and rotates the token', async () => {
+        page.current = {
+            ...PAGE,
+            custom_domain: 'status.client.com',
+            custom_domain_verified_at: '2026-11-01T00:00:00Z',
+            custom_domain_token: 'existing-token',
+        };
+        const res = await request(app).put('/api/status-page')
+            .send({ custom_domain: 'status.other.com' });
+
+        expect(res.status).toBe(200);
+        expect(mockUpdatePatches[0]).toEqual(expect.objectContaining({
+            custom_domain: 'status.other.com',
+            custom_domain_verified_at: null,
+        }));
+        expect(mockUpdatePatches[0].custom_domain_token).not.toBe('existing-token');
+        expect(res.body.customDomainToken).toBe(mockUpdatePatches[0].custom_domain_token);
+    });
+});
+
+describe('POST /api/status-page/custom-domain/verify', () => {
+    it('400s when no custom domain is set', async () => {
+        const res = await request(app).post('/api/status-page/custom-domain/verify');
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe('NoCustomDomain');
+        expect(mockVerifyOwnership).not.toHaveBeenCalled();
+    });
+
+    it('verifies via DNS proof and stamps verified_at', async () => {
+        page.current = {
+            ...PAGE,
+            custom_domain: 'status.client.com',
+            custom_domain_token: 'tok123',
+        };
+        mockVerifyOwnership.mockResolvedValue({ verified: true, method: 'cname' });
+
+        const res = await request(app).post('/api/status-page/custom-domain/verify');
+
+        expect(res.status).toBe(200);
+        expect(res.body).toMatchObject({ verified: true, method: 'cname' });
+        expect(mockVerifyOwnership).toHaveBeenCalledWith(expect.objectContaining({
+            domain: 'status.client.com',
+            token: 'tok123',
+        }));
+        expect(mockUpdatePatches[mockUpdatePatches.length - 1].custom_domain_verified_at).toBeTruthy();
+    });
+
+    it('400s when DNS proof is absent', async () => {
+        page.current = {
+            ...PAGE,
+            custom_domain: 'status.client.com',
+            custom_domain_token: 'tok123',
+        };
+        mockVerifyOwnership.mockResolvedValue({ verified: false, method: null });
+
+        const res = await request(app).post('/api/status-page/custom-domain/verify');
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe('NotVerified');
+        // No verified_at stamped on failure.
+        expect(mockUpdatePatches.some(p => p.custom_domain_verified_at)).toBe(false);
     });
 });

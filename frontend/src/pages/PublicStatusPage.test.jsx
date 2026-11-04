@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { LocaleProvider } from '../contexts/LocaleContext';
 import { PublicStatusPage } from './status/PublicStatusPage';
 
@@ -9,9 +9,13 @@ import { PublicStatusPage } from './status/PublicStatusPage';
 // says "not found" for a missing page, and never crashes on empty data.
 
 const publicStatus = vi.fn();
+const publicStatusByHost = vi.fn();
 
 vi.mock('../lib/api', () => ({
-    api: { publicStatus: (...a) => publicStatus(...a) },
+    api: {
+        publicStatus: (...a) => publicStatus(...a),
+        publicStatusByHost: (...a) => publicStatusByHost(...a),
+    },
 }));
 
 const DATA = {
@@ -27,18 +31,24 @@ const DATA = {
     ],
 };
 
+// The slug comes from useParams, so the component needs a matching Route —
+// rendering it bare yields empty params.
 const renderPage = (slug = 'acme') =>
     render(
         <MemoryRouter initialEntries={[`/status/${slug}`]}>
             <LocaleProvider>
-                <PublicStatusPage />
+                <Routes>
+                    <Route path="/status/:slug" element={<PublicStatusPage />} />
+                </Routes>
             </LocaleProvider>
         </MemoryRouter>
     );
 
 beforeEach(() => {
     publicStatus.mockReset();
+    publicStatusByHost.mockReset();
     publicStatus.mockResolvedValue(DATA);
+    publicStatusByHost.mockResolvedValue(DATA);
 });
 
 describe('PublicStatusPage', () => {
@@ -74,5 +84,49 @@ describe('PublicStatusPage', () => {
 
         await screen.findByText('All systems operational');
         expect(screen.getByText(/No incidents in the last 90 days/i)).toBeInTheDocument();
+    });
+});
+
+describe('PublicStatusPage byHost (custom domain)', () => {
+    // On a custom status-page hostname the SPA's root path renders this page
+    // resolved by hostname — the same component, a different lookup.
+    const renderByHost = () =>
+        render(
+            <MemoryRouter initialEntries={['/']}>
+                <LocaleProvider>
+                    <PublicStatusPage byHost />
+                </LocaleProvider>
+            </MemoryRouter>
+        );
+
+    it('resolves the page by the current hostname instead of a slug', async () => {
+        renderByHost();
+
+        await screen.findByText('Acme Status');
+        expect(publicStatusByHost).toHaveBeenCalledWith(window.location.hostname);
+        expect(publicStatus).not.toHaveBeenCalled();
+    });
+
+    it('still offers the subscribe form (slug rides in the by-host payload)', async () => {
+        renderByHost();
+
+        await screen.findByText('Acme Status');
+        expect(screen.getByText(/Get notified of incidents/i)).toBeInTheDocument();
+    });
+
+    it('renders the not-found view when the hostname has no verified page', async () => {
+        publicStatusByHost.mockRejectedValue(new Error('NotFound'));
+
+        renderByHost();
+
+        await screen.findByText(/Page not found/i);
+    });
+
+    it('does not call by-host in slug mode', async () => {
+        renderPage('acme');
+
+        await screen.findByText('Acme Status');
+        expect(publicStatus).toHaveBeenCalledWith('acme');
+        expect(publicStatusByHost).not.toHaveBeenCalled();
     });
 });

@@ -58,7 +58,11 @@ const TYPE_KEY = {
     whois_change: 'incidents.type.whoisChange',
 };
 
-export function PublicStatusPage() {
+// `byHost` renders the page resolved by the current hostname instead of a
+// slug — the custom-domain surface, where the SPA's root path IS the status
+// page. The subscribe form still targets the slug endpoint: the by-host
+// payload carries page.slug, so no second subscribe route is needed.
+export function PublicStatusPage({ byHost = false } = {}) {
     const { slug } = useParams();
     const { t } = useLocale();
     const [state, setState] = useState({ loading: true, notFound: false, data: null });
@@ -66,11 +70,14 @@ export function PublicStatusPage() {
 
     useEffect(() => {
         let cancelled = false;
-        api.publicStatus(slug)
+        const load = byHost
+            ? api.publicStatusByHost(window.location.hostname)
+            : api.publicStatus(slug);
+        load
             .then((data) => { if (!cancelled) setState({ loading: false, notFound: false, data }); })
             .catch(() => { if (!cancelled) setState({ loading: false, notFound: true, data: null }); });
         return () => { cancelled = true; };
-    }, [slug]);
+    }, [slug, byHost]);
 
     if (state.loading) {
         return (
@@ -201,7 +208,7 @@ export function PublicStatusPage() {
                     )}
                 </section>
 
-                <section className="mt-10 border border-border bg-card px-5 py-4" aria-label={t('status.subscribe')}>
+                <section className="mt-10 border border-border bg-card px-5 py-4" aria-label={t('status.subscribe.title')}>
                     {subscribed ? (
                         <p className="text-sm text-status-healthy">{t('status.subscribe.done')}</p>
                     ) : (

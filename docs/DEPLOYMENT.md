@@ -163,6 +163,36 @@ do is name the domain:
    stops Caddy from starting. Certificates issue and renew without it; the only
    loss is the notices.
 
+### Custom-domain status pages
+
+Workspaces can serve their status page from their own hostname
+(`status.clientname.com`) CNAME'd at `APP_DOMAIN`. Caddy obtains those
+certificates **on demand**, gated by the app's ask endpoint: a hostname gets
+a certificate only if it is a published, DNS-verified status page — anything
+else pointed at this server is declined at the TLS handshake. This gate is
+what stops strangers from burning the Let's Encrypt rate limits of your IP.
+
+The flow a workspace owner follows (also in the Settings editor UI):
+
+1. Set the custom domain in Settings → Status page and save. Sentinel shows
+   a verification token.
+2. Add DNS: either a `CNAME` from `status.clientname.com` →
+   `app.yourdomain.com`, or a TXT record
+   `_sentinel-verify.status.clientname.com` with value
+   `sentinel-verify=<token>`.
+3. Click **Check DNS** (or wait for the workspace to retry). Once verified,
+   the page serves at `https://status.clientname.com/` with its own
+   certificate.
+
+Operator notes:
+
+- Changing the domain in the editor resets verification and rotates the
+  token; re-saving with an unchanged domain keeps verification.
+- The catch-all site block in the `Caddyfile` serves custom domains the same
+  content as the main site; there is nothing to configure per domain.
+- Wildcard DNS (`*.clientname.com` → your VPS) is fine but changes nothing:
+  every hostname still needs to pass the ask endpoint.
+
 ---
 
 ## Step 4 — Fill in `.env`

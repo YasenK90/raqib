@@ -40,7 +40,8 @@ jobs:
       - name: Build + push Frontend image
         run: |
           docker build -t ghcr.io/${{ github.repository }}/frontend:${{ steps.meta.outputs.sha }} \
-                       -t ghcr.io/${{ github.repository }}/frontend:latest ./frontend
+                       -t ghcr.io/${{ github.repository }}/frontend:latest \
+                       --build-arg VITE_APP_DOMAIN=${{ vars.APP_DOMAIN }} ./frontend
           docker push ghcr.io/${{ github.repository }}/frontend:${{ steps.meta.outputs.sha }}
           docker push ghcr.io/${{ github.repository }}/frontend:latest
 

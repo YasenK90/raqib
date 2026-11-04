@@ -30,6 +30,10 @@ export function StatusPageEditor() {
     const [published, setPublished] = useState(false);
     const [domainIds, setDomainIds] = useState([]);
     const [domains, setDomains] = useState([]);
+    const [customDomain, setCustomDomain] = useState('');
+    const [customDomainToken, setCustomDomainToken] = useState(null);
+    const [customDomainVerified, setCustomDomainVerified] = useState(false);
+    const [verifying, setVerifying] = useState(false);
 
     useEffect(() => {
         api.statusPage.get()
@@ -39,6 +43,12 @@ export function StatusPageEditor() {
                     setTitle(res.statusPage.title || '');
                     setPublished(!!res.statusPage.published);
                     setDomainIds(res.statusPage.domain_ids || []);
+                    setCustomDomain(res.statusPage.custom_domain || '');
+                    setCustomDomainVerified(!!res.statusPage.custom_domain_verified_at);
+                    // The token is a public DNS value (it ships in a TXT
+                    // record), so the GET returns it too — the instructions
+                    // must survive a reload while the domain is unverified.
+                    setCustomDomainToken(res.statusPage.custom_domain_token || res.customDomainToken || null);
                 } else {
                     // First run: suggest a slug from the workspace name.
                     setSlug((workspace?.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60));
@@ -66,8 +76,11 @@ export function StatusPageEditor() {
                 title,
                 published,
                 domain_ids: domainIds,
+                custom_domain: customDomain.trim() || null,
             });
             setSlug(res.statusPage.slug);
+            setCustomDomainVerified(!!res.statusPage.custom_domain_verified_at);
+            if (res.customDomainToken) setCustomDomainToken(res.customDomainToken);
             toast.success(t('status.editor.saved', { url: `/status/${res.statusPage.slug}` }));
         } catch (err) {
             toast.error(err.message || t('status.editor.saveFailed'));
@@ -148,6 +161,59 @@ export function StatusPageEditor() {
                             </div>
                         )}
                         <p className="text-[0.8rem] text-muted-foreground">{t('status.editor.domainsHelp')}</p>
+                    </div>
+
+                    <div className="space-y-2">
+                        <Label htmlFor="status-custom-domain">{t('status.editor.customDomain')}</Label>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <Input
+                                id="status-custom-domain"
+                                dir="ltr"
+                                className="w-64 font-mono text-[0.8rem]"
+                                placeholder="status.clientname.com"
+                                value={customDomain}
+                                onChange={(e) => setCustomDomain(e.target.value.toLowerCase().replace(/[^a-z0-9.-]/g, ''))}
+                                disabled={!canEdit}
+                            />
+                            {customDomain && (
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    size="sm"
+                                    disabled={verifying || !canEdit}
+                                    onClick={async () => {
+                                        setVerifying(true);
+                                        try {
+                                            const res = await api.statusPage.verifyDomain();
+                                            if (res.verified) {
+                                                setCustomDomainVerified(true);
+                                                toast.success(t('status.editor.verified'));
+                                            } else {
+                                                toast.error(t('errors.statusPage.notVerified'));
+                                            }
+                                        } catch (err) {
+                                            toast.error(err.message || t('errors.statusPage.verifyFailed'));
+                                        } finally {
+                                            setVerifying(false);
+                                        }
+                                    }}
+                                >
+                                    {verifying ? t('common.saving') : t('status.editor.verify')}
+                                </Button>
+                            )}
+                        </div>
+                        <p className="text-[0.8rem] text-muted-foreground">{t('status.editor.customDomainHelp')}</p>
+                        {customDomain && !customDomainVerified && customDomainToken && (
+                            <div className="border border-status-warning bg-status-warning/10 p-3">
+                                <p className="text-[0.8rem] text-foreground">{t('status.editor.dnsInstructions')}</p>
+                                <code dir="ltr" className="mt-2 block overflow-x-auto bg-background px-2 py-1 font-mono text-[0.75rem] text-foreground">
+                                    _sentinel-verify.{customDomain} TXT "{customDomainToken}"
+                                </code>
+                            </div>
+                        )}
+                        {customDomainVerified && (
+                            <p className="text-[0.8rem] text-status-healthy">{t('status.editor.domainVerified')}</p>
+                        )}
                     </div>
 
                     <label className="flex cursor-pointer items-center gap-3">

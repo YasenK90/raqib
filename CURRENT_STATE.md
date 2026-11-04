@@ -178,7 +178,7 @@ detection, maintenance windows, alert preferences, and the worker heartbeat. Wha
 
 ## Schema
 
-Canonical: **`supabase/migrations/`** — `00000000000001_base_schema.sql`, `…02_notification_read_tracking.sql`, `…03_grants.sql`, `…04_fix_rls_recursion.sql`, `…05_incident_lifecycle.sql`, `…06_content_baseline.sql`, `…07_alert_suppression.sql`, `…08_billing_integrity.sql`, `…09_invite_token_hash.sql`, `…10_query_indexes.sql`, `…11_incident_escalation.sql`, `…12_alert_channels.sql`, `…13_dns_baseline.sql`, `…14_whois_monitor.sql`, `…15_webhook_channel.sql`, `…16_status_pages.sql`, `…17_api_keys.sql`, `…18_oncall_schedules.sql`, `…19_heartbeats.sql`.
+Canonical: **`supabase/migrations/`** — `00000000000001_base_schema.sql`, `…02_notification_read_tracking.sql`, `…03_grants.sql`, `…04_fix_rls_recursion.sql`, `…05_incident_lifecycle.sql`, `…06_content_baseline.sql`, `…07_alert_suppression.sql`, `…08_billing_integrity.sql`, `…09_invite_token_hash.sql`, `…10_query_indexes.sql`, `…11_incident_escalation.sql`, `…12_alert_channels.sql`, `…13_dns_baseline.sql`, `…14_whois_monitor.sql`, `…15_webhook_channel.sql`, `…16_status_pages.sql`, `…17_api_keys.sql`, `…18_oncall_schedules.sql`, `…19_heartbeats.sql`, `…20_status_page_subscribers.sql`, `…21_subscribe_double_opt_in.sql`, `…24_billing_cycle.sql`, `…25_status_page_domains.sql`.
 
 Tables (10): `workspaces`, `memberships`, `groups`, `domains`, `incident_logs`, `invoices`, `invitations`, `audit_logs`, `profiles`, `maintenance_windows`.
 
@@ -1090,3 +1090,50 @@ extends the period 365 days for annual, and the renewal cron charges and
 extends cycle-aware. The Billing page gains a Monthly/Annual toggle with
 per-cycle price display. Legacy 2-part references (all existing invoices)
 continue to parse as monthly.
+
+### Phase 2 (round 2) — Custom-domain status pages (2026-11-04)
+
+A workspace can now serve its public status page from its own hostname.
+**Migration 25** adds `status_pages.custom_domain` (globally unique),
+`custom_domain_verified_at` and `custom_domain_token`, plus a partial index
+over published+verified domains for the lookup paths.
+
+**Ownership proof.** `src/lib/domainVerify.js` — CNAME at the app host OR a
+TXT record `_sentinel-verify.<domain>` carrying `sentinel-verify=<token>`,
+both through the OS resolver with a 5s timeout. Absence returns
+`{ verified: false }` — "not yet" is the normal state while records
+propagate, not an error. The losing timeout side is cleared (no dangling
+handles).
+
+**Routes.** `GET /api/public/domain-check` is the Caddy on-demand-TLS ask
+endpoint (200 iff published+verified custom domain) — without it, any
+hostname pointed at the server could burn ACME rate limits for the whole IP.
+`GET /api/public/status/by-host/:hostname` resolves a page by custom domain;
+it and the by-slug route now share one `buildPublicStatusPayload` helper, so
+curation, uptime series, maintenance windows and integrity stay shape-
+identical across both surfaces (the by-host route previously drifted: no
+uptime, no domain curation, no maintenance). `POST
+/status-page/custom-domain/verify` is the owner/admin DNS-proof check. The
+PUT only regenerates the token and resets verification when the domain VALUE
+changes — the editor sends the field on every save, and rotating an
+unchanged domain's token would silently de-verify it. The GET returns the
+stored token (it ships in a public TXT record, so it is not a secret), which
+keeps the DNS instructions visible across reloads while unverified.
+
+**Frontend.** The Settings editor gains the custom-domain section (input,
+TXT instructions, verify button, verified badge). The SPA detects a custom
+hostname at build time via `VITE_APP_DOMAIN` (bare hostname, no scheme/port;
+unset in dev = every host is the app host) and renders the status page
+by-host at `/` instead of the landing. Subscribe still targets the slug
+endpoint — the by-host payload carries `page.slug`.
+
+**TLS.** The Caddyfile gains the `on_demand_tls { ask … }` block and a
+catch-all `https://` site that proxies API+SPA for custom hostnames;
+certificates are issued only after the ask endpoint approves the hostname.
+
+**Ops wiring.** The frontend Dockerfile and compose/deploy pipelines pass
+`VITE_APP_DOMAIN` (= `APP_DOMAIN`); DEPLOYMENT.md documents the operator
+flow. Tests: `tests/unit/domainVerify.test.js` (6 — CNAME/TXT/absence/
+mismatch/timeout) and status-pages integration coverage for by-host parity,
+domain-check allow/deny, PUT token semantics (set/clear/unchanged/changed)
+and the verify route (22 in the file, 496 backend total).

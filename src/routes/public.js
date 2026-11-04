@@ -18,6 +18,12 @@ const { requireAuth, requireWorkspace, requireRole } = require('../middleware/au
 const { rateLimiter } = require('../middleware/rateLimiter');
 const { computeUptimeDays, uptimeAverage } = require('../lib/uptime');
 const { scoreForDomain } = require('../lib/integrityScore');
+const dns = require('dns');
+const { promisify } = require('util');
+const domainResolver = new dns.Resolver();
+domainResolver.setServers(dns.getServers());
+const resolveHost = promisify(domainResolver.resolveCname.bind(domainResolver));
+const { verifyDomainOwnership } = require('../lib/domainVerify');
 const { logger } = require('../config/logger');
 const { t } = require('../i18n');
 
@@ -68,11 +74,163 @@ async function sendConfirmationEmail({ to, slug, title, confirmUrl }) {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/;
+// A custom domain: lowercase hostname, at least one dot, no scheme/path.
+const CUSTOM_DOMAIN_RE = /^(?!-)[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})+$/;
+
+function getAppHost() {
+    return (process.env.APP_DOMAIN || '').replace(/^https?:\/\//, '').replace(/\.$/, '').toLowerCase();
+}
 const UPTIME_DAYS = 30;
 const PUBLIC_INCIDENT_DAYS = 90;
 
 // ── Public endpoint ─────────────────────────────────────────────────────────
 
+// GET /api/public/domain-check?domain=… — Caddy on_demand_tls ask endpoint.
+// 200 = a published page owns this verified domain (issue the certificate);
+// 403 = do not. Deliberately unauthenticated (Caddy calls it pre-TLS) and
+// cheap: one indexed lookup, no joins.
+router.get('/public/domain-check', async (req, res) => {
+    try {
+        const domain = String(req.query.domain || '').toLowerCase().replace(/\.$/, '');
+        if (!CUSTOM_DOMAIN_RE.test(domain)) return res.status(403).json({ error: 'Forbidden' });
+
+        const { data } = await supabaseAdmin
+            .from('status_pages')
+            .select('id')
+            .eq('custom_domain', domain)
+            .eq('published', true)
+            .not('custom_domain_verified_at', 'is', null)
+            .maybeSingle();
+
+        return data ? res.status(200).json({ ok: true }) : res.status(403).json({ error: 'Forbidden' });
+    } catch (err) {
+        log.error({ err }, 'Domain-check error');
+        return res.status(403).json({ error: 'Forbidden' });
+    }
+});
+
+// ── Shared public payload builder ───────────────────────────────────────────
+// Both public surfaces (by-slug and by-host) render from the same SPA
+// component, so their payloads must stay shape-identical: curation filter,
+// uptime series, maintenance windows, integrity — everything added to one
+// surface is added here, once. Strict allowlist: nothing workspace-internal
+// (no ids beyond the domain's, no screenshots, no subscriber data).
+async function buildPublicStatusPayload(page) {
+    // Domain selection: an empty array means "every active domain".
+    let domainQuery = supabaseAdmin
+        .from('domains')
+        .select('id, url, last_status, last_checked_at, is_active, ssl_expiry_at, dns_baseline, whois_baseline')
+        .eq('workspace_id', page.workspace_id)
+        .eq('is_active', true)
+        .order('url');
+    if (page.domain_ids && page.domain_ids.length > 0) {
+        domainQuery = domainQuery.in('id', page.domain_ids);
+    }
+    const { data: domains } = await domainQuery;
+    const domainList = domains || [];
+
+    const since = new Date();
+    since.setDate(since.getDate() - UPTIME_DAYS);
+
+    const since90 = new Date();
+    since90.setDate(since90.getDate() - PUBLIC_INCIDENT_DAYS);
+
+    const domainIds = domainList.map(d => d.id);
+
+    // Maintenance windows ride along for the banner.
+    const { data: windows } = await supabaseAdmin
+        .from('maintenance_windows')
+        .select('name, recurrence, starts_at, ends_at, start_time, end_time, timezone')
+        .eq('workspace_id', page.workspace_id)
+        .eq('is_active', true);
+
+    // Incidents + uptime history in parallel — both public-safe projections.
+    const [incidentsRes, uptimeRes] = await Promise.all([
+        domainIds.length > 0
+            ? supabaseAdmin
+                .from('incident_logs')
+                .select('type, severity, status, created_at, resolved_at, domain_id')
+                .in('domain_id', domainIds)
+                .gte('created_at', since90.toISOString())
+                .order('created_at', { ascending: false })
+                .limit(100)
+            : Promise.resolve({ data: [] }),
+        domainIds.length > 0
+            ? supabaseAdmin
+                .from('incident_logs')
+                .select('created_at, resolved_at, domain_id')
+                .in('domain_id', domainIds)
+                .eq('type', 'downtime')
+                .gte('created_at', since.toISOString())
+                .order('created_at', { ascending: true })
+            : Promise.resolve({ data: [] }),
+    ]);
+
+    const domainUrl = Object.fromEntries(domainList.map(d => [d.id, d.url]));
+
+    // Per-domain uptime series from the shared implementation.
+    const incidentsByDomain = {};
+    for (const inc of uptimeRes.data || []) {
+        (incidentsByDomain[inc.domain_id] = incidentsByDomain[inc.domain_id] || []).push(inc);
+    }
+
+    const allByDomain = {};
+    for (const inc of incidentsRes.data || []) {
+        (allByDomain[inc.domain_id] = allByDomain[inc.domain_id] || []).push(inc);
+    }
+
+    const domainStatuses = domainList.map(d => {
+        const days = computeUptimeDays(incidentsByDomain[d.id] || []);
+        return {
+            id: d.id,
+            url: d.url,
+            status: d.last_status || 'pending',
+            lastCheckedAt: d.last_checked_at,
+            uptime30d: uptimeAverage(days),
+            uptimeByDay: days.map(({ date, uptime }) => ({ date, uptime })),
+            integrity: {
+                score: scoreForDomain(d, allByDomain[d.id] || []).score,
+                version: 1,
+            },
+        };
+    });
+
+    // Public-safe incidents: no details, no screenshots, no internal ids.
+    const incidents = (incidentsRes.data || []).map(inc => ({
+        domainUrl: domainUrl[inc.domain_id] || null,
+        type: inc.type,
+        severity: inc.severity,
+        status: inc.status,
+        createdAt: inc.created_at,
+        resolvedAt: inc.resolved_at,
+    }));
+
+    const openCount = incidents.filter(i => i.status !== 'resolved').length;
+
+    return {
+        page: { slug: page.slug, title: page.title || page.slug },
+        generatedAt: new Date().toISOString(),
+        summary: {
+            overall: openCount > 0 || domainStatuses.some(d => d.status === 'down' || d.status === 'defaced')
+                ? 'degraded'
+                : 'operational',
+            openIncidents: openCount,
+        },
+        domains: domainStatuses,
+        incidents,
+        maintenance: (windows || []).map(w => ({
+            name: w.name,
+            recurrence: w.recurrence,
+            startsAt: w.starts_at,
+            endsAt: w.ends_at,
+            startTime: w.start_time,
+            endTime: w.end_time,
+            timezone: w.timezone,
+        })),
+    };
+}
+
+// GET /api/public/status/:slug — the canonical surface at /status/:slug.
 router.get('/public/status/:slug', rateLimiter('standard', 'public-status'), async (req, res) => {
     try {
         const { slug } = req.params;
@@ -91,128 +249,39 @@ router.get('/public/status/:slug', rateLimiter('standard', 'public-status'), asy
             return res.status(404).json({ error: 'NotFound' });
         }
 
-        // Domain selection: an empty array means "every active domain".
-        let domainQuery = supabaseAdmin
-            .from('domains')
-            .select('id, url, last_status, last_checked_at, is_active, ssl_expiry_at, dns_baseline, whois_baseline')
-            .eq('workspace_id', page.workspace_id)
-            .eq('is_active', true)
-            .order('url');
-        if (page.domain_ids && page.domain_ids.length > 0) {
-            domainQuery = domainQuery.in('id', page.domain_ids);
-        }
-        const { data: domains } = await domainQuery;
-        const domainList = domains || [];
-
-        const since = new Date();
-        since.setDate(since.getDate() - UPTIME_DAYS);
-
-        const since90 = new Date();
-        since90.setDate(since90.getDate() - PUBLIC_INCIDENT_DAYS);
-
-        const domainIds = domainList.map(d => d.id);
-
-        // Maintenance windows + subscriber count ride along for the banner.
-        const { data: windows } = await supabaseAdmin
-            .from('maintenance_windows')
-            .select('name, recurrence, starts_at, ends_at, start_time, end_time, timezone')
-            .eq('workspace_id', page.workspace_id)
-            .eq('is_active', true);
-
-        // Incidents + uptime history in parallel — both public-safe projections.
-        const [incidentsRes, uptimeRes] = await Promise.all([
-            domainIds.length > 0
-                ? supabaseAdmin
-                    .from('incident_logs')
-                    .select('type, severity, status, created_at, resolved_at, domain_id')
-                    .in('domain_id', domainIds)
-                    .gte('created_at', since90.toISOString())
-                    .order('created_at', { ascending: false })
-                    .limit(100)
-                : Promise.resolve({ data: [] }),
-            domainIds.length > 0
-                ? supabaseAdmin
-                    .from('incident_logs')
-                    .select('created_at, resolved_at, domain_id')
-                    .in('domain_id', domainIds)
-                    .eq('type', 'downtime')
-                    .gte('created_at', since.toISOString())
-                    .order('created_at', { ascending: true })
-                : Promise.resolve({ data: [] }),
-        ]);
-
-        const domainUrl = Object.fromEntries(domainList.map(d => [d.id, d.url]));
-
-        // Per-domain uptime series from the shared implementation.
-        const incidentsByDomain = {};
-        for (const inc of uptimeRes.data || []) {
-            (incidentsByDomain[inc.domain_id] = incidentsByDomain[inc.domain_id] || []).push(inc);
-        }
-
-        const allByDomain = {};
-        for (const inc of incidentsRes.data || []) {
-            (allByDomain[inc.domain_id] = allByDomain[inc.domain_id] || []).push(inc);
-        }
-
-        const domainStatuses = domainList.map(d => {
-            const days = computeUptimeDays(incidentsByDomain[d.id] || []);
-            return {
-                id: d.id,
-                url: d.url,
-                status: d.last_status || 'pending',
-                lastCheckedAt: d.last_checked_at,
-                uptime30d: uptimeAverage(days),
-                uptimeByDay: days.map(({ date, uptime }) => ({ date, uptime })),
-                integrity: {
-                    score: scoreForDomain(d, allByDomain[d.id] || []).score,
-                    version: 1,
-                },
-            };
-        });
-
-        // Integrity per domain: 90-day incidents (all types) are exactly the
-        // open-incident + change-detection inputs the score needs.
-        // Public-safe incidents: no details, no screenshots, no internal ids.
-        const incidents = (incidentsRes.data || []).map(inc => ({
-            domainUrl: domainUrl[inc.domain_id] || null,
-            type: inc.type,
-            severity: inc.severity,
-            status: inc.status,
-            createdAt: inc.created_at,
-            resolvedAt: inc.resolved_at,
-        }));
-
-        const openCount = incidents.filter(i => i.status !== 'resolved').length;
-
         res.set('Cache-Control', 'public, max-age=30');
-
-        return res.status(200).json({
-            page: { slug: page.slug, title: page.title || null },
-            generatedAt: new Date().toISOString(),
-            summary: {
-                overall: openCount > 0 || domainStatuses.some(d => d.status === 'down' || d.status === 'defaced')
-                    ? 'degraded'
-                    : 'operational',
-                openIncidents: openCount,
-            },
-            domains: domainStatuses,
-            incidents,
-            maintenance: (windows || []).map(w => ({
-                name: w.name,
-                recurrence: w.recurrence,
-                startsAt: w.starts_at,
-                endsAt: w.ends_at,
-                startTime: w.start_time,
-                endTime: w.end_time,
-                timezone: w.timezone,
-            })),
-        });
+        return res.status(200).json(await buildPublicStatusPayload(page));
     } catch (err) {
         log.error({ err, slug: req.params.slug }, 'Public status page error');
         return res.status(500).json({ error: 'Internal Server Error' });
     }
 });
+// GET /api/public/status/by-host/:hostname — custom-domain variant of the
+// by-slug route (the SPA on a custom hostname calls this; the path is '/').
+// Same payload builder, same rate limiter, same allowlist — only the page
+// lookup differs: published AND DNS-verified, resolved by custom_domain.
+router.get('/public/status/by-host/:hostname', rateLimiter('standard', 'public-status'), async (req, res) => {
+    try {
+        const hostname = String(req.params.hostname || '').toLowerCase().replace(/\.$/, '');
+        if (!CUSTOM_DOMAIN_RE.test(hostname)) return res.status(404).json({ error: 'NotFound' });
 
+        const { data: page } = await supabaseAdmin
+            .from('status_pages')
+            .select('id, workspace_id, slug, title, domain_ids')
+            .eq('custom_domain', hostname)
+            .eq('published', true)
+            .not('custom_domain_verified_at', 'is', null)
+            .maybeSingle();
+
+        if (!page) return res.status(404).json({ error: 'NotFound' });
+
+        res.set('Cache-Control', 'public, max-age=30');
+        return res.status(200).json(await buildPublicStatusPayload(page));
+    } catch (err) {
+        log.error({ err, host: req.params.hostname }, 'Status by-host error');
+        return res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
 // ── Subscribe — visitors opt in to incident notifications (email v1) ───────
 // Rate limited strictly (public write surface); duplicates are a silent
 // success so the endpoint cannot be used to enumerate existing subscribers.
@@ -345,7 +414,7 @@ router.get('/status-page', rateLimiter('standard'), async (req, res) => {
     try {
         const { data } = await supabaseAdmin
             .from('status_pages')
-            .select('slug, title, published, domain_ids')
+            .select('slug, title, published, domain_ids, custom_domain, custom_domain_verified_at, custom_domain_token')
             .eq('workspace_id', req.workspace.id)
             .maybeSingle();
 
@@ -394,10 +463,40 @@ router.put('/status-page', rateLimiter('strict', 'status-page'), requireRole('ow
         if (published !== undefined) patch.published = Boolean(published);
         if (domain_ids !== undefined) patch.domain_ids = domain_ids;
 
+        // Custom domain: the shape is validated here; ownership is proven by
+        // the verify route. Verification state and the TXT token only reset
+        // when the value actually CHANGES — the editor sends the field on
+        // every save, and re-generating an unchanged domain's token would
+        // silently de-verify it and break its DNS record.
+        let customDomainReset = false;
+        if (req.body?.custom_domain !== undefined) {
+            const cd = typeof req.body.custom_domain === 'string'
+                ? req.body.custom_domain.trim().toLowerCase().replace(/\.$/, '')
+                : null;
+            if (cd && !CUSTOM_DOMAIN_RE.test(cd)) {
+                return res.status(400).json({
+                    error: 'InvalidCustomDomain',
+                    message: t('errors.statusPage.invalidCustomDomain', req.locale)
+                });
+            }
+            const { data: existing } = await supabaseAdmin
+                .from('status_pages')
+                .select('custom_domain')
+                .eq('workspace_id', req.workspace.id)
+                .maybeSingle();
+
+            if ((existing?.custom_domain || null) !== (cd || null)) {
+                customDomainReset = true;
+                patch.custom_domain = cd || null;
+                patch.custom_domain_verified_at = null;
+                patch.custom_domain_token = cd ? crypto.randomBytes(16).toString('hex') : null;
+            }
+        }
+
         const { data: page, error } = await supabaseAdmin
             .from('status_pages')
             .upsert({ workspace_id: req.workspace.id, ...patch }, { onConflict: 'workspace_id' })
-            .select('slug, title, published, domain_ids')
+            .select('slug, title, published, domain_ids, custom_domain, custom_domain_verified_at, custom_domain_token')
             .single();
 
         if (error) {
@@ -414,7 +513,15 @@ router.put('/status-page', rateLimiter('strict', 'status-page'), requireRole('ow
 
         log.info({ workspaceId: req.workspace.id, slug: page.slug, published: page.published }, 'Status page saved');
 
-        return res.status(200).json({ statusPage: page });
+        // Surface the TXT token only when a custom domain was just set or
+        // changed (verification needs it in DNS); the GET returns the
+        // stored token otherwise.
+        const token = customDomainReset ? (page.custom_domain_token || null) : undefined;
+
+        return res.status(200).json({
+            statusPage: page,
+            ...(token ? { customDomainToken: token } : {})
+        });
     } catch (err) {
         log.error({ err }, 'Status page save error');
         return res.status(500).json({
@@ -424,4 +531,58 @@ router.put('/status-page', rateLimiter('strict', 'status-page'), requireRole('ow
     }
 });
 
+// POST /api/status-page/custom-domain/verify — DNS ownership proof. The
+// workspace proves it controls the custom hostname (CNAME at the app host or
+// a _sentinel-verify TXT carrying the page token) before the domain is marked
+// verified — which is also what the Caddy ask endpoint requires before it
+// will let a certificate be issued for the hostname.
+router.post('/status-page/custom-domain/verify', rateLimiter('standard', 'custom-domain-verify'), requireRole('owner', 'admin'), async (req, res) => {
+    try {
+        const { data: sp } = await supabaseAdmin
+            .from('status_pages')
+            .select('id, slug, custom_domain, custom_domain_token, custom_domain_verified_at')
+            .eq('workspace_id', req.workspace.id)
+            .maybeSingle();
+
+        if (!sp?.custom_domain || !sp.custom_domain_token) {
+            return res.status(400).json({
+                error: 'NoCustomDomain',
+                message: t('errors.statusPage.noCustomDomain', req.locale)
+            });
+        }
+
+        const result = await verifyDomainOwnership({
+            domain: sp.custom_domain,
+            appHost: getAppHost(),
+            token: sp.custom_domain_token,
+        });
+
+        if (!result.verified) {
+            return res.status(400).json({
+                error: 'NotVerified',
+                message: t('errors.statusPage.notVerified', req.locale),
+                method: null
+            });
+        }
+
+        const now = new Date().toISOString();
+        await supabaseAdmin
+            .from('status_pages')
+            .update({ custom_domain_verified_at: now })
+            .eq('id', sp.id);
+
+        log.info({ workspaceId: req.workspace.id, domain: sp.custom_domain, method: result.method },
+            'Custom domain verified via DNS');
+
+        return res.status(200).json({ verified: true, method: result.method, verifiedAt: now });
+    } catch (err) {
+        log.error({ err }, 'Custom domain verify error');
+        return res.status(500).json({
+            error: 'VerificationFailed',
+            message: t('errors.statusPage.verifyFailed', req.locale)
+        });
+    }
+});
+
 module.exports = router;
+

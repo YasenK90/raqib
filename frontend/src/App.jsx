@@ -39,6 +39,19 @@ const AuthCallbackPage = lazyPage(() => import('./pages/AuthCallback').then((m) 
 const AcceptInvitePage = lazyPage(() => import('./pages/AcceptInvite').then((m) => ({ default: m.AcceptInvite })));
 const PublicStatusPage = lazyPage(() => import('./pages/status/PublicStatusPage').then((m) => ({ default: m.PublicStatusPage })));
 
+// Root-route host detection: on a custom status-page hostname
+// (status.clientname.com) the SPA's root path IS that workspace's public
+// status page, not the marketing landing. The app host is baked in at build
+// time (VITE_APP_DOMAIN — bare hostname, no scheme or port); any other
+// hostname resolves through the backend's by-host lookup. With the variable
+// unset (local dev) every host is treated as the app host, so dev roots keep
+// rendering the landing and never hit the by-host endpoint.
+function RootRoute() {
+    const appHost = import.meta.env.VITE_APP_DOMAIN;
+    const isAppHost = !appHost || window.location.hostname === appHost;
+    return isAppHost ? <Landing /> : <PublicStatusPage byHost />;
+}
+
 // Protected pages
 const Dashboard = lazyPage(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })));
 const Domains = lazyPage(() => import('./pages/Domains').then((m) => ({ default: m.Domains })));
@@ -67,7 +80,7 @@ export default function App() {
           <RouteProgress />
           <Routes>
             {/* Public Routes */}
-            <Route path="/" element={<Landing />} />
+            <Route path="/" element={<RootRoute />} />
             <Route path="/login" element={LoginPage} />
             <Route path="/signup" element={SignupPage} />
             <Route path="/forgot-password" element={ForgotPasswordPage} />
