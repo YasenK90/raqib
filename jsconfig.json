@@ -1,0 +1,20 @@
+{
+    "compilerOptions": {
+        "checkJs": true,
+        "noEmit": true,
+        "allowJs": true,
+        "target": "ES2022",
+        "module": "preserve",
+        "moduleResolution": "bundler",
+        "resolveJsonModule": true
+    },
+    "include": [
+        "src/lib/integrityScore.js",
+        "src/lib/uptime.js",
+        "src/lib/validate.js"
+    ],
+    "exclude": [
+        "node_modules",
+        "frontend"
+    ]
+}

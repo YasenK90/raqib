@@ -1,7 +1,7 @@
 module.exports = {
     testEnvironment: 'node',
     clearMocks: true,
-    collectCoverage: true,
+    collectCoverage: false,
     coverageDirectory: 'coverage',
     testMatch: [
         '**/tests/**/*.test.js'

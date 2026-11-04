@@ -8,6 +8,7 @@
 // CI pay nothing. Metrics use prom-client and are served at /metrics.
 // ============================================================================
 
+/** @type {typeof import('@sentry/node') | null} */
 let Sentry = null;
 try {
     // Optional dependency: the app runs fully without it (CI, local dev).
@@ -16,6 +17,7 @@ try {
     // not installed — observability falls back to logs only
 }
 
+/** @type {typeof import('prom-client') | null} */
 let client = null;
 try {
     client = require('prom-client');
@@ -30,6 +32,9 @@ const histograms = {};
 /**
  * Initialize Sentry. Call once, first thing in server.js / processor.js.
  */
+/**
+ * @param {{ serviceName: string }} opts
+ */
 function initObservability({ serviceName }) {
     if (!Sentry || !process.env.SENTRY_DSN) return;
 
@@ -43,6 +48,10 @@ function initObservability({ serviceName }) {
 }
 
 /** Capture an exception without throwing when Sentry is absent. */
+/**
+ * @param {Error} err
+ * @param {Record<string, unknown>} [context]
+ */
 function captureException(err, context = {}) {
     if (Sentry) {
         Sentry.captureException(err, { extra: context });
@@ -50,6 +59,11 @@ function captureException(err, context = {}) {
 }
 
 /** Get-or-create a counter by name. */
+/**
+ * @param {string} name
+ * @param {string} help
+ * @returns {import('prom-client').Counter<string> | null}
+ */
 function counter(name, help) {
     if (!client) return null;
     if (!counters[name]) {
@@ -59,6 +73,11 @@ function counter(name, help) {
 }
 
 /** Get-or-create a histogram by name (with default buckets). */
+/**
+ * @param {string} name
+ * @param {string} help
+ * @returns {import('prom-client').Histogram<string> | null}
+ */
 function histogram(name, help) {
     if (!client) return null;
     if (!histograms[name]) {
@@ -68,6 +87,11 @@ function histogram(name, help) {
 }
 
 /** Increment a counter if the metrics registry exists. Never throws. */
+/**
+ * @param {string} name
+ * @param {string} help
+ * @param {Record<string, string>} [labels]
+ */
 function inc(name, help, labels = {}) {
     try {
         counter(name, help)?.inc(labels);
@@ -75,6 +99,12 @@ function inc(name, help, labels = {}) {
 }
 
 /** Observe a duration in seconds if the histogram exists. Never throws. */
+/**
+ * @param {string} name
+ * @param {string} help
+ * @param {Record<string, string>} labels
+ * @param {number} seconds
+ */
 function observe(name, help, labels, seconds) {
     try {
         histogram(name, help)?.observe(labels, seconds);

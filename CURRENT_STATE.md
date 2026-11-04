@@ -1036,3 +1036,44 @@ the stream, the locale-switch refetch semantics were preserved explicitly
 The IntegrityDial got its own component test (tier labels and the
 score/version contract). **471/471 backend, 123/123 frontend** (2 new),
 lint, build, and the browser/CSP gate all green.
+
+### Launch-readiness pass (2026-10-28) — the improvement plan
+
+Three audits (production-readiness, product/UX, code health) drove the
+launch-readiness plan. All four phases built. **476/476 backend tests**
+(3 new suites), **123/123 frontend**, lint, build, and the browser/CSP gate
+green. Migrations 21–22 ship with this code.
+
+**Phase 1 — trust & safety.** Logout actually revokes the session
+(admin.signOut with the caller's token; the dead /refresh route,
+stampSession no-op, cookie-session middleware, and refresh_token response
+fields are all gone). Email verification enforced at signup: no
+auto-signin, the page shows a verify-email notice, and dispatch skips the
+email channel for unverified owner addresses (lookup errors fail open —
+transient blips must not mute alerts). Heartbeat ping rate-limited; v1 API
+rate limit keyed per API key (keyBy option in rateLimiter.js) instead of
+per IP; status-page subscribe is now double opt-in with one-click
+unsubscribe (migration 21); login lockout (5 failures → 15 min, audit-
+logged).
+
+**Phase 2 — operate the product.** Sentry env-gated (@sentry/node in API +
+worker, @sentry/react in the SPA, hidden source maps); `/metrics`
+(Prometheus: HTTP duration/status, queue gauges, heartbeat age, alert
+outcomes); self-alerting worker cron (queue backlog ≥3 cycles or stale
+heartbeat → OPS_EMAIL with cooldown); `scripts/backup.sh` (pg_dump + bucket
+tar + S3 mirror) and `scripts/restore-test.sh`; `deploy.yml` (tag → GHCR by
+SHA → SSH scaffold with health gate, gated on DEPLOY_ENABLED); compose
+hardening (mem limits, log rotation, worker stop_grace 90s); retention now
+prunes resolved incidents and audit_logs past 365 days (migration 22 adds
+the composite index the per-domain uptime queries want).
+
+**Phase 3 — frontend resilience.** ErrorBoundary wrapping the router
+(reload action, Sentry hook); recharts carved out of the vendor chunk
+(~300KB lazy charts chunk); jest coverage off the hot path + `test:coverage`
+script; CI maxWorkers pinned.
+
+**Phase 4 — code health.** `src/lib/validate.js` (isUUID + paginate with
+uniform clamps — fixes admin/billing unbounded-offset drift); oncall route
+N+1 fixed and profiles scans filtered; checkJs on the four documented lib
+modules via `npm run typecheck` (non-blocking CI advisory) — it caught real
+null-narrowing and shape issues in integrityScore.js on the first run.

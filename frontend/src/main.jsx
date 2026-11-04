@@ -1,6 +1,19 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import * as Sentry from '@sentry/react'
 import App from './App.jsx'
+
+// Sentry: no-op without VITE_SENTRY_DSN (local dev, CI). Hidden source maps
+// are uploaded by the deploy pipeline when SENTRY_AUTH_TOKEN is present.
+if (import.meta.env.VITE_SENTRY_DSN) {
+    Sentry.init({
+        dsn: import.meta.env.VITE_SENTRY_DSN,
+        environment: import.meta.env.MODE,
+        release: import.meta.env.VITE_RELEASE || 'dev',
+        tracesSampleRate: 0,
+    })
+    window.Sentry = Sentry
+}
 
 // Fonts — self-hosted via @fontsource (CLAUDE.md §2: imports live ONLY here,
 // never in index.css — CSS @import ordering with tailwindcss is a trap).

@@ -27,9 +27,12 @@ jobs:
         run: npm run lint --if-present
 
       - name: Run tests
-        run: npm test -- --passWithNoTests
+        run: npm test -- --passWithNoTests --maxWorkers=2
         env:
           NODE_ENV: test
+
+      - name: Typecheck (non-blocking — incremental checkJs on src/lib)
+        run: npm run typecheck || echo "typecheck findings are advisory"
 
       - name: Verify server starts
         # Smoke check: confirm server.js loads with no throw. NODE_ENV=test

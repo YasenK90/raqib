@@ -21,7 +21,7 @@ const MS_PER_WEEK = 7 * 24 * 60 * 60 * 1000;
  * Resolve the on-duty member.
  *
  * @param {Object} args
- * @param {Object|null} args.schedule — the workspace's oncall_schedules row
+ * @param {Object|null} args.schedule the oncall_schedules row (enabled, members, starts_at) — untyped from Supabase; runtime guards are the safety
  * @param {Date} [args.now]
  * @returns {{ user_id: string, email: string, whatsapp_number: string|null }|null}
  */

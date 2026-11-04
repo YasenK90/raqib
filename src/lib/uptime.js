@@ -15,11 +15,12 @@ const MINUTES_PER_DAY = 1440;
 /**
  * Compute 30 days of daily uptime from downtime incidents.
  *
- * @param {Array<{created_at: string, resolved_at: string|null}>} incidents — downtime incidents, any order
- * @param {Date} [now] — injectable for tests; open incidents run to this instant
+ * @param {Array<{created_at: string, resolved_at: string|null}>} incidents downtime incidents, any order
+ * @param {Date} [now] injectable for tests; open incidents run to this instant
  * @returns {Array<{date: string, uptime: number, downtime_minutes: number}>} 30 points, oldest first
  */
 function computeUptimeDays(incidents, now = new Date()) {
+    /** @type {Record<string, number>} */
     const downtimeByDay = {};
 
     for (const inc of incidents || []) {
@@ -60,6 +61,10 @@ function computeUptimeDays(incidents, now = new Date()) {
 /**
  * Aggregate a 30-day series to a single headline number (what status pages and
  * reports show as "30-day uptime").
+ */
+/**
+ * @param {Array<{date: string, uptime: number, downtime_minutes: number}>} days
+ * @returns {number}
  */
 function uptimeAverage(days) {
     if (!days || days.length === 0) return 100;

@@ -42,22 +42,22 @@ router.get('/', rateLimiter('standard'), async (req, res) => {
                 .eq('workspace_id', req.workspace.id),
             supabaseAdmin
                 .from('profiles')
-                .select('user_id, whatsapp_number'),
+                .select('user_id, whatsapp_number')
+                .in('user_id', (members || []).map(m => m.user_id)),
         ]);
 
         const profileByUser = Object.fromEntries((profiles || []).map(p => [p.user_id, p]));
 
-        // Member emails come from auth admin (memberships carry only user_id).
-        const memberList = [];
-        for (const m of (members || [])) {
+        // Member emails from auth admin — parallel (was a sequential N+1).
+        const memberList = await Promise.all((members || []).map(async (m) => {
             const { data: userData } = await supabaseAdmin.auth.admin.getUserById(m.user_id);
-            memberList.push({
+            return {
                 user_id: m.user_id,
                 role: m.role,
                 email: userData?.user?.email || null,
                 whatsapp_number: profileByUser[m.user_id]?.whatsapp_number || null,
-            });
-        }
+            };
+        }));
 
         return res.status(200).json({
             schedule: schedule || null,
@@ -77,6 +77,7 @@ router.put('/', rateLimiter('strict', 'oncall'), requireRole('owner', 'admin'), 
     try {
         const { enabled, members, starts_at } = req.body || {};
 
+        let normalizedMembers = null;
         if (members !== undefined) {
             if (!Array.isArray(members) || members.some(m => !m?.user_id || !UUID_RE.test(m.user_id) || typeof m?.email !== 'string')) {
                 return res.status(400).json({
@@ -84,13 +85,15 @@ router.put('/', rateLimiter('strict', 'oncall'), requireRole('owner', 'admin'), 
                     message: t('errors.oncall.invalidMembers', req.locale)
                 });
             }
-            // Denormalize whatsapp from profiles at save time.
+            // Denormalize whatsapp from profiles at save time — filtered to the
+            // submitted members (was a full-table scan).
             const { data: profiles } = await supabaseAdmin
                 .from('profiles')
-                .select('user_id, whatsapp_number');
+                .select('user_id, whatsapp_number')
+                .in('user_id', members.map(m => m.user_id));
             const profileByUser = Object.fromEntries((profiles || []).map(p => [p.user_id, p]));
 
-            var normalizedMembers = members.map(m => ({
+            normalizedMembers = members.map(m => ({
                 user_id: m.user_id,
                 email: m.email.trim().toLowerCase(),
                 whatsapp_number: m.whatsapp_number ?? profileByUser[m.user_id]?.whatsapp_number ?? null,

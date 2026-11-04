@@ -35,11 +35,20 @@ const CHECK_FRESHNESS_WEIGHT = 10;
 
 const DEFACEMENT_WEIGHT = 10;   // defaced = 0 for this component, healthy = full
 
+/**
+ * @param {number} v
+ * @returns {number}
+ */
 function clamp01(v) {
     if (Number.isNaN(v)) return 0;
     return Math.min(1, Math.max(0, v));
 }
 
+/**
+ * @param {number} weight
+ * @param {number} ratio
+ * @returns {number}
+ */
 function componentPoints(weight, ratio) {
     return weight * clamp01(ratio);
 }
@@ -50,14 +59,14 @@ function componentPoints(weight, ratio) {
  * @param {Object} args
  * @param {string|null} args.sslExpiresAt — ISO date of cert expiry
  * @param {string|null} args.domainExpiresAt — ISO date of registration expiry
- * @param {Object|null} args.dnsBaseline — { nameservers: string[] } when observed
- * @param {Object|null} args.whoisBaseline — { registrar, statuses } when observed
+ * @param {{nameservers?: string[]}|null} args.dnsBaseline when observed
+ * @param {{registrar?: string, expiry?: string, statuses?: string[]}|null} args.whoisBaseline when observed
  * @param {boolean} args.dnsChanged — an open dns_change incident exists
  * @param {boolean} args.whoisChanged — an open whois_change incident exists
- * @param {Array<{type: string, status: string}>} args.openIncidents — currently open incidents
+ * @param {Array<{type: string, status: string, severity: string}>} args.openIncidents currently open incidents
  * @param {string|null} args.lastCheckedAt — ISO timestamp of the last check
  * @param {boolean} args.isDefaced — the domain's current status is defaced
- * @param {Date} [args.now] — injectable
+ * @param {Date} [args.now] injectable
  * @returns {{ score: number, version: number, components: Object }}
  */
 function integrityScore(args) {
@@ -74,7 +83,7 @@ function integrityScore(args) {
         : null;
     const sslPts = sslExpiresAt == null
         ? SSL_WEIGHT  // unknown cert is neutral
-        : componentPoints(SSL_WEIGHT, sslDays / SSL_DAYS_MAX);
+        : componentPoints(SSL_WEIGHT, (sslDays ?? 0) / SSL_DAYS_MAX);
 
     // ── Registration headroom ──
     const domainDays = domainExpiresAt
@@ -82,7 +91,7 @@ function integrityScore(args) {
         : null;
     const domainPts = domainExpiresAt == null
         ? DOMAIN_WEIGHT
-        : componentPoints(DOMAIN_WEIGHT, domainDays / DOMAIN_DAYS_MAX);
+        : componentPoints(DOMAIN_WEIGHT, (domainDays ?? 0) / DOMAIN_DAYS_MAX);
 
     // ── DNS / registration stability ──
     // Observed-but-stable earns full points; never-observed is neutral (half);
@@ -93,16 +102,17 @@ function integrityScore(args) {
     // ── Open incidents ──
     // Each open incident costs a share, worst types first; defacement/downtime
     // hurt more than an informational SSL warning.
+    /** @type {Record<string, number>} */
     const SEVERITY_COST = { critical: 0.5, high: 0.35, medium: 0.2, low: 0.1 };
     const open = (openIncidents || []).filter(i => i.status !== 'resolved');
     const openCost = open.reduce((acc, i) => acc + (SEVERITY_COST[i.severity] ?? 0.2), 0);
     const incidentPts = OPEN_INCIDENT_WEIGHT * clamp01(1 - openCost);
 
     // ── Check freshness ──
-    const ageMinutes = lastCheckedAt
+    const ageMinutes = lastCheckedAt != null
         ? Math.max(0, (now.getTime() - new Date(lastCheckedAt).getTime()) / 60000)
         : null;
-    const freshPts = lastCheckedAt == null
+    const freshPts = ageMinutes == null
         ? CHECK_FRESHNESS_WEIGHT
         : componentPoints(CHECK_FRESHNESS_WEIGHT, 1 - ageMinutes / CHECK_FRESHNESS_MAX);
 
@@ -136,9 +146,8 @@ function integrityScore(args) {
  * (snake_case columns) plus its incident rows. Derives every argument
  * integrityScore needs, so surfaces don't repeat the derivation.
  *
- * @param {Object} domainRow — ssl_expiry_at, dns_baseline, whois_baseline,
- *                             last_checked_at, last_status
- * @param {Array<{type: string, status: string, severity: string}>} incidents — the domain's incidents (any window)
+ * @param {{ssl_expiry_at?: string, dns_baseline?: {nameservers?: string[]}|null, whois_baseline?: {registrar?: string, expiry?: string}|null, last_checked_at?: string, last_status?: string}} domainRow
+ * @param {Array<{type: string, status: string, severity: string}>} incidents the domain's incidents (any window)
  * @param {Date} [now]
  */
 function scoreForDomain(domainRow, incidents = [], now = new Date()) {

@@ -8,6 +8,7 @@ import { Layout } from './components/Layout';
 // Sanctioned additive line (CLAUDE.md v2.2 Principle 2 exception):
 // cosmetic route-transition bar, runs on auth + app routes. No logic changed.
 import { RouteProgress } from './components/RouteProgress';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { Landing } from './pages/landing/Landing';
 
 // ── Route-level code splitting ──────────────────────────────────────────────
@@ -58,6 +59,7 @@ const AdminIncidents = lazyPage(() => import('./pages/admin/AdminIncidents').the
 
 export default function App() {
   return (
+    <ErrorBoundary>
     <ThemeProvider>
       <AuthProvider>
       <LocaleProvider>
@@ -102,5 +104,6 @@ export default function App() {
       </LocaleProvider>
       </AuthProvider>
     </ThemeProvider>
+    </ErrorBoundary>
   );
 }
