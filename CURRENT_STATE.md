@@ -1196,3 +1196,26 @@ now returns them and the UI renders Delivered (timestamp on hover), the
 suppression reason as a badge (maintenance window / quiet hours / below
 severity / channel disabled / no channel configured, en+ar), or an em dash
 for no attempt yet.
+
+### Phase 5 (round 2) — Playwright E2E scaffold (2026-11-04)
+
+The unit/integration suites mock Supabase; this is the only suite that
+exercises auth → session → workspace → page render against real services.
+`@playwright/test` at the repo root (`npm run test:e2e`), config gated on
+`E2E_BASE_URL` — every test self-skips without it, so CI runs the new `e2e`
+job only when the repo variable points at a running stack, and a local run
+never trips over it.
+
+Three projects: `setup` logs in once through the real form and saves the
+session to `e2e/.auth/user.json` (only when `E2E_EMAIL`/`E2E_PASSWORD` are
+set — use a throwaway account, never a production workspace), `public` runs
+the no-session specs (landing renders, login form present + empty-submit
+stays put, unknown status slug shows not-found, CSP header actually served),
+`authed` runs the core-loop specs against the saved session (dashboard,
+domains, incidents toolbar incl. the CSV button, settings editor section).
+
+Browser: bundled Chromium normally; `E2E_BROWSER_PATH` selects a system
+Chromium-based binary (the dev box has no bundled browsers — Brave works:
+`E2E_BROWSER_PATH=/opt/brave-bin/brave`). The public specs were smoke-run
+against the built SPA through Brave: selectors, SPA fallback routing and the
+project wiring all verified; CI failure traces upload as artifacts.

@@ -58,3 +58,5 @@ litellm.yaml
 .omc/
 .mcp.json
 .zcode/
+e2e/.auth/
+test-results/

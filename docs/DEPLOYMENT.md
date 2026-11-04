@@ -542,6 +542,18 @@ tier. Two things Supabase does **not** cover:
 The `redis_data` volume holds only queue state and rate-limit counters; it is
 safe to lose.
 
+### End-to-end tests against this stack
+
+The E2E suite (`npm run test:e2e` at the repo root) runs against a REAL
+stack — this one, ideally a staging copy. Set `E2E_BASE_URL` (repo variable
+or env) and, for the authenticated specs, `E2E_EMAIL`/`E2E_PASSWORD` of a
+**throwaway account on that stack** — never a production workspace. CI's
+`e2e` job runs automatically once the `E2E_BASE_URL` repo variable exists.
+
+```bash
+E2E_BASE_URL=https://app.yourdomain.com npm run test:e2e
+```
+
 ### Known operational gaps
 
 These are real and worth knowing before customers hit them:
