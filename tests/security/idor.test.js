@@ -78,8 +78,7 @@ jest.mock('../../src/middleware/auth', () => {
             }
             next();
         },
-        stampSession: jest.fn(),
-        computeFingerprint: jest.fn(),
+            computeFingerprint: jest.fn(),
     };
 });
 

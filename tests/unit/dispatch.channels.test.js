@@ -17,6 +17,14 @@ const mockUpdatePatches = [];
 
 jest.mock('../../src/config/supabase', () => ({
     supabaseAdmin: {
+        auth: {
+            admin: {
+                getUserByEmail: jest.fn().mockResolvedValue({
+                    data: { user: { id: 'usr_1', email_confirmed_at: '2026-01-01T00:00:00Z' } },
+                    error: null,
+                }),
+            },
+        },
         from: jest.fn((table) => {
             const chain = {
                 select: jest.fn(() => chain),
@@ -26,6 +34,8 @@ jest.mock('../../src/config/supabase', () => ({
                 maybeSingle: jest.fn(() => {
                     if (table === 'workspaces') return Promise.resolve(mockWorkspaces);
                     if (table === 'domains') return Promise.resolve(mockDomains);
+                    if (table === 'oncall_schedules') return Promise.resolve({ data: null, error: null });
+                    if (table === 'status_pages') return Promise.resolve({ data: null, error: null });
                     return Promise.resolve({ data: null, error: null });
                 }),
                 then: (resolve) => resolve({ data: null, error: null }),

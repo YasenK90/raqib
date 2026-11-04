@@ -10,7 +10,9 @@
 // domain's. Whatever is added to this route later must keep that property.
 // ============================================================================
 
+const crypto = require('crypto');
 const express = require('express');
+const nodemailer = require('nodemailer');
 const { supabaseAdmin } = require('../config/supabase');
 const { requireAuth, requireWorkspace, requireRole } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
@@ -21,6 +23,48 @@ const { t } = require('../i18n');
 
 const log = logger.child({ component: 'status-pages' });
 const router = express.Router();
+
+function escapeHtml(value) {
+    return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function hashToken(raw) {
+    return crypto.createHash('sha256').update(raw, 'utf8').digest('hex');
+}
+
+// Confirmation mails are low-volume (one per subscribe) — a per-call
+// transport mirrors pdfReport's pattern.
+const mailer = nodemailer.createTransport({
+    host: process.env.SMTP_HOST,
+    port: parseInt(process.env.SMTP_PORT, 10) || 587,
+    secure: false,
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 20000,
+    auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined,
+});
+
+async function pageTitle(page) {
+    return page.title || page.slug;
+}
+
+async function sendConfirmationEmail({ to, slug, title, confirmUrl }) {
+    if (!process.env.SMTP_HOST) {
+        log.warn({ to, slug }, 'SMTP not configured — confirmation email skipped');
+        return;
+    }
+    await mailer.sendMail({
+        from: process.env.SMTP_FROM || process.env.SMTP_USER,
+        to,
+        subject: `Confirm your subscription — ${title}`,
+        html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto">
+            <h2 style="color:#1a1a2e">Confirm your subscription</h2>
+            <p>You asked to receive incident notifications for <strong>${escapeHtml(title)}</strong>.</p>
+            <p><a href="${confirmUrl}" style="display:inline-block;padding:10px 20px;background:#b98331;color:#fff;text-decoration:none;border-radius:4px">Confirm subscription</a></p>
+            <p style="color:#94a3b8;font-size:12px">If you didn't request this, ignore this email — you won't be notified.</p>
+        </div>`,
+    });
+}
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/;
@@ -195,16 +239,99 @@ router.post('/public/status/:slug/subscribe', rateLimiter('strict', 'public-subs
 
         if (!page) return res.status(404).json({ error: 'NotFound' });
 
-        // Duplicate-safe: re-subscribing is a success (no enumeration).
+        // Double opt-in: store dormant + send the confirmation link. The
+        // token is a one-time credential (sha256 at rest, migration-09 pattern).
+        const confirmToken = crypto.randomBytes(24).toString('hex');
+        const unsubscribeToken = crypto.randomBytes(24).toString('hex');
+
         const { error } = await supabaseAdmin
             .from('status_page_subscribers')
-            .upsert({ status_page_id: page.id, email }, { onConflict: 'status_page_id,email' });
+            .upsert({
+                status_page_id: page.id,
+                email,
+                confirmed_at: null,
+                unsubscribe_token: hashToken(unsubscribeToken),
+            }, { onConflict: 'status_page_id,email' });
 
         if (error) throw error;
+
+        await sendConfirmationEmail({
+            to: email,
+            slug,
+            title: pageTitle(page),
+            confirmUrl: `${process.env.FRONTEND_URL || ''}/status/${slug}/confirm?token=${confirmToken}`,
+        }).catch(err => log.error({ err, email }, 'Subscribe confirmation email failed'));
 
         return res.status(200).json({ success: true });
     } catch (err) {
         log.error({ err, slug: req.params.slug }, 'Status subscribe error');
+        return res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+// GET /api/public/status/:slug/confirm?token=… — double opt-in completion
+router.get('/status/:slug/confirm', async (req, res) => {
+    try {
+        const { slug } = req.params;
+        const { token } = req.query;
+        if (!SLUG_RE.test(slug) || typeof token !== 'string' || token.length < 20) {
+            return res.status(404).json({ error: 'NotFound' });
+        }
+
+        const { data: page } = await supabaseAdmin
+            .from('status_pages')
+            .select('id')
+            .eq('slug', slug)
+            .eq('published', true)
+            .maybeSingle();
+        if (!page) return res.status(404).json({ error: 'NotFound' });
+
+        const { data: subscriber } = await supabaseAdmin
+            .from('status_page_subscribers')
+            .select('id')
+            .eq('status_page_id', page.id)
+            .eq('unsubscribe_token', hashToken(token))
+            .maybeSingle();
+        if (!subscriber) return res.status(404).json({ error: 'NotFound' });
+
+        await supabaseAdmin
+            .from('status_page_subscribers')
+            .update({ confirmed_at: new Date().toISOString() })
+            .eq('id', subscriber.id);
+
+        return res.status(200).json({ success: true });
+    } catch (err) {
+        log.error({ err, slug: req.params.slug }, 'Status confirm error');
+        return res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+// GET /api/public/status/:slug/unsubscribe?token=… — one-click opt-out
+router.get('/status/:slug/unsubscribe', async (req, res) => {
+    try {
+        const { slug } = req.params;
+        const { token } = req.query;
+        if (!SLUG_RE.test(slug) || typeof token !== 'string' || token.length < 20) {
+            return res.status(404).json({ error: 'NotFound' });
+        }
+
+        const { data: page } = await supabaseAdmin
+            .from('status_pages')
+            .select('id')
+            .eq('slug', slug)
+            .maybeSingle();
+        if (!page) return res.status(404).json({ error: 'NotFound' });
+
+        await supabaseAdmin
+            .from('status_page_subscribers')
+            .update({ unsubscribed_at: new Date().toISOString() })
+            .eq('status_page_id', page.id)
+            .eq('unsubscribe_token', hashToken(token));
+
+        // Always 200 — no subscriber enumeration.
+        return res.status(200).json({ success: true });
+    } catch (err) {
+        log.error({ err, slug: req.params.slug }, 'Status unsubscribe error');
         return res.status(500).json({ error: 'Internal Server Error' });
     }
 });

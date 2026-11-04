@@ -133,6 +133,8 @@ export default {
   'auth.linkSent': 'تم إرسال الرابط',
   'auth.authenticating': 'جارٍ التحقق',
   'auth.goToLogin': 'الانتقال إلى تسجيل الدخول',
+  'auth.verifyEmail.title': 'تحقق من بريدك الإلكتروني',
+  'auth.verifyEmail.body': 'أرسلنا رابط تحقق إلى {email}. أكّد عنوانك ثم سجّل الدخول — مساحة عملك جاهزة بالفعل.',
   'auth.goToDashboard': 'الانتقال إلى لوحة التحكم',
   // Placeholders stay Latin — they are literal input examples.
   'auth.placeholder.email': 'you@company.com',

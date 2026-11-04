@@ -32,6 +32,8 @@ module.exports = {
     'errors.auth.signupFailed': 'تعذر إنشاء الحساب. يرجى المحاولة مرة أخرى.',
     'errors.auth.loginRequired': 'البريد الإلكتروني وكلمة المرور مطلوبان.',
     'errors.auth.invalidCredentials': 'البريد الإلكتروني أو كلمة المرور غير صحيحة.',
+    'errors.auth.logoutFailed': 'فشل تسجيل الخروج — حاول مرة أخرى.',
+    'errors.auth.lockedOut': 'محاولات تسجيل دخول كثيرة. حاول بعد 15 دقيقة.',
     'errors.auth.loginFailed': 'تعذر تسجيل الدخول. يرجى المحاولة مرة أخرى.',
     'errors.auth.emailRequired': 'البريد الإلكتروني مطلوب.',
     'errors.auth.resetFailed': 'تعذر إرسال رابط إعادة التعيين. يرجى المحاولة مرة أخرى.',

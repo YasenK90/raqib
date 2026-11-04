@@ -87,14 +87,6 @@ async function requireAuth(req, res, next) {
 }
 
 /**
- * Call after successful login to stamp the session with a fingerprint.
- * [DEPRECATED] With pure Supabase Auth, we no longer use cookie sessions for the API.
- */
-function stampSession(_req, _accessToken, _refreshToken) {
-    // No-op for now as we transition to Bearer tokens entirely
-}
-
-/**
  * Workspace middleware — validates X-Workspace-Id header and checks membership.
  * Must be used after requireAuth.
  *
@@ -176,4 +168,4 @@ function requireRole(...roles) {
     };
 }
 
-module.exports = { requireAuth, requireWorkspace, requireRole, stampSession, computeFingerprint };
+module.exports = { requireAuth, requireWorkspace, requireRole, computeFingerprint };

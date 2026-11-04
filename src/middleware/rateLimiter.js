@@ -50,7 +50,7 @@ end
  * @param {string} [scope] — route name; separate buckets stop a NAT'd office's
  *   five failed logins from also locking out password resets from the same IP
  */
-function rateLimiter(preset = 'standard', scope = 'shared') {
+function rateLimiter(preset = 'standard', scope = 'shared', { keyBy = null } = {}) {
     const config = {
         strict: { maxTokens: 5, refillRate: 5 / 60 },     // 5 per 60s
         standard: { maxTokens: 100, refillRate: 100 / 60 }    // 100 per 60s
@@ -59,8 +59,12 @@ function rateLimiter(preset = 'standard', scope = 'shared') {
     const { maxTokens, refillRate } = config[preset] || config.standard;
 
     return async (req, res, next) => {
-        // Key by IP + preset + route scope for granular limiting
-        const identifier = req.ip || req.connection.remoteAddress || 'unknown';
+        // Key by IP + preset + route scope for granular limiting; `keyBy`
+        // overrides the identifier once auth has run (e.g. per-API-key on v1,
+        // so NAT'd consumers don't share a bucket).
+        const identifier = keyBy
+            ? (keyBy(req) || req.ip || req.connection.remoteAddress || 'unknown')
+            : (req.ip || req.connection.remoteAddress || 'unknown');
         const key = `rl:${preset}:${scope}:${identifier}`;
         const now = Date.now();
 

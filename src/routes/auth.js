@@ -2,7 +2,8 @@
 
 const express = require('express');
 const { supabaseAdmin, supabaseAuth } = require('../config/supabase');
-const { requireAuth, requireWorkspace, requireRole, stampSession } = require('../middleware/auth');
+const redis = require('../config/redis');
+const { requireAuth, requireWorkspace, requireRole } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
 const { logger } = require('../config/logger');
 const { t, SUPPORTED_LOCALES } = require('../i18n');
@@ -54,7 +55,10 @@ router.post('/signup', rateLimiter('strict', 'signup'), async (req, res) => {
             // signup and a lowercase reset lookup always describe one account.
             email: email.trim().toLowerCase(),
             password,
-            email_confirm: true,
+            // Unconfirmed: Supabase sends the verification link. The workspace
+            // email is the alert recipient, so it must be proven before the
+            // email channel will use it (see dispatch.js).
+            email_confirm: false,
             user_metadata: { full_name: workspace_name }
         });
 
@@ -84,17 +88,8 @@ router.post('/signup', rateLimiter('strict', 'signup'), async (req, res) => {
 
         const workspace = membership.workspace;
 
-        // 3. Sign in to get tokens
-        const { data: signInData, error: signInError } = await supabaseAuth.auth.signInWithPassword({
-            email,
-            password
-        });
-
-        if (signInError) throw signInError;
-
-        // 4. Stamp session with tokens + fingerprint
-        stampSession(req, signInData.session.access_token, signInData.session.refresh_token);
-
+        // No auto-signin: the account is unconfirmed, and Supabase has sent
+        // the verification link. The user signs in after confirming.
         const adminEmails = (process.env.ADMIN_EMAILS || '')
             .split(',')
             .map(e => e.trim().toLowerCase())
@@ -103,6 +98,7 @@ router.post('/signup', rateLimiter('strict', 'signup'), async (req, res) => {
 
         return res.status(201).json({
             success: true,
+            requires_email_verification: true,
             user: {
                 id: authData.user.id,
                 email: authData.user.email
@@ -114,9 +110,7 @@ router.post('/signup', rateLimiter('strict', 'signup'), async (req, res) => {
                 subscription_status: workspace.subscription_status,
                 max_domains: workspace.max_domains
             },
-            is_admin: isAdmin,
-            access_token: signInData.session.access_token,
-            refresh_token: signInData.session.refresh_token
+            is_admin: isAdmin
         });
     } catch (err) {
         log.error({ err }, 'Signup error');
@@ -147,14 +141,33 @@ router.post('/login', rateLimiter('strict', 'login'), async (req, res) => {
         });
 
         if (error) {
+            // Lockout: per-email+IP counter in Redis — distributed credential
+            // stuffing from rotating IPs is unbudgeted by the IP limiter alone.
+            const lockKey = `login-fail:${email.trim().toLowerCase()}:${req.ip || 'unknown'}`;
+            const failures = await redis.incr(lockKey).catch(() => 1);
+            if (failures === 1) await redis.expire(lockKey, 900).catch(() => {});
+            if (failures >= 5) {
+                log.warn({ email: email.trim().toLowerCase(), ip: req.ip, failures }, 'Login lockout engaged');
+                supabaseAdmin.from('audit_logs').insert({
+                    table_name: 'auth',
+                    record_id: null,
+                    action: 'login_lockout',
+                    changed_by: email.trim().toLowerCase(),
+                    changes: { ip: req.ip, failures }
+                }).then(() => {}, () => {});
+                return res.status(429).json({
+                    error: 'Too Many Attempts',
+                    message: t('errors.auth.lockedOut', req.locale),
+                    retry_after: 900
+                });
+            }
             return res.status(401).json({
                 error: 'Unauthorized',
                 message: t('errors.auth.invalidCredentials', req.locale)
             });
         }
 
-        // Stamp session
-        stampSession(req, data.session.access_token, data.session.refresh_token);
+        await redis.del(`login-fail:${email.trim().toLowerCase()}:${req.ip || 'unknown'}`).catch(() => {});
 
         // Fetch workspace via membership
         const { data: membership } = await supabaseAdmin
@@ -178,8 +191,7 @@ router.post('/login', rateLimiter('strict', 'login'), async (req, res) => {
             },
             workspace: membership?.workspace || null,
             is_admin: isAdmin,
-            access_token: data.session.access_token,
-            refresh_token: data.session.refresh_token
+            access_token: data.session.access_token
         });
     } catch (err) {
         log.error({ err }, 'Login error');
@@ -191,11 +203,23 @@ router.post('/login', rateLimiter('strict', 'login'), async (req, res) => {
 });
 
 // ============================================================================
-// POST /api/auth/logout — Destroy session
+// POST /api/auth/logout — Revoke the caller's session server-side.
+// requireAuth so the route has the access token; supabaseAdmin.signOut
+// revokes the associated refresh token, so a stolen token dies here too
+// (the SPA calls this before its own supabase.auth.signOut()).
 // ============================================================================
-router.post('/logout', rateLimiter('standard'), (req, res) => {
-    req.session = null;
-    return res.status(200).json({ success: true, message: t('messages.auth.loggedOut', req.locale) });
+router.post('/logout', rateLimiter('standard'), requireAuth, async (req, res) => {
+    try {
+        const { error } = await supabaseAdmin.auth.admin.signOut(req.accessToken);
+        if (error) log.warn({ err: error }, 'Logout revoke failed (token may already be dead)');
+        return res.status(200).json({ success: true, message: t('messages.auth.loggedOut', req.locale) });
+    } catch (err) {
+        log.error({ err }, 'Logout error');
+        return res.status(500).json({
+            error: 'LogoutFailed',
+            message: t('errors.auth.logoutFailed', req.locale)
+        });
+    }
 });
 
 // ============================================================================
@@ -232,48 +256,6 @@ router.post('/forgot-password', rateLimiter('strict', 'forgot-password'), async 
         return res.status(500).json({
             error: 'PasswordResetFailed',
             message: t('errors.auth.resetFailed', req.locale)
-        });
-    }
-});
-
-// ============================================================================
-// POST /api/auth/refresh — Refresh access token using stored refresh token
-// ============================================================================
-router.post('/refresh', rateLimiter('strict', 'refresh'), async (req, res) => {
-    try {
-        const refreshToken = req.session?.refreshToken;
-
-        if (!refreshToken) {
-            return res.status(401).json({
-                error: 'Unauthorized',
-                message: t('errors.auth.noRefreshToken', req.locale)
-            });
-        }
-
-        const { data, error } = await supabaseAuth.auth.refreshSession({
-            refresh_token: refreshToken
-        });
-
-        if (error || !data.session) {
-            req.session = null;
-            return res.status(401).json({
-                error: 'Token Expired',
-                message: t('errors.auth.refreshFailed', req.locale)
-            });
-        }
-
-        // Re-stamp session with new tokens
-        stampSession(req, data.session.access_token, data.session.refresh_token);
-
-        return res.status(200).json({
-            success: true,
-            expiresAt: data.session.expires_at
-        });
-    } catch (err) {
-        log.error({ err }, 'Refresh error');
-        return res.status(500).json({
-            error: 'TokenRefreshFailed',
-            message: t('errors.auth.refreshFailed', req.locale)
         });
     }
 });

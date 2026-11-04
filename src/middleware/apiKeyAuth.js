@@ -82,11 +82,15 @@ async function apiKeyAuth(req, res, next) {
 }
 
 /**
- * v1 middleware stack: strict rate limit (per key, not per IP — keys are the
- * identity on this surface) then key auth.
+ * v1 middleware stack: key auth first, then the rate limit keyed per API key
+ * (keys are the identity on this surface — IP keying would share one bucket
+ * across every consumer behind a NAT).
  */
 function v1Stack() {
-    return [rateLimiter('standard', 'v1-api'), apiKeyAuth];
+    return [
+        apiKeyAuth,
+        rateLimiter('standard', 'v1-api', { keyBy: (req) => req.apiKey?.id }),
+    ];
 }
 
 module.exports = { apiKeyAuth, v1Stack, hashKey };

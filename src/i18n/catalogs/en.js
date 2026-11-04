@@ -33,6 +33,8 @@ module.exports = {
     'errors.auth.signupFailed': 'Unable to create account. Please try again.',
     'errors.auth.loginRequired': 'email and password are required.',
     'errors.auth.invalidCredentials': 'Invalid email or password.',
+    'errors.auth.logoutFailed': 'Sign out failed — please try again.',
+    'errors.auth.lockedOut': 'Too many sign-in attempts. Try again in 15 minutes.',
     'errors.auth.loginFailed': 'Unable to sign in. Please try again.',
     'errors.auth.emailRequired': 'email is required.',
     'errors.auth.resetFailed': 'Unable to send the reset link. Please try again.',

@@ -35,11 +35,22 @@ jest.mock('../../src/alerts/webhook', () => ({
     sendWebhookAlert: jest.fn().mockResolvedValue({}),
 }));
 
+// The email-verification gate calls auth.admin.getUserByEmail per dispatch.
+const mockGetUserByEmail = jest.fn().mockResolvedValue({
+    data: { user: { id: 'usr_owner', email_confirmed_at: '2026-01-01T00:00:00Z' } },
+    error: null,
+});
+
 let scheduleRow = { current: null };
 const workspaceRow = { current: { id: 'ws_1', name: 'Acme', email: 'ops@acme.example', locale: 'en', whatsapp_number: '+971500000000', alert_prefs: null } };
 
 jest.mock('../../src/config/supabase', () => ({
     supabaseAdmin: {
+        auth: {
+            admin: {
+                getUserByEmail: (...a) => mockGetUserByEmail(...a),
+            },
+        },
         from: jest.fn((table) => {
             const chain = {
                 select: jest.fn(() => chain),

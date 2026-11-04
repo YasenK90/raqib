@@ -1,4 +1,4 @@
-const { requireAuth, computeFingerprint, stampSession } = require('../../src/middleware/auth');
+const { requireAuth, computeFingerprint } = require('../../src/middleware/auth');
 const { createUserClient } = require('../../src/config/supabase');
 
 jest.mock('../../src/config/supabase', () => ({
@@ -49,14 +49,6 @@ describe('Auth Middleware', () => {
             req.ip = undefined;
             req.get.mockReturnValue(undefined);
             expect(() => computeFingerprint(req)).not.toThrow();
-        });
-    });
-
-    describe('stampSession', () => {
-        it('is deprecated and acts as a no-op', () => {
-            stampSession(req, 'access_token_123', 'refresh_token_456');
-            // Since it's a no-op, we just ensure it doesn't throw
-            expect(true).toBe(true);
         });
     });
 

@@ -51,6 +51,16 @@ async function loadWorkspace(workspaceId) {
     return data || null;
 }
 
+/** The workspace email is also the signup email — its auth user id. */
+async function workspaceEmail(workspaceId) {
+    const { data } = await supabaseAdmin
+        .from('workspaces')
+        .select('email')
+        .eq('id', workspaceId)
+        .maybeSingle();
+    return data?.email || '';
+}
+
 async function loadDomainPrefs(domainId) {
     const { data, error } = await supabaseAdmin
         .from('domains')
@@ -117,7 +127,7 @@ async function fanOut({ channels, event, workspace, domain, incident, screenshot
     const failures = [];
     let sent = 0;
 
-    if (channels.includes('email') && workspace.email) {
+    if (channels.includes('email') && workspace.email && workspace.email_confirmed !== false) {
         try {
             if (event === 'resolved') {
                 await sendRecoveryEmail(workspace, domain, { type: incident.type });
@@ -280,17 +290,27 @@ async function notifyIncident({
     workspaceId, domainId, url, incident, event = 'opened', screenshot, channels = null, now = new Date()
 }) {
     try {
-        const [workspace, scheduleRes] = await Promise.all([
+        const [workspace, scheduleRes, ownerRes] = await Promise.all([
             loadWorkspace(workspaceId),
             supabaseAdmin
                 .from('oncall_schedules')
                 .select('enabled, members, starts_at')
                 .eq('workspace_id', workspaceId)
                 .maybeSingle(),
+            // Email verification gate: the workspace email is the alert
+            // recipient, so it must be proven before the email channel uses
+            // it. Other channels still fire. Lookup errors fail open (a
+            // transient Supabase blip must not mute alerts); an explicit
+            // unconfirmed date fails closed.
+            supabaseAdmin.auth.admin.getUserByEmail(workspaceEmail(workspaceId)).then(
+                (r) => r.data?.user?.email_confirmed_at != null,
+                () => true
+            ),
         ]);
         if (!workspace) {
             return { notified: false, reason: 'workspace_unavailable', channels: [], failures: [] };
         }
+        workspace.email_confirmed = ownerRes;
         // On-call routing: the on-duty member's personal channels join the
         // dispatch. The workspace channels still fire — enabling a schedule
         // widens who hears, never narrows.
@@ -308,6 +328,9 @@ async function notifyIncident({
                 .select('id, status_page_subscribers ( email )')
                 .eq('workspace_id', workspaceId)
                 .eq('published', true)
+                // Double opt-in (migration 21): confirmed, not unsubscribed.
+                .eq('status_page_subscribers.confirmed_at', 'not.null')
+                .eq('status_page_subscribers.unsubscribed_at', 'null')
                 .maybeSingle(),
         ]);
         const subscriberEmails = (statusPageRes?.data?.status_page_subscribers || [])

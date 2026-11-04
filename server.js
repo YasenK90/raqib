@@ -5,7 +5,6 @@ require('dotenv').config();
 
 const crypto = require('crypto');
 const express = require('express');
-const sessionConfig = require('./src/config/session');
 const { helmetMiddleware, corsMiddleware } = require('./src/middleware/security');
 const { contentLanguage } = require('./src/middleware/contentLanguage');
 const { t } = require('./src/i18n');
@@ -44,8 +43,7 @@ app.use(corsMiddleware());
 // 3. Trust first proxy (needed for correct req.ip behind nginx/load balancer)
 app.set('trust proxy', 1);
 
-// 4. Session middleware (HttpOnly, Secure, SameSite=Strict cookies)
-app.use(sessionConfig);
+
 
 // 5. Request ID + access log — one line per request with a stable id that
 //    also rides the X-Request-Id response header and every error log from

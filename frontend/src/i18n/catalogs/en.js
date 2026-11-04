@@ -124,6 +124,8 @@ export default {
   'auth.linkSent': 'Link sent',
   'auth.authenticating': 'Authenticating',
   'auth.goToLogin': 'Go to login',
+  'auth.verifyEmail.title': 'Check your email',
+  'auth.verifyEmail.body': 'We sent a verification link to {email}. Confirm your address, then sign in — your workspace is already set up.',
   'auth.goToDashboard': 'Go to dashboard',
   'auth.placeholder.email': 'you@company.com',
   'auth.placeholder.workspace': 'Acme Web Solutions',

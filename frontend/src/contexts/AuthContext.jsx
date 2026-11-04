@@ -222,16 +222,11 @@ export const AuthProvider = ({ children }) => {
 
     const signup = useCallback(async (email, password, workspace_name) => {
         const data = await api.auth.signup({ email, password, workspace_name });
-        applyProfile(data);
-        if (data.access_token && data.refresh_token) {
-            await supabase.auth.setSession({
-                access_token: data.access_token,
-                refresh_token: data.refresh_token
-            });
-        }
-        fetchWorkspaces();
+        // Email verification is enforced: the account is unconfirmed and no
+        // session is issued. The user verifies via the Supabase email, then
+        // signs in — applyProfile happens on that login instead.
         return data;
-    }, [fetchWorkspaces]);
+    }, []);
 
     const logout = useCallback(async () => {
         try {
