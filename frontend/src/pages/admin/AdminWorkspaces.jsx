@@ -1,7 +1,8 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useState } from 'react';
 import { Building2 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { api } from '../../lib/api';
+import { useApiQuery } from '../../lib/useApiQuery';
 import { useLocale } from '../../contexts/LocaleContext';
 import { formatDate } from '../../lib/format';
 import { PageHeader } from '@/components/ui/page-header';
@@ -31,36 +32,22 @@ function statusVariant(status) {
 export const AdminWorkspaces = () => {
   const { t, locale } = useLocale();
   const { isAdmin } = useAuth();
-  const [workspaces, setWorkspaces] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [editData, setEditData] = useState({});
   const [saving, setSaving] = useState(false);
   // The admin list is paginated server-side now — an unbounded one used to
   // pull every workspace and every domain row to count in JS.
   const [page, setPage] = useState(1);
-  const [pagination, setPagination] = useState({ pages: 1, total: 0 });
 
-  const fetchWorkspaces = useCallback(async (targetPage = page) => {
-    try {
-      setLoading(true);
-      setError(null);
-      const data = await api.admin.workspaces.list({ page: targetPage });
-      setWorkspaces(data.workspaces || []);
-      setPagination({
-        pages: data.pagination?.totalPages || 1,
-        total: data.pagination?.total || 0,
-      });
-    } catch (err) {
-      console.error(err);
-      setError('admin.loadWorkspacesFailed');
-    } finally {
-      setLoading(false);
-    }
-  }, [page]);
-
-  useEffect(() => { fetchWorkspaces(page); }, [fetchWorkspaces, page]);
+  const { data, loading, error, refetch: refetchWorkspaces } = useApiQuery(
+    () => api.admin.workspaces.list({ page }),
+    [page]
+  );
+  const workspaces = data?.workspaces || [];
+  const pagination = {
+    pages: data?.pagination?.totalPages || 1,
+    total: data?.pagination?.total || 0,
+  };
 
   const startEditing = (workspace) => {
     setEditingId(workspace.id);
@@ -77,7 +64,7 @@ export const AdminWorkspaces = () => {
       await api.admin.workspaces.update(id, editData);
       setEditingId(null);
       toast.success(t('admin.workspaceUpdated'));
-      fetchWorkspaces();
+      refetchWorkspaces();
     } catch (err) {
       toast.error(t('admin.workspaceUpdateFailed'), { description: err.message });
     } finally {
@@ -219,8 +206,8 @@ export const AdminWorkspaces = () => {
         columns={columns}
         rows={workspaces}
         loading={loading}
-        error={error ? t(error) : null}
-        onRetry={() => fetchWorkspaces()}
+        error={error ? t('admin.loadWorkspacesFailed') : null}
+        onRetry={() => refetchWorkspaces()}
         onRetryLabel={t('common.retry')}
         rowKey="id"
         emptyState={{

@@ -1,6 +1,7 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Plus, Trash2, Mail, Phone, FolderTree } from 'lucide-react';
 import { api } from '../lib/api';
+import { useApiQuery } from '../lib/useApiQuery';
 import { useLocale } from '../contexts/LocaleContext';
 import { PageHeader } from '@/components/ui/page-header';
 import { Badge } from '@/components/ui/badge';
@@ -27,9 +28,6 @@ import { toast } from 'sonner';
 
 export const Groups = () => {
   const { t, plural } = useLocale();
-  const [groups, setGroups] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
   const [isAddOpen, setIsAddOpen] = useState(false);
   const [formData, setFormData] = useState({ name: '', contact_email: '', contact_phone: '', notes: '' });
   const [formError, setFormError] = useState('');
@@ -45,22 +43,11 @@ export const Groups = () => {
 
   // Error stored as a key, translated at render — keeps t out of the deps so a
   // language switch does not tear the page down and re-fetch.
-  const fetchGroups = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const data = await api.groups.list();
-      if (!mountedRef.current) return;
-      setGroups(data.groups || []);
-    } catch (err) {
-      console.error(err);
-      if (mountedRef.current) setError('groups.loadFailed');
-    } finally {
-      if (mountedRef.current) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { fetchGroups(); }, [fetchGroups]);
+  const { data, loading, error, refetch: fetchGroups } = useApiQuery(
+    async () => api.groups.list(),
+    []
+  );
+  const groups = data?.groups || [];
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -85,7 +72,7 @@ export const Groups = () => {
     setDeleting(true);
     try {
       await api.groups.delete(confirmDelete.id);
-      setGroups(groups.filter(g => g.id !== confirmDelete.id));
+      await fetchGroups();
       toast.success(t('groups.deleted'));
     } catch {
       toast.error(t('groups.deleteFailed'));
@@ -112,7 +99,7 @@ export const Groups = () => {
       {error && (
         <Alert variant="destructive">
           <AlertTitle>{t('common.fetchFailed')}</AlertTitle>
-          <AlertDescription>{t(error)}</AlertDescription>
+          <AlertDescription>{t('groups.loadFailed')}</AlertDescription>
         </Alert>
       )}
 

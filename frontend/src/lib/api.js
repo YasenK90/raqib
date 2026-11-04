@@ -30,6 +30,16 @@ async function fetchApi(endpoint, options = {}) {
         headers,
     });
 
+    // Binary downloads (CSV/PDF exports) come back as a Blob; everything
+    // else is JSON. Both paths fail with the server's message when !ok.
+    if (options.responseType === 'blob') {
+        if (!response.ok) {
+            const data = await response.json().catch(() => ({}));
+            throw new Error(data.message || data.error || 'API request failed');
+        }
+        return response.blob();
+    }
+
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
@@ -105,6 +115,11 @@ export const api = {
         list: (params) => {
             const query = new URLSearchParams(params).toString();
             return fetchApi(`/incidents?${query}`);
+        },
+        // Server-rendered CSV (same filters as list, capped server-side).
+        exportCsv: (params) => {
+            const query = new URLSearchParams(params).toString();
+            return fetchApi(`/incidents/export?${query}`, { responseType: 'blob' });
         },
         acknowledge: (id) => fetchApi(`/incidents/${id}/acknowledge`, { method: 'POST' }),
         // resolution: 'accepted' (page legitimately changed — promotes the flagged

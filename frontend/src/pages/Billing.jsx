@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Crown, Minus, Shield, Zap } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../lib/api';
+import { useApiQuery } from '../lib/useApiQuery';
 import { useLocale } from '../contexts/LocaleContext';
 import { formatDate } from '../lib/format';
 import { cn, isCheckoutUrl } from '@/lib/utils';
@@ -164,38 +165,30 @@ export const Billing = () => {
   const { workspace, refreshProfile } = useAuth();
 
   const { t, locale } = useLocale();
-  const [plans, setPlans] = useState(null);
-  const [billing, setBilling] = useState(null);
-  const [invoices, setInvoices] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
   const [modal, setModal] = useState({ open: false, type: null, tier: null });
   const [billingCycle, setBillingCycle] = useState('monthly');
   const [actionLoading, setActionLoading] = useState(false);
   const [actionError, setActionError] = useState('');
 
   const [cancelLoading, setCancelLoading] = useState(false);
+  const [mutationError, setMutationError] = useState('');
 
-  const fetchBillingData = useCallback(async () => {
-    try {
-      setLoading(true);
+  // Namespaced: load errors come from the hook, cancel/reactivate failures
+  // from mutationError (they outlive the fetch and must not clear on refetch).
+  const { data, loading, error: loadError, refetch: fetchBillingData } = useApiQuery(
+    async () => {
       const [plansRes, currentRes, invoicesRes] = await Promise.all([
         api.billing.plans(),
         api.billing.current(),
         api.billing.invoices({ page: 1, limit: 10 }),
       ]);
-      setPlans(plansRes.plans);
-      setBilling(currentRes.billing);
-      setInvoices(invoicesRes.invoices || []);
-    } catch {
-      setError(t('billing.loadFailed'));
-    } finally {
-      setLoading(false);
-    }
-  }, [t]);
-
-  useEffect(() => { fetchBillingData(); }, [fetchBillingData]);
+      return { plans: plansRes.plans, billing: currentRes.billing, invoices: invoicesRes.invoices || [] };
+    },
+    [t]
+  );
+  const plans = data?.plans || null;
+  const billing = data?.billing || null;
+  const invoices = data?.invoices || [];
 
   const handlePlanAction = (tier, type) => {
     setActionError('');
@@ -240,7 +233,7 @@ export const Billing = () => {
       await fetchBillingData();
       await refreshProfile();
     } catch (err) {
-      setError(err.message || t('billing.cancelFailed'));
+      setMutationError(err.message || t('billing.cancelFailed'));
     } finally {
       setCancelLoading(false);
     }
@@ -254,7 +247,7 @@ export const Billing = () => {
       await fetchBillingData();
       await refreshProfile();
     } catch (err) {
-      setError(err.message || t('billing.reactivateFailed'));
+      setMutationError(err.message || t('billing.reactivateFailed'));
     } finally {
       setCancelLoading(false);
     }
@@ -333,10 +326,10 @@ export const Billing = () => {
         sub={t('billing.subtitle')}
       />
 
-      {error && (
+      {(loadError || mutationError) && (
         <Alert variant="destructive">
           <AlertTitle>{t('common.error')}</AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription>{mutationError || t('billing.loadFailed')}</AlertDescription>
         </Alert>
       )}
 

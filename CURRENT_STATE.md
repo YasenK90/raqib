@@ -1167,3 +1167,32 @@ Tests: whatsappTemplate unit (4 — request shape, language, env gate,
 stringified params), dispatch.channels +3 (dedupe/no-repeat, subscriber-only
 reachability, no recovery sends), status-pages integration +2 (number
 normalisation + storage, malformed rejection) — backend 505, frontend 127.
+
+### Phase 4 (round 2) — frontend resilience & code health (2026-11-04)
+
+**Recharts is gone.** `src/components/charts/AreaTrend.jsx` renders the
+uptime and incident-activity charts as one dependency-free inline-SVG area
+chart (gradient fill, sparse date ticks, hover tooltip, RTL-safe LTR axis,
+role=img aria labels). Both chart components are thin wrappers now; the dep
+and the vite `charts` manualChunk branch are removed. Total initial JS:
+1.22 MB → 0.88 MB (−28%), and the eager vendor chunk drops 263 KB → 202 KB.
+
+**useApiQuery** (`frontend/src/lib/useApiQuery.js`) — the shared list/detail
+fetch pattern (mount-fetch, unmount guard, refetch, setData; errors stored
+raw and localized at render so a locale switch re-renders). Migrated:
+Incidents, Invoices, Maintenance, Groups, Team, Billing, AdminIncidents,
+AdminDomains, AdminWorkspaces. Deliberately left hand-rolled: Domains and
+DomainDetail (fetch interwoven with the SSE stream hook) and
+PublicStatusPage (custom loading/not-found states).
+
+**Incidents CSV export** now calls the backend's existing
+`GET /api/incidents/export` through a new blob `responseType` in fetchApi —
+one source of truth for the columns (id/variance/status_code included),
+replacing a client-side re-implementation.
+
+**Alert delivery column** on the Incidents table: dispatch already recorded
+`notified_at` / `suppressed_reason` on every incident; the list projection
+now returns them and the UI renders Delivered (timestamp on hover), the
+suppression reason as a badge (maintenance window / quiet hours / below
+severity / channel disabled / no channel configured, en+ar), or an em dash
+for no attempt yet.

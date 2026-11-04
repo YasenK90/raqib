@@ -1,4 +1,5 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useState } from 'react';
+import { useApiQuery } from '../lib/useApiQuery';
 import { CalendarClock, Plus, Trash2, Pencil } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../lib/api';
@@ -54,35 +55,24 @@ export const Maintenance = () => {
   const { membership } = useAuth();
   const canManage = ['owner', 'admin'].includes(membership?.role);
 
-  const [windows, setWindows] = useState([]);
-  const [domains, setDomains] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState(null);
 
-  const fetchAll = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
+  const { data, loading, error, refetch: fetchAll } = useApiQuery(
+    async () => {
       const [windowRes, domainRes] = await Promise.all([
         api.maintenance.list(),
         api.domains.list({ limit: 100 }),
       ]);
-      setWindows(windowRes.windows || []);
-      setDomains(domainRes.domains || []);
-    } catch {
-      console.error('Failed to load maintenance windows');
-      setError(t('maintenance.loadFailed'));
-    } finally {
-      setLoading(false);
-    }
-  }, [t]);
-
-  useEffect(() => { fetchAll(); }, [fetchAll]);
+      return { windows: windowRes.windows || [], domains: domainRes.domains || [] };
+    },
+    [t]
+  );
+  const windows = data?.windows || [];
+  const domains = data?.domains || [];
 
   function openCreate() {
     setEditing(null);
@@ -197,7 +187,7 @@ export const Maintenance = () => {
         ) : null}
       />
 
-      {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+      {error && <Alert variant="destructive"><AlertDescription>{t('maintenance.loadFailed')}</AlertDescription></Alert>}
 
       {loading ? (
         <div className="space-y-3">

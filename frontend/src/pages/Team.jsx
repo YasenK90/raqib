@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
 import { Check, Clipboard, Mail, Plus, Users } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../lib/api';
+import { useApiQuery } from '../lib/useApiQuery';
 import { useLocale } from '../contexts/LocaleContext';
 import { formatDate } from '../lib/format';
 import { PageHeader } from '@/components/ui/page-header';
@@ -180,42 +181,33 @@ export function Team() {
   const { workspace, membership } = useAuth();
   const { t, locale } = useLocale();
 
-  const [invitations, setInvitations] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
   const [revoking, setRevoking] = useState(null);
+  const [revokeError, setRevokeError] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
 
   const workspaceId = membership?.workspace_id || workspace?.id;
   const userRole = membership?.role || 'member';
   const canManage = userRole === 'owner' || userRole === 'admin';
 
-  const fetchInvitations = useCallback(async () => {
-    if (!workspaceId || !canManage) {
-      setLoading(false);
-      return;
-    }
-    try {
-      setError('');
+  // Namespaced: the invite form above keeps its own loading/error state.
+  const { data: invitesData, loading, error: loadError, refetch: refetchInvitations, setData: setInvitations } = useApiQuery(
+    async () => {
+      if (!workspaceId || !canManage) return null;
       const res = await api.invites.list(workspaceId);
-      setInvitations(res.invitations || []);
-    } catch {
-      setError(t('team.loadFailed'));
-    } finally {
-      setLoading(false);
-    }
-  }, [workspaceId, canManage, t]);
-
-  useEffect(() => { fetchInvitations(); }, [fetchInvitations]);
+      return res.invitations || [];
+    },
+    [workspaceId, canManage]
+  );
+  const invitations = invitesData || [];
 
   const handleRevoke = async (inviteId) => {
     setRevoking(inviteId);
     try {
       await api.invites.revoke(workspaceId, inviteId);
-      setInvitations(prev => prev.filter(i => i.id !== inviteId));
+      setInvitations(prev => (prev || []).filter(i => i.id !== inviteId));
       toast.success(t('team.revoked'));
     } catch (err) {
-      setError(err.message || t('team.revokeFailed'));
+      setRevokeError(err.message || t('team.revokeFailed'));
     } finally {
       setRevoking(null);
     }
@@ -250,10 +242,10 @@ export function Team() {
         }
       />
 
-      {error && (
+      {(loadError || revokeError) && (
         <Alert variant="destructive">
           <AlertTitle>{t('common.error')}</AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription>{revokeError || t('team.loadFailed')}</AlertDescription>
         </Alert>
       )}
 
@@ -398,7 +390,7 @@ export function Team() {
         onClose={() => setModalOpen(false)}
         workspaceId={workspaceId}
         userRole={userRole}
-        onInvited={fetchInvitations}
+        onInvited={refetchInvitations}
       />
     </div>
   );

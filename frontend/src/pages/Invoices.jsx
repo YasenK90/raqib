@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
+import { useApiQuery } from '../lib/useApiQuery';
 import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Download, Receipt } from 'lucide-react';
 import { api } from '../lib/api';
@@ -42,30 +43,17 @@ const LIMIT = 15;
 
 export function Invoices() {
   const { t, locale } = useLocale();
-  const [invoices, setInvoices] = useState([]);
-  const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [page, setPage] = useState(1);
+  const { data, loading, error } = useApiQuery(
+    () => api.billing.invoices({ page, limit: LIMIT }),
+    [page, t]
+  );
+  const invoices = data?.invoices || [];
+  const pagination = data?.pagination || { page, pages: 1, total: 0 };
 
-  const fetchInvoices = useCallback(async (page = 1) => {
-    try {
-      setLoading(true);
-      setError('');
-      const res = await api.billing.invoices({ page, limit: LIMIT });
-      setInvoices(res.invoices || []);
-      setPagination(res.pagination || { page, pages: 1, total: 0 });
-    } catch {
-      setError(t('invoices.loadFailed'));
-    } finally {
-      setLoading(false);
-    }
-  }, [t]);
-
-  useEffect(() => { fetchInvoices(); }, [fetchInvoices]);
-
-  const goToPage = (page) => {
-    if (page < 1 || page > pagination.pages) return;
-    fetchInvoices(page);
+  const goToPage = (next) => {
+    if (next < 1 || next > pagination.pages) return;
+    setPage(next);
   };
 
   const columns = [
@@ -161,7 +149,7 @@ export function Invoices() {
         columns={columns}
         rows={invoices}
         loading={loading}
-        error={error}
+        error={error ? t('invoices.loadFailed') : ''}
         rowKey="id"
         emptyState={{
           icon: Receipt,

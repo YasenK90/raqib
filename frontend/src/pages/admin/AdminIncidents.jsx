@@ -1,7 +1,8 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { api } from '../../lib/api';
+import { useApiQuery } from '../../lib/useApiQuery';
 import { useLocale } from '../../contexts/LocaleContext';
 import { formatDateTime } from '../../lib/format';
 import { PageHeader } from '@/components/ui/page-header';
@@ -34,31 +35,16 @@ function typeVariant(type) {
 export const AdminIncidents = () => {
   const { t, locale } = useLocale();
   const { isAdmin } = useAuth();
-  const [incidents, setIncidents] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [pagination, setPagination] = useState(null);
   const [filters, setFilters] = useState({ page: 1, type: '', severity: '' });
 
-  const fetchIncidents = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const params = { page: filters.page, limit: 25 };
-      if (filters.type) params.type = filters.type;
-      if (filters.severity) params.severity = filters.severity;
-      const data = await api.admin.incidents(params);
-      setIncidents(data.incidents || []);
-      setPagination(data.pagination);
-    } catch (err) {
-      console.error(err);
-      setError(t('admin.loadIncidentsFailed'));
-    } finally {
-      setLoading(false);
-    }
+  const { data, loading, error } = useApiQuery(() => {
+    const params = { page: filters.page, limit: 25 };
+    if (filters.type) params.type = filters.type;
+    if (filters.severity) params.severity = filters.severity;
+    return api.admin.incidents(params);
   }, [filters, t]);
-
-  useEffect(() => { fetchIncidents(); }, [fetchIncidents]);
+  const incidents = data?.incidents || [];
+  const pagination = data?.pagination || null;
 
   if (!isAdmin) {
     return (
@@ -173,7 +159,7 @@ export const AdminIncidents = () => {
         columns={columns}
         rows={incidents}
         loading={loading}
-        error={error}
+        error={error ? t('admin.loadIncidentsFailed') : null}
         rowKey="id"
         emptyState={{
           icon: AlertTriangle,

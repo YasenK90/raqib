@@ -77,6 +77,8 @@ router.get('/', async (req, res) => {
                 details,
                 screenshot_path,
                 resolved_at,
+                notified_at,
+                suppressed_reason,
                 acknowledged_at,
                 created_at,
                 domain:domains ( id, url )
