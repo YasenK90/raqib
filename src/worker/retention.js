@@ -24,6 +24,8 @@ const { logger } = require('../config/logger');
 const log = logger.child({ component: 'retention' });
 
 const RETENTION_DAYS = parseInt(process.env.SCREENSHOT_RETENTION_DAYS, 10) || 90;
+const ROW_RETENTION_DAYS = parseInt(process.env.INCIDENT_ROW_RETENTION_DAYS, 10) || 365;
+const AUDIT_RETENTION_DAYS = parseInt(process.env.AUDIT_RETENTION_DAYS, 10) || 365;
 const BATCH = 200;
 
 /**
@@ -88,7 +90,65 @@ async function runRetentionSweep(now = new Date()) {
         if (expired.length < BATCH) break;
     }
 
+    await pruneResolvedIncidentRows(now);
+    await pruneAuditLogs(now);
+
     return { deleted };
+}
+
+/**
+ * Delete resolved incidents older than the row-retention floor (365 days).
+ * All uptime/status consumers read 30–90 day windows, so the floor is safe.
+ * Baselines live on the domains table and are never touched here.
+ */
+async function pruneResolvedIncidentRows(now) {
+    const cutoff = new Date(now.getTime() - ROW_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+    let deleted = 0;
+
+    for (;;) {
+        const { data: rows, error } = await supabaseAdmin
+            .from('incident_logs')
+            .select('id')
+            .eq('status', 'resolved')
+            .lt('resolved_at', cutoff)
+            .limit(BATCH);
+
+        if (error) {
+            log.error({ err: error }, 'Incident row retention query failed');
+            return;
+        }
+        if (!rows || rows.length === 0) break;
+
+        const { error: delErr } = await supabaseAdmin
+            .from('incident_logs')
+            .delete()
+            .in('id', rows.map(r => r.id));
+        if (delErr) {
+            log.error({ err: delErr }, 'Incident row deletion failed');
+            return;
+        }
+
+        deleted += rows.length;
+        log.info({ count: rows.length }, 'Resolved incident rows archived out (older than floor)');
+        if (rows.length < BATCH) break;
+    }
+    return deleted;
+}
+
+/** audit_logs rows past the floor — the trigger keeps writing regardless. */
+async function pruneAuditLogs(now) {
+    const cutoff = new Date(now.getTime() - AUDIT_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+    const { count, error } = await supabaseAdmin
+        .from('audit_logs')
+        .delete()
+        .lt('created_at', cutoff)
+        .limit(BATCH * 4);
+
+    if (error) {
+        log.error({ err: error }, 'Audit log retention failed');
+        return;
+    }
+    if (count) log.info({ count }, 'Audit log rows pruned');
 }
 
 /** Start the daily cron. Staggered after the 03:00 Dubai billing renewal. */
@@ -101,4 +161,4 @@ function startRetentionCron() {
     }, { timezone: 'Asia/Dubai' });
 }
 
-module.exports = { runRetentionSweep, startRetentionCron };
+module.exports = { runRetentionSweep, startRetentionCron, pruneResolvedIncidentRows, pruneAuditLogs };

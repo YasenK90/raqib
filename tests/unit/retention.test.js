@@ -23,6 +23,7 @@ jest.mock('../../src/config/supabase', () => {
         lt: jest.fn(() => chain),
         limit: jest.fn(() => Promise.resolve(mockSelectResult)),
         update: jest.fn((patch) => { mockUpdatePatches.push(patch); return chain; }),
+        delete: jest.fn(() => chain),
         in: jest.fn(() => Promise.resolve(mockUpdateResult))
     };
     return {

@@ -29,6 +29,7 @@ const { sendSlackIncidentAlert, sendSlackRecoveryAlert } = require('./slack');
 const { sendTelegramIncidentAlert, sendTelegramRecoveryAlert } = require('./telegram');
 const { sendWebhookAlert } = require('./webhook');
 const { withOnCallRouting } = require('../lib/oncall');
+const observability = require('../config/observability');
 const { shouldNotify, mergePrefs, SUPPRESSION } = require('./notificationPolicy');
 const { logger } = require('../config/logger');
 
@@ -112,6 +113,11 @@ async function recordOutcome(incidentId, { notified, reason }) {
         .eq('id', incidentId);
 
     if (error) log.warn({ err: error, incidentId }, 'Could not record notification outcome');
+}
+
+/** Alert-outcome counter (Prometheus) — no-op when metrics are off. */
+function countAlert(channel, outcome) {
+    observability.inc('sentinel_alerts_total', 'Alert dispatch outcomes', { channel, outcome });
 }
 
 /**
@@ -348,6 +354,7 @@ async function notifyIncident({
                 window: verdict.window?.reason
             }, 'Alert suppressed');
 
+            countAlert('policy', `suppressed:${verdict.reason}`);
             await recordOutcome(incident.id, { notified: false, reason: verdict.reason });
             return { notified: false, reason: verdict.reason, channels: [], failures: [] };
         }

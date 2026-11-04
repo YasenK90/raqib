@@ -3,6 +3,10 @@
 // Load environment variables first
 require('dotenv').config();
 
+// Sentry before anything else so earlier requires are covered.
+const observability = require('./src/config/observability');
+observability.initObservability({ serviceName: 'sentinel-api' });
+
 const crypto = require('crypto');
 const express = require('express');
 const { helmetMiddleware, corsMiddleware } = require('./src/middleware/security');
@@ -78,6 +82,26 @@ app.use((req, res, next) => {
 app.use('/api/billing/webhook', express.raw({ type: 'application/json' }));
 app.use(express.json({ limit: '1mb' }));
 
+// 6b. HTTP metrics (after body parsers; route label uses the matched pattern
+// once available, falling back to the raw path). /metrics itself is skipped.
+app.use((req, res, next) => {
+    if (req.path.startsWith('/metrics')) return next();
+    const start = process.hrtime.bigint();
+    res.on('finish', () => {
+        const seconds = Number(process.hrtime.bigint() - start) / 1e9;
+        const route = req.route?.path || req.baseUrl || req.path;
+        observability.observe(
+            'sentinel_http_request_duration_seconds',
+            'HTTP duration', { method: req.method, route }, seconds
+        );
+        observability.inc(
+            'sentinel_http_requests_total', 'HTTP requests',
+            { method: req.method, route, status: res.statusCode }
+        );
+    });
+    next();
+});
+
 // 7. Content-Language — stamps the default on every response; requireAuth
 //    overwrites it with the actor's locale once resolved.
 app.use(contentLanguage);
@@ -125,6 +149,8 @@ app.use('/api', require('./src/routes/public'));
 
 // Public API: workspace keys (management at /api/keys) + the versioned
 // read-only API at /api/v1 (authenticated by API key, not session).
+app.use('/metrics', require('./src/routes/metrics'));
+
 app.use('/api/keys', require('./src/routes/apiKeys'));
 app.use('/api/oncall', require('./src/routes/oncall'));
 

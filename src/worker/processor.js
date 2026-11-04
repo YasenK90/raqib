@@ -15,6 +15,7 @@ const { computeHash, compareHashes } = require('../native/index');
 const { decodePngToRgba } = require('./image');
 const { processConfirmation } = require('./regions');
 const { publishWorkspaceEvent } = require('../lib/eventBus');
+const observability = require('../config/observability');
 const { fingerprint, compare: compareContent } = require('./content');
 const { assess, confirmSignals } = require('./contentPolicy');
 const { notifyIncident } = require('../alerts/dispatch');
@@ -689,6 +690,7 @@ function startProcessor() {
     );
 
     worker.on('failed', (job, err) => {
+        observability.captureException(err, { surface: 'worker-job-failed', jobId: job?.id });
         logger.error({
             jobId: job?.id,
             domainId: job?.data?.domainId,
@@ -718,10 +720,13 @@ function startProcessor() {
 // heartbeat is the backstop for a genuinely wedged worker.
 // ============================================================================
 if (require.main === module) {
+    observability.initObservability({ serviceName: 'sentinel-worker' });
     process.on('unhandledRejection', (reason) => {
+        observability.captureException(reason, { surface: 'worker-unhandled-rejection' });
         logger.error({ err: reason }, 'Worker: unhandled promise rejection');
     });
     process.on('uncaughtException', (err) => {
+        observability.captureException(err, { surface: 'worker-uncaught-exception' });
         logger.error({ err }, 'Worker: uncaught exception — continuing');
     });
 }
@@ -744,6 +749,8 @@ if (require.main === module) {
     startWhoisMonitor();
     const { startHeartbeatMonitor } = require('./heartbeatMonitor');
     startHeartbeatMonitor();
+    const { startSelfAlert } = require('./selfAlert');
+    startSelfAlert();
 
     for (const signal of ['SIGTERM', 'SIGINT']) {
         process.on(signal, async () => {
