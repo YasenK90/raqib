@@ -190,6 +190,7 @@ export default {
   'status.subscribe.cta': 'Subscribe',
   'status.subscribe.done': 'Subscribed — you will be notified of incidents on this page.',
   'status.subscribe.failed': 'Subscription failed — please try again.',
+  'status.subscribe.whatsappLabel': 'WhatsApp (optional)',
   'status.maintenance.once': 'Scheduled maintenance: {when}',
   'status.maintenance.recurring': 'Scheduled maintenance window (recurring).',
   'apiKeys.title': 'API keys',

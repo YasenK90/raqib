@@ -5,6 +5,7 @@ import { subscribeToStatus } from '../../lib/subscribe';
 import { useLocale } from '../../contexts/LocaleContext';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 
@@ -233,6 +234,7 @@ export function PublicStatusPage({ byHost = false } = {}) {
 function SubscribeForm({ slug, onDone }) {
     const { t } = useLocale();
     const [email, setEmail] = useState('');
+    const [whatsapp, setWhatsapp] = useState('');
     const [busy, setBusy] = useState(false);
 
     async function handleSubmit(e) {
@@ -240,7 +242,7 @@ function SubscribeForm({ slug, onDone }) {
         if (!email.trim() || busy) return;
         setBusy(true);
         try {
-            await subscribeToStatus(slug, email.trim());
+            await subscribeToStatus(slug, email.trim(), whatsapp.trim());
             onDone();
         } catch {
             toast.error(t('status.subscribe.failed'));
@@ -260,6 +262,20 @@ function SubscribeForm({ slug, onDone }) {
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="you@company.com"
                     required
+                />
+            </div>
+            <div className="min-w-0 space-y-1">
+                <Label htmlFor="subscribe-whatsapp" className="text-[0.75rem] text-muted-foreground">
+                    {t('status.subscribe.whatsappLabel')}
+                </Label>
+                <Input
+                    id="subscribe-whatsapp"
+                    type="tel"
+                    dir="ltr"
+                    className="w-44 font-mono text-[0.8rem]"
+                    value={whatsapp}
+                    onChange={(e) => setWhatsapp(e.target.value.replace(/[^+\d]/g, ''))}
+                    placeholder="+971 50 123 4567"
                 />
             </div>
             <Button type="submit" disabled={busy}>

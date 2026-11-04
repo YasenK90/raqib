@@ -178,7 +178,7 @@ detection, maintenance windows, alert preferences, and the worker heartbeat. Wha
 
 ## Schema
 
-Canonical: **`supabase/migrations/`** — `00000000000001_base_schema.sql`, `…02_notification_read_tracking.sql`, `…03_grants.sql`, `…04_fix_rls_recursion.sql`, `…05_incident_lifecycle.sql`, `…06_content_baseline.sql`, `…07_alert_suppression.sql`, `…08_billing_integrity.sql`, `…09_invite_token_hash.sql`, `…10_query_indexes.sql`, `…11_incident_escalation.sql`, `…12_alert_channels.sql`, `…13_dns_baseline.sql`, `…14_whois_monitor.sql`, `…15_webhook_channel.sql`, `…16_status_pages.sql`, `…17_api_keys.sql`, `…18_oncall_schedules.sql`, `…19_heartbeats.sql`, `…20_status_page_subscribers.sql`, `…21_subscribe_double_opt_in.sql`, `…24_billing_cycle.sql`, `…25_status_page_domains.sql`.
+Canonical: **`supabase/migrations/`** — `00000000000001_base_schema.sql`, `…02_notification_read_tracking.sql`, `…03_grants.sql`, `…04_fix_rls_recursion.sql`, `…05_incident_lifecycle.sql`, `…06_content_baseline.sql`, `…07_alert_suppression.sql`, `…08_billing_integrity.sql`, `…09_invite_token_hash.sql`, `…10_query_indexes.sql`, `…11_incident_escalation.sql`, `…12_alert_channels.sql`, `…13_dns_baseline.sql`, `…14_whois_monitor.sql`, `…15_webhook_channel.sql`, `…16_status_pages.sql`, `…17_api_keys.sql`, `…18_oncall_schedules.sql`, `…19_heartbeats.sql`, `…20_status_page_subscribers.sql`, `…21_subscribe_double_opt_in.sql`, `…24_billing_cycle.sql`, `…25_status_page_domains.sql`, `…26_subscriber_whatsapp.sql`.
 
 Tables (10): `workspaces`, `memberships`, `groups`, `domains`, `incident_logs`, `invoices`, `invitations`, `audit_logs`, `profiles`, `maintenance_windows`.
 
@@ -1137,3 +1137,33 @@ flow. Tests: `tests/unit/domainVerify.test.js` (6 — CNAME/TXT/absence/
 mismatch/timeout) and status-pages integration coverage for by-host parity,
 domain-check allow/deny, PUT token semantics (set/clear/unchanged/changed)
 and the verify route (22 in the file, 496 backend total).
+
+### Phase 3 (round 2) — WhatsApp status-page subscribe (2026-11-04)
+
+Status-page subscribers can add a WhatsApp number as a second channel.
+**Migration 26** adds `status_page_subscribers.whatsapp_number` (optional —
+the email remains the double-opt-in identity, so no second Meta template is
+needed for confirmation) plus a partial index matching the dispatch lookup.
+The public subscribe route normalises the number (digits + optional leading
+`+`, 8-15 of them; `InvalidWhatsappNumber` otherwise, backend i18n en/ar).
+
+**Delivery.** `sendTemplateAlert(phoneNumber, parameters)` in whatsapp.js —
+business-initiated sends outside the 24h customer-service window are
+template-only, so subscriber copies ride ONE env-configured approved
+template (`WHATSAPP_ALERT_TEMPLATE`, `WHATSAPP_ALERT_TEMPLATE_LANGUAGE`,
+positional body parameters: page name, domain, type, severity). Unconfigured
+env → skip with a warning, never fail the dispatch. Dispatch loads numbers
+with the subscriber roster (confirmed, not unsubscribed, deduped, same
+50-send ceiling), skips numbers that already received the workspace/on-call
+copy, and treats subscriber numbers alone as making the whatsapp channel
+reachable — a workspace without its own number still notifies its
+subscribers. Recoveries stay email-only.
+
+**Frontend.** The subscribe form gains an optional WhatsApp field
+(digits-only sanitising, `status.subscribe.whatsappLabel` en/ar);
+`subscribeToStatus(slug, email, whatsappNumber)` omits the field when empty.
+
+Tests: whatsappTemplate unit (4 — request shape, language, env gate,
+stringified params), dispatch.channels +3 (dedupe/no-repeat, subscriber-only
+reachability, no recovery sends), status-pages integration +2 (number
+normalisation + storage, malformed rejection) — backend 505, frontend 127.

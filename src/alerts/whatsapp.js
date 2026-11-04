@@ -175,4 +175,57 @@ async function sendTextAlert(phoneNumber, message) {
     );
 }
 
-module.exports = { sendDefacementAlert, sendTextAlert, sendTextIncidentAlert, uploadMedia };
+/**
+ * Send a WhatsApp TEMPLATE message — the only legal way to business-initiate
+ * a conversation outside the 24h customer-service window. The template must
+ * be approved in the Meta Business Manager first; its name and language come
+ * from env so operators can match whatever they registered:
+ *
+ *   WHATSAPP_ALERT_TEMPLATE=sentinel_incident_alert
+ *   WHATSAPP_ALERT_TEMPLATE_LANGUAGE=en_US
+ *
+ * The template's body placeholders ({{1}}, {{2}}, …) are filled positionally
+ * from `parameters`. Unconfigured env → the send is skipped with a warning,
+ * same discipline as the other channel transports.
+ *
+ * @param {string} phoneNumber — E.164-ish destination (no WhatsApp prefix)
+ * @param {string[]} parameters — body parameter values, in template order
+ * @returns {Promise<boolean>} true when a send was attempted and accepted
+ */
+async function sendTemplateAlert(phoneNumber, parameters) {
+    const templateName = process.env.WHATSAPP_ALERT_TEMPLATE;
+    if (!WA_PHONE_ID || !WA_TOKEN || !templateName) {
+        log.warn({ to: phoneNumber ? '[set]' : '[missing]' },
+            'WhatsApp template alert skipped — WHATSAPP_ALERT_TEMPLATE or API credentials not configured');
+        return false;
+    }
+
+    await axios.post(
+        `${WA_BASE_URL}/messages`,
+        {
+            messaging_product: 'whatsapp',
+            recipient_type: 'individual',
+            to: phoneNumber,
+            type: 'template',
+            template: {
+                name: templateName,
+                language: { code: process.env.WHATSAPP_ALERT_TEMPLATE_LANGUAGE || 'en_US' },
+                components: [{
+                    type: 'body',
+                    parameters: parameters.map(p => ({ type: 'text', text: String(p) })),
+                }],
+            },
+        },
+        {
+            headers: {
+                Authorization: `Bearer ${WA_TOKEN}`,
+                'Content-Type': 'application/json'
+            },
+            timeout: 15000
+        }
+    );
+
+    return true;
+}
+
+module.exports = { sendDefacementAlert, sendTextAlert, sendTextIncidentAlert, sendTemplateAlert, uploadMedia };

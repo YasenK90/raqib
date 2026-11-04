@@ -65,6 +65,7 @@ module.exports = {
     'errors.statusPage.slugTaken': 'هذا المعرّف مستخدم بالفعل من مساحة عمل أخرى.',
     'errors.statusPage.saveFailed': 'تعذر حفظ صفحة الحالة.',
     'errors.statusPage.invalidSubscribeEmail': 'لا يبدو هذا بريدًا إلكترونيًا صالحًا.',
+    'errors.statusPage.invalidWhatsappNumber': 'لا يبدو هذا رقم واتساب صحيحًا — استخدم أرقامًا مع + اختيارية في البداية.',
     'errors.statusPage.invalidCustomDomain': 'لا يبدو هذا اسم نطاق صالحًا.',
     'errors.statusPage.noCustomDomain': 'عيّن نطاقًا مخصصًا أولاً — لا يوجد شيء للتحقق منه.',
     'errors.statusPage.notVerified': 'لم يتم العثور على سجلات DNS بعد. قد تاخذ تغييرات DNS من دقائق إلى ساعات — حاول لاحقًا.',

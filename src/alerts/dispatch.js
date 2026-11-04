@@ -24,7 +24,7 @@
 
 const { supabaseAdmin } = require('../config/supabase');
 const { sendIncidentEmail, sendRecoveryEmail } = require('./incidentEmail');
-const { sendDefacementAlert, sendTextIncidentAlert } = require('./whatsapp');
+const { sendDefacementAlert, sendTextIncidentAlert, sendTemplateAlert } = require('./whatsapp');
 const { sendSlackIncidentAlert, sendSlackRecoveryAlert } = require('./slack');
 const { sendTelegramIncidentAlert, sendTelegramRecoveryAlert } = require('./telegram');
 const { sendWebhookAlert } = require('./webhook');
@@ -129,7 +129,7 @@ function countAlert(channel, outcome) {
  * email renders. Recoveries stay email-only — a recovery is a receipt, not an
  * alarm, and the recovery email already exists for it.
  */
-async function fanOut({ channels, event, workspace, domain, incident, screenshot, subscriberEmails = [] }) {
+async function fanOut({ channels, event, workspace, domain, incident, screenshot, subscriberEmails = [], subscriberWhatsapps = [] }) {
     const failures = [];
     let sent = 0;
 
@@ -197,7 +197,8 @@ async function fanOut({ channels, event, workspace, domain, incident, screenshot
 
     const whatsappApplies = event !== 'resolved'
         && channels.includes('whatsapp')
-        && !!(workspace.whatsapp_number || workspace.on_call?.whatsapp_number);
+        && !!(workspace.whatsapp_number || workspace.on_call?.whatsapp_number
+            || subscriberWhatsapps.length > 0);
 
     if (whatsappApplies) {
         // Recipients: the workspace's shared number, plus the on-call person's
@@ -228,6 +229,25 @@ async function fanOut({ channels, event, workspace, domain, incident, screenshot
             } catch (err) {
                 log.error({ err, incidentId: incident.id, channel: 'whatsapp', to }, 'WhatsApp alert failed');
                 failures.push('whatsapp');
+            }
+        }
+
+        // Status-page subscribers chose WhatsApp as an extra channel. Their
+        // copy is business-initiated (outside any 24h window), so it must use
+        // the approved template — and defacement sends the same text-only
+        // template: no per-subscriber capture re-send.
+        for (const to of subscriberWhatsapps) {
+            if (recipients.includes(to)) continue;
+            try {
+                await sendTemplateAlert(to, [
+                    workspace.name || '',
+                    domain.url,
+                    incident.type,
+                    incident.severity,
+                ]);
+                sent += 1;
+            } catch (err) {
+                log.error({ err, incidentId: incident.id, channel: 'whatsapp-subscriber', to }, 'Subscriber WhatsApp failed');
             }
         }
     }
@@ -331,7 +351,7 @@ async function notifyIncident({
             // addresses — bound to 50 to keep a page's send count sane).
             supabaseAdmin
                 .from('status_pages')
-                .select('id, status_page_subscribers ( email )')
+                .select('id, status_page_subscribers ( email, whatsapp_number )')
                 .eq('workspace_id', workspaceId)
                 .eq('published', true)
                 // Double opt-in (migration 21): confirmed, not unsubscribed.
@@ -339,8 +359,13 @@ async function notifyIncident({
                 .eq('status_page_subscribers.unsubscribed_at', 'null')
                 .maybeSingle(),
         ]);
-        const subscriberEmails = (statusPageRes?.data?.status_page_subscribers || [])
-            .map(s => s.email)
+        const subscribers = (statusPageRes?.data?.status_page_subscribers || []);
+        const subscriberEmails = subscribers.map(s => s.email).slice(0, 50);
+        // WhatsApp subscribers: confirmed rows carrying a number, deduped,
+        // same 50-send ceiling as the email roster.
+        const subscriberWhatsapps = [...new Set(subscribers
+            .map(s => s.whatsapp_number)
+            .filter(Boolean))]
             .slice(0, 50);
 
         const prefs = mergePrefs(routed.alert_prefs, domainPrefs);
@@ -369,7 +394,8 @@ async function notifyIncident({
         const reachable = verdict.channels.filter(channel =>
             (channels === null || channels.includes(channel)) &&
             ((channel === 'email' && (routed.email || routed.on_call?.email)) ||
-             (channel === 'whatsapp' && (routed.whatsapp_number || routed.on_call?.whatsapp_number)
+             (channel === 'whatsapp' && (routed.whatsapp_number || routed.on_call?.whatsapp_number
+                || subscriberWhatsapps.length > 0)
                 && process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_ACCESS_TOKEN) ||
              (channel === 'slack' && routed.slack_webhook_url) ||
              (channel === 'telegram' && routed.telegram_chat_id && process.env.TELEGRAM_BOT_TOKEN) ||
@@ -388,6 +414,7 @@ async function notifyIncident({
             workspace: routed,
             domain: { domainId, url },
             subscriberEmails,
+            subscriberWhatsapps,
             incident,
             screenshot
         });

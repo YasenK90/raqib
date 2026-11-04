@@ -200,6 +200,7 @@ export default {
   'status.subscribe.cta': 'اشترك',
   'status.subscribe.done': 'تم الاشتراك — سيصلك إشعار عند حدوث حوادث على هذه الصفحة.',
   'status.subscribe.failed': 'فشل الاشتراك — حاول مرة أخرى.',
+  'status.subscribe.whatsappLabel': 'واتساب (اختياري)',
   'status.maintenance.once': 'صيانة مجدولة: {when}',
   'status.maintenance.recurring': 'نافذة صيانة مجدولة (متكررة).',
   'apiKeys.title': 'مفاتيح الواجهة البرمجية',

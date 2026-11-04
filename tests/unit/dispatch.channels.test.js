@@ -13,6 +13,7 @@
 
 const mockWorkspaces = { data: null, error: null };
 const mockDomains = { data: null, error: null };
+const mockStatusPage = { data: null, error: null };
 const mockUpdatePatches = [];
 
 jest.mock('../../src/config/supabase', () => ({
@@ -35,7 +36,7 @@ jest.mock('../../src/config/supabase', () => ({
                     if (table === 'workspaces') return Promise.resolve(mockWorkspaces);
                     if (table === 'domains') return Promise.resolve(mockDomains);
                     if (table === 'oncall_schedules') return Promise.resolve({ data: null, error: null });
-                    if (table === 'status_pages') return Promise.resolve({ data: null, error: null });
+                    if (table === 'status_pages') return Promise.resolve(mockStatusPage);
                     return Promise.resolve({ data: null, error: null });
                 }),
                 then: (resolve) => resolve({ data: null, error: null }),
@@ -52,6 +53,7 @@ jest.mock('../../src/alerts/incidentEmail', () => ({
 jest.mock('../../src/alerts/whatsapp', () => ({
     sendDefacementAlert: jest.fn().mockResolvedValue({}),
     sendTextIncidentAlert: jest.fn().mockResolvedValue({}),
+    sendTemplateAlert: jest.fn().mockResolvedValue(true),
 }));
 jest.mock('../../src/alerts/slack', () => ({
     sendSlackIncidentAlert: jest.fn().mockResolvedValue({}),
@@ -67,7 +69,7 @@ jest.mock('../../src/alerts/webhook', () => ({
 
 const { notifyIncident } = require('../../src/alerts/dispatch');
 const { sendIncidentEmail } = require('../../src/alerts/incidentEmail');
-const { sendTextIncidentAlert, sendDefacementAlert } = require('../../src/alerts/whatsapp');
+const { sendTextIncidentAlert, sendDefacementAlert, sendTemplateAlert } = require('../../src/alerts/whatsapp');
 const { sendSlackIncidentAlert, sendSlackRecoveryAlert } = require('../../src/alerts/slack');
 const { sendTelegramIncidentAlert, sendTelegramRecoveryAlert } = require('../../src/alerts/telegram');
 const { sendWebhookAlert } = require('../../src/alerts/webhook');
@@ -94,6 +96,8 @@ beforeEach(() => {
     mockWorkspaces.error = null;
     mockDomains.data = null;
     mockDomains.error = null;
+    mockStatusPage.data = null;
+    mockStatusPage.error = null;
     // Channel reachability requires env credentials as well as destinations.
     process.env.WHATSAPP_PHONE_NUMBER_ID = '123';
     process.env.WHATSAPP_ACCESS_TOKEN = 'tok';
@@ -206,5 +210,59 @@ describe('notifyIncident channel fan-out', () => {
         expect(sendSlackIncidentAlert).not.toHaveBeenCalled();
         expect(sendTelegramIncidentAlert).not.toHaveBeenCalled();
         expect(sendTextIncidentAlert).not.toHaveBeenCalled();
+    });
+
+    it('sends the approved template to confirmed subscriber WhatsApp numbers', async () => {
+        mockStatusPage.data = {
+            id: 'sp_1',
+            status_page_subscribers: [
+                { email: 'a@client.test', whatsapp_number: '+971501111111' },
+                { email: 'b@client.test', whatsapp_number: null },
+                { email: 'c@client.test', whatsapp_number: '+971501111111' }, // duplicate
+            ],
+        };
+
+        await notifyIncident({
+            workspaceId: 'ws_1', domainId: 'dom_1', url: 'https://acme.example/', incident: INCIDENT,
+        });
+
+        // Deduped to one template send, workspace's own number NOT repeated.
+        expect(sendTemplateAlert).toHaveBeenCalledTimes(1);
+        expect(sendTemplateAlert).toHaveBeenCalledWith('+971501111111', [
+            'Acme', 'https://acme.example/', 'downtime', 'high',
+        ]);
+        expect(sendTextIncidentAlert).toHaveBeenCalledTimes(1); // workspace copy still plain text
+    });
+
+    it('subscriber numbers alone make the whatsapp channel reachable', async () => {
+        // The workspace never set its own number — subscribers still get
+        // their template copy, and the dispatch counts whatsapp as sent.
+        mockWorkspaces.data = { ...WORKSPACE, whatsapp_number: null };
+        mockStatusPage.data = {
+            id: 'sp_1',
+            status_page_subscribers: [{ email: 'a@client.test', whatsapp_number: '+971501111111' }],
+        };
+
+        const result = await notifyIncident({
+            workspaceId: 'ws_1', domainId: 'dom_1', url: 'https://acme.example/', incident: INCIDENT,
+        });
+
+        expect(result.channels).toContain('whatsapp');
+        expect(sendTemplateAlert).toHaveBeenCalledTimes(1);
+        expect(sendTextIncidentAlert).not.toHaveBeenCalled();
+    });
+
+    it('sends no subscriber WhatsApp on recoveries', async () => {
+        mockStatusPage.data = {
+            id: 'sp_1',
+            status_page_subscribers: [{ email: 'a@client.test', whatsapp_number: '+971501111111' }],
+        };
+
+        await notifyIncident({
+            workspaceId: 'ws_1', domainId: 'dom_1', url: 'https://acme.example/',
+            incident: { ...INCIDENT, status: 'resolved' }, event: 'resolved',
+        });
+
+        expect(sendTemplateAlert).not.toHaveBeenCalled();
     });
 });

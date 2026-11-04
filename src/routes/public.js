@@ -299,6 +299,22 @@ router.post('/public/status/:slug/subscribe', rateLimiter('strict', 'public-subs
             });
         }
 
+        // Optional WhatsApp number as a second channel (migration 26).
+        // Normalised to digits with an optional leading +; empty string means
+        // "no number". Confirmed via the same email double opt-in — no
+        // WhatsApp-side handshake in v1.
+        let whatsappNumber = null;
+        if (req.body?.whatsapp_number !== undefined && req.body.whatsapp_number !== null && req.body.whatsapp_number !== '') {
+            const raw = String(req.body.whatsapp_number).replace(/[\s()-]/g, '');
+            if (!/^\+?\d{8,15}$/.test(raw)) {
+                return res.status(400).json({
+                    error: 'InvalidWhatsappNumber',
+                    message: t('errors.statusPage.invalidWhatsappNumber', req.locale)
+                });
+            }
+            whatsappNumber = raw;
+        }
+
         const { data: page } = await supabaseAdmin
             .from('status_pages')
             .select('id')
@@ -320,6 +336,7 @@ router.post('/public/status/:slug/subscribe', rateLimiter('strict', 'public-subs
                 email,
                 confirmed_at: null,
                 unsubscribe_token: hashToken(unsubscribeToken),
+                whatsapp_number: whatsappNumber,
             }, { onConflict: 'status_page_id,email' });
 
         if (error) throw error;

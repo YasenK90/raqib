@@ -66,6 +66,7 @@ module.exports = {
     'errors.statusPage.slugTaken': 'That slug is already in use by another workspace.',
     'errors.statusPage.saveFailed': 'Failed to save the status page.',
     'errors.statusPage.invalidSubscribeEmail': 'That does not look like a valid email address.',
+    'errors.statusPage.invalidWhatsappNumber': 'That does not look like a valid WhatsApp number — use digits with an optional leading +.',
     'errors.statusPage.invalidCustomDomain': 'That does not look like a valid hostname.',
     'errors.statusPage.noCustomDomain': 'Set a custom domain first — there is nothing to verify.',
     'errors.statusPage.notVerified': 'DNS records not found yet. DNS changes can take minutes to hours — try again later.',

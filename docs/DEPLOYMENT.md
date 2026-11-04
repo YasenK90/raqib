@@ -341,6 +341,21 @@ bite here:
   message the business number once to open the window; for customer-facing
   alerts, submit a template for approval.
 
+- **Status-page subscriber copies (WhatsApp)** are template-only by
+  construction: business-initiated sends outside the 24h window are rejected
+  otherwise. Register ONE template in Meta Business Manager (e.g.
+  `sentinel_incident_alert`, body with four variables in this order:
+  `{{1}}` page/workspace name, `{{2}}` monitored domain URL, `{{3}}` incident
+  type, `{{4}}` severity), submit it for approval, then set in `.env`:
+
+  ```env
+  WHATSAPP_ALERT_TEMPLATE=sentinel_incident_alert
+  WHATSAPP_ALERT_TEMPLATE_LANGUAGE=en_US
+  ```
+
+  Until both are set, subscriber WhatsApp copies are skipped (logged, not
+  failed) — the workspace's own WhatsApp alerts are unaffected.
+
 **SMTP.** Used for per-incident emails and the weekly PDF report. Gmail requires
 an App Password with 2FA enabled. Verify from inside the container, where DNS
 and egress actually apply:

@@ -233,6 +233,31 @@ describe('POST /api/public/status/:slug/subscribe', () => {
         ]);
     });
 
+    it('stores an optional WhatsApp number with the subscription', async () => {
+        const res = await request(app)
+            .post('/api/public/status/acme/subscribe')
+            .send({ email: 'client@corp.example', whatsapp_number: '+971 50 123 4567' });
+
+        expect(res.status).toBe(200);
+        // Normalised to digits + leading +.
+        expect(mockSubscriberUpserts[mockSubscriberUpserts.length - 1]).toEqual(
+            expect.objectContaining({ email: 'client@corp.example', whatsapp_number: '+971501234567' })
+        );
+    });
+
+    it('omits the number when not provided and rejects a malformed one', async () => {
+        await request(app)
+            .post('/api/public/status/acme/subscribe')
+            .send({ email: 'client@corp.example' });
+        expect(mockSubscriberUpserts[mockSubscriberUpserts.length - 1].whatsapp_number).toBeNull();
+
+        const bad = await request(app)
+            .post('/api/public/status/acme/subscribe')
+            .send({ email: 'client@corp.example', whatsapp_number: 'not-a-number' });
+        expect(bad.status).toBe(400);
+        expect(bad.body.error).toBe('InvalidWhatsappNumber');
+    });
+
     it('is idempotent-safe: an invalid email is 400, a missing page 404', async () => {
         page.current = { ...PAGE, published: false };
         const unpublished = await request(app)
