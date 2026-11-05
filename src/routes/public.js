@@ -18,11 +18,6 @@ const { requireAuth, requireWorkspace, requireRole } = require('../middleware/au
 const { rateLimiter } = require('../middleware/rateLimiter');
 const { computeUptimeDays, uptimeAverage } = require('../lib/uptime');
 const { scoreForDomain } = require('../lib/integrityScore');
-const dns = require('dns');
-const { promisify } = require('util');
-const domainResolver = new dns.Resolver();
-domainResolver.setServers(dns.getServers());
-const resolveHost = promisify(domainResolver.resolveCname.bind(domainResolver));
 const { verifyDomainOwnership } = require('../lib/domainVerify');
 const { logger } = require('../config/logger');
 const { t } = require('../i18n');

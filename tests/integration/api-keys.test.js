@@ -34,7 +34,6 @@ jest.mock('../../src/config/supabase', () => ({
                     return Promise.resolve({ data: [], count: 0, error: null });
                 }),
                 limit: jest.fn(() => chain),
-                neq: jest.fn(() => Promise.resolve({ data: [], error: null })),
                 in: jest.fn(() => {
                     const afterIn = { ...chain, then: (resolve) => resolve({ data: [], error: null }) };
                     return afterIn;

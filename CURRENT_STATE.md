@@ -1219,3 +1219,22 @@ Chromium-based binary (the dev box has no bundled browsers — Brave works:
 `E2E_BROWSER_PATH=/opt/brave-bin/brave`). The public specs were smoke-run
 against the built SPA through Brave: selectors, SPA fallback routing and the
 project wiring all verified; CI failure traces upload as artifacts.
+
+### CI-gate shakedown (2026-11-05)
+
+The lint jobs landed with the launch-readiness pass and the first real runs
+failed — three pre-existing errors that the local ritual never saw, because
+the ritual used `eslint src` where CI runs `eslint .` (frontend: `public/`
+and the root were never linted locally). Fixed: `theme-boot.js`'s empty
+`catch (e) {}` (a comment satisfies no-empty; optional binding drops the
+unused var), a duplicate `neq` key in the api-keys test mock (last-wins made
+it harmless at runtime), and the dead DNS CNAME resolver left in public.js
+when domainVerify took over ownership checks.
+
+Plus one real find: **dispatch.oncall.test.js was date-dependent** — the
+weekly rotation fixture with an implicit `now = new Date()` flipped the
+expected on-duty member at the Nov 4→5 week boundary. `notifyIncident`
+already took an injectable `now`; the test pins it now.
+
+Both lint scripts are now part of the documented validation ritual verbatim
+(`npm run lint` at the root and in frontend/ — `eslint .`, not `eslint src`).

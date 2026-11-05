@@ -8,4 +8,4 @@ try {
     var m = document.querySelector('meta[name="color-scheme"]');
     if (m) m.setAttribute('content', 'light');
   }
-} catch (e) {}
+} catch { /* storage unavailable (private mode etc.) — dark theme is the default */ }

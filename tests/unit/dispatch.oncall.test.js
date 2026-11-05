@@ -90,9 +90,15 @@ afterEach(() => {
     delete process.env.WHATSAPP_ACCESS_TOKEN;
 });
 
+// The rotation is a weekly index over members — pin `now` inside week 0 so
+// the expected on-duty member is deterministic instead of flipping at each
+// week boundary (this test silently broke at midnight Nov 4→5).
+const PINNED_NOW = new Date('2026-10-02T12:00:00Z');
+
 function callIncident() {
     return notifyIncident({
         workspaceId: 'ws_1', domainId: 'dom_1', url: 'https://acme.example/', incident: INCIDENT,
+        now: PINNED_NOW,
     });
 }
 
