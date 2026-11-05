@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useState, useCallback, useRef } from 'react';
+import React, { Suspense, lazy, useEffect, useState, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import {
   Camera,
@@ -9,6 +9,7 @@ import {
   Lock,
 } from 'lucide-react';
 import { api } from '../lib/api';
+import { useApiQuery } from '../lib/useApiQuery';
 import { incidentSummary, detectedBy } from '../lib/incidentSummary';
 import { SignalList } from '../components/incidents/SignalList';
 import { BaselineChangeEvidence } from '../components/incidents/BaselineChangeEvidence';
@@ -221,10 +222,6 @@ export const DomainDetail = () => {
   const { membership } = useAuth();
 
   const { t, locale } = useLocale();
-  const [domain, setDomain] = useState(null);
-  const [baseline, setBaseline] = useState(null);
-  const [uptimeDays, setUptimeDays] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [checkLoading, setCheckLoading] = useState(false);
   const [checkMessage, setCheckMessage] = useState('');
   const [resetLoading, setResetLoading] = useState(false);
@@ -240,25 +237,26 @@ export const DomainDetail = () => {
   const refreshTimerRef = useRef(null);
   useEffect(() => () => clearTimeout(refreshTimerRef.current), []);
 
-  const fetchData = useCallback(async () => {
-    try {
-      setLoading(true);
+  // One fetcher for the page triple. A failed lookup lands as data null —
+  // the not-found branch below — matching the old catch's setDomain(null).
+  const { data, loading, refetch: fetchData, setData } = useApiQuery(
+    async () => {
       const [domainRes, baselineRes, uptimeRes] = await Promise.all([
         api.domains.get(id),
         api.baselines.get(id).catch(() => null),
         api.domains.uptime(id).catch(() => null),
       ]);
-      setDomain(domainRes.domain);
-      if (baselineRes) setBaseline(baselineRes.baseline);
-      setUptimeDays(uptimeRes?.days || []);
-    } catch {
-      setDomain(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
-
-  useEffect(() => { fetchData(); }, [fetchData]);
+      return {
+        domain: domainRes.domain,
+        baseline: baselineRes?.baseline || null,
+        uptimeDays: uptimeRes?.days || [],
+      };
+    },
+    [id]
+  );
+  const domain = data?.domain || null;
+  const baseline = data?.baseline || null;
+  const uptimeDays = data?.uptimeDays || [];
 
   // Live updates: an incident event for this domain triggers a refresh —
   // polling stays as the fallback, the stream only makes updates sooner.
@@ -288,7 +286,8 @@ export const DomainDetail = () => {
     setResetError('');
     try {
       const res = await api.baselines.reset(id);
-      setBaseline(res.baseline);
+      // The reset response's fresh baseline lands in the page data directly.
+      setData((d) => ({ ...d, baseline: res.baseline }));
       toast.success(t('domains.baselineReset'), { description: t('domains.baselineResetBody') });
     } catch (err) {
       setResetError(err.message || t('domains.resetBaselineFailed'));

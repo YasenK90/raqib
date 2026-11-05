@@ -1238,3 +1238,22 @@ already took an injectable `now`; the test pins it now.
 
 Both lint scripts are now part of the documented validation ritual verbatim
 (`npm run lint` at the root and in frontend/ — `eslint .`, not `eslint src`).
+
+### useApiQuery migration completed (2026-11-05)
+
+The last three hand-rolled pages joined the shared hook, closing the
+migration: **Domains** (combined domains+groups fetch; delete lands via
+setData), **Dashboard** (the SSE stream now refreshes via
+`refetch({ background: true })` — a new per-call option that skips the
+loading flag so a live event no longer flashes the skeleton; locale switches
+still re-fetch in the foreground), and **DomainDetail** (the domain +
+baseline + uptime triple; the reset-baseline response writes its fresh
+baseline straight into the page data).
+
+Migration surfaced one latent bug: Dashboard's activity `useMemo` read
+`locale` through formatDate without listing it — Arabic date labels on the
+chart only updated on the next stats change. `locale` is in the deps now.
+
+Every list/detail page in the app now fetches through one pattern; the only
+hand-rolled remaining fetch is PublicStatusPage's (custom loading/not-found
+states, by-host mode).

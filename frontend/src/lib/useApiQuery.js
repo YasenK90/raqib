@@ -18,6 +18,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 // `refetch` re-runs the fetcher with the same args (post-mutation refresh);
 // it resolves with the payload (or undefined on failure) when the caller
 // needs the value. `setData` accepts a value or an updater function.
+// `refetch({ background: true })` skips the loading flag — for out-of-band
+// refreshes (SSE stream events) where flashing the skeleton per event would
+// be worse than a moment of stale data.
 export function useApiQuery(fetcher, deps = []) {
     const [state, setState] = useState({ data: null, loading: true, error: null });
     const mounted = useRef(true);
@@ -26,8 +29,8 @@ export function useApiQuery(fetcher, deps = []) {
 
     useEffect(() => () => { mounted.current = false; }, []);
 
-    const run = useCallback(async () => {
-        setState((s) => ({ ...s, loading: true, error: null }));
+    const run = useCallback(async ({ background = false } = {}) => {
+        if (!background) setState((s) => ({ ...s, loading: true, error: null }));
         try {
             const data = await fetcherRef.current();
             if (mounted.current) setState({ data, loading: false, error: null });

@@ -1,7 +1,8 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Plus, Trash2, Globe } from 'lucide-react';
 import { api } from '../lib/api';
+import { useApiQuery } from '../lib/useApiQuery';
 import { useLocale } from '../contexts/LocaleContext';
 import { formatDateTime } from '../lib/format';
 import { PageHeader } from '@/components/ui/page-header';
@@ -53,10 +54,6 @@ function statusBadge(status) {
 export const Domains = () => {
   const { t, plural, locale } = useLocale();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [domains, setDomains] = useState([]);
-  const [groups, setGroups] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
   // ?add=1 opens the form on arrival, so the onboarding CTAs on the Dashboard
   // land a new user in the add-domain form instead of on a page with another
   // button to find. The param is consumed immediately: it should not survive a
@@ -79,33 +76,20 @@ export const Domains = () => {
     }
   }, [searchParams, setSearchParams]);
 
-  // Errors are stored as catalog keys and translated at render: translating in
-  // the catch would make `t` a dependency and re-fetch everything on a language
-  // switch. The mounted ref stops a stale response from overwriting the state
-  // of a page that has already unmounted (StrictMode double-mounts in dev).
-  const mountedRef = useRef(true);
-  useEffect(() => () => { mountedRef.current = false; }, []);
-
-  const fetchData = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
+  // Errors arrive raw from the hook and the catalog key is applied at render —
+  // a language switch re-renders without a re-fetch.
+  const { data, loading, error, refetch: fetchData, setData: setPageData } = useApiQuery(
+    async () => {
       const [domainsData, groupsData] = await Promise.all([
         api.domains.list(),
         api.groups.list()
       ]);
-      if (!mountedRef.current) return;
-      setDomains(domainsData.domains || []);
-      setGroups(groupsData.groups || []);
-    } catch (err) {
-      console.error('Failed to load domains', err);
-      if (mountedRef.current) setError('domains.loadFailed');
-    } finally {
-      if (mountedRef.current) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { fetchData(); }, [fetchData]);
+      return { domains: domainsData.domains || [], groups: groupsData.groups || [] };
+    },
+    []
+  );
+  const domains = data?.domains || [];
+  const groups = data?.groups || [];
 
   const handleAddDomain = async (e) => {
     e.preventDefault();
@@ -134,7 +118,7 @@ export const Domains = () => {
     setDeleting(true);
     try {
       await api.domains.delete(confirmDelete.id);
-      setDomains(domains.filter(d => d.id !== confirmDelete.id));
+      setPageData(d => ({ ...d, domains: (d?.domains || []).filter(x => x.id !== confirmDelete.id) }));
       toast.success(t('domains.deleted'));
     } catch {
       toast.error(t('domains.deleteFailed'));
@@ -229,7 +213,7 @@ export const Domains = () => {
         columns={columns}
         rows={domains}
         loading={loading}
-        error={error ? t(error) : null}
+        error={error ? t('domains.loadFailed') : null}
         onRetry={fetchData}
         onRetryLabel={t('common.retry')}
         rowKey="id"

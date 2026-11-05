@@ -1,6 +1,7 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
+import { useApiQuery } from '../lib/useApiQuery';
 import { useIncidentStream } from '../lib/useIncidentStream';
 import { useLocale } from '../contexts/LocaleContext';
 import { formatDate, relativeTime } from '../lib/format';
@@ -53,40 +54,31 @@ function incidentBadgeVariant(type) {
 
 export const Dashboard = () => {
   const { t, locale } = useLocale();
-  const [stats, setStats] = useState(null);
-  const [recentIncidents, setRecentIncidents] = useState([]);
-  const [domains, setDomains] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
   const [period, setPeriod] = useState('7d');
 
-  // Component-scoped so the live stream can trigger it; t rides the closure.
-  const fetchData = async () => {
-    try {
+  // The live stream triggers background refreshes (no skeleton flash per
+  // event); locale switches re-fetch in the foreground via the deps.
+  const { data, loading, error, refetch: fetchData } = useApiQuery(
+    async () => {
       const [statsRes, incidentsRes, domainsRes] = await Promise.all([
         api.stats.getOverview(),
         api.incidents.list({ limit: 20 }),
         api.domains.list()
       ]);
-      setStats(statsRes.stats);
-      setRecentIncidents(incidentsRes.incidents || []);
-      setDomains(domainsRes.domains || domainsRes || []);
-      setError(null);
-    } catch (err) {
-      console.error('Failed to load dashboard', err);
-      setError(t('dashboard.loadFailed'));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- t is deliberate (locale switch refetches)
-  }, [t]);
+      return {
+        stats: statsRes.stats,
+        recentIncidents: incidentsRes.incidents || [],
+        domains: domainsRes.domains || domainsRes || [],
+      };
+    },
+    [t]
+  );
+  const stats = data?.stats || null;
+  const recentIncidents = data?.recentIncidents || [];
+  const domains = data?.domains || [];
 
   // Live incident updates: refresh stats + map when the worker reports anything.
-  useIncidentStream({ onEvent: () => fetchData() });
+  useIncidentStream({ onEvent: () => fetchData({ background: true }) });
 
   const activity = React.useMemo(() => {
     const series = (stats?.activityByDay || []).map(({ date, count }) => ({
@@ -95,7 +87,7 @@ export const Dashboard = () => {
     }));
     const days = period === '30d' ? 30 : 7;
     return series.slice(-days);
-  }, [stats, period]);
+  }, [stats, period, locale]);
 
   return (
     <div className="space-y-6">
@@ -116,7 +108,7 @@ export const Dashboard = () => {
       {error && (
         <Alert variant="destructive">
           <AlertTitle>{t('common.fetchFailed')}</AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription>{t('dashboard.loadFailed')}</AlertDescription>
         </Alert>
       )}
 
