@@ -69,7 +69,8 @@ function httpCheck(url, { pinnedIP, timeoutMs } = {}) {
         // headers then dribbles body bytes forever would hold the socket (and
         // Node's parser) open indefinitely. When it fires it destroys the
         // socket; the promise, already settled, is unaffected.
-        const deadline = setTimeout(() => {
+        // (The timer handle is never cleared by design — see above.)
+        setTimeout(() => {
             if (req) req.destroy(new Error('HTTP check timed out'));
             settle(reject, new Error('HTTP check timed out'));
         }, totalMs);
