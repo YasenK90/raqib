@@ -59,10 +59,9 @@ function computeUptimeDays(incidents, now = new Date()) {
 }
 
 /**
- * Aggregate a 30-day series to a single headline number (what status pages and
- * reports show as "30-day uptime").
- */
-/**
+ * Aggregate a 30-day series to a single headline number (what status pages
+ * and reports show as "30-day uptime").
+ *
  * @param {Array<{date: string, uptime: number, downtime_minutes: number}>} days
  * @returns {number}
  */

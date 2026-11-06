@@ -1074,9 +1074,11 @@ script; CI maxWorkers pinned.
 
 **Phase 4 — code health.** `src/lib/validate.js` (isUUID + paginate with
 uniform clamps — fixes admin/billing unbounded-offset drift); oncall route
-N+1 fixed and profiles scans filtered; checkJs on the four documented lib
+N+1 fixed and profiles scans filtered; checkJs on the three documented lib
 modules via `npm run typecheck` (non-blocking CI advisory) — it caught real
 null-narrowing and shape issues in integrityScore.js on the first run.
+(Expanded to 11 lib/config files on 2026-11-06 — see the type-surface pass
+below.)
 
 ### Phase 1 (round 2) — Annual billing (2026-11-04)
 
@@ -1300,3 +1302,26 @@ api-mock factories carry `getActiveWorkspaceId` for the key factory; a new
 contract test file (src/test/queryClient.test.jsx) pins staleTime cache
 hits, workspace-scoped keys, clear()-on-switch, and error-keeps-data —
 132 frontend tests total.
+
+### Phase 2 — type surface: checkJs on 11 files (2026-11-06)
+
+The checkJs include grew from 3 to 11 files (src/lib: integrityScore,
+uptime, validate, domainVerify, oncall, eventBus; src/config: logger,
+observability, plans, redis, supabase) — still advisory via `npm run
+typecheck`, still `tsc --noEmit` with zero errors. eventBus's three exports
+are now typed; the doc-debt findings were cleaned (dead prose JSDoc blocks
+that tsc never read, one of which disagreed with the typed block on `req`'s
+shape, in validate.js, uptime.js and observability.js).
+
+**And it found a production bug on entry:** `src/lib/eventBus.js` did
+`const { redis } = require('../config/redis')` — but config/redis exports
+the ioredis INSTANCE directly, so the destructure bound `undefined` and
+every `publishWorkspaceEvent` call died in its own catch. Worker → API SSE
+event delivery has been silently dead in any real deployment (tests masked
+it by mocking config/redis as `{ redis }`). The bus now requires the
+instance the way every other consumer does, and `tests/unit/eventBus.test.js`
+(6 tests) pins publish, unsubscribe semantics, malformed-payload tolerance
+and throw-isolation — with the mock shaped like the real module so the
+destructure cannot come back.
+
+Routes/worker (5.6k/4.2k lines, zero JSDoc) remain out of scope by design.

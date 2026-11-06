@@ -14,14 +14,24 @@
 // subscribers (one connection fans out to many callbacks).
 // ============================================================================
 
-const Redis = require('ioredis');
-const { redis } = require('../config/redis');
+// ioredis is `export =`-shaped: assert the module value to its class
+// constructor so `new Redis(...)` types as a Redis instance.
+const Redis = /** @type {typeof import('ioredis').Redis} */ (/** @type {*} */ (require('ioredis')));
+// config/redis exports the ioredis instance directly — destructuring here
+// would read a nonexistent .redis property off the instance and every event
+// publish would die silently in the catch below.
+const redis = /** @type {import('ioredis').Redis} */ (require('../config/redis'));
 const { logger } = require('../config/logger');
 
 const log = logger.child({ component: 'event-bus' });
 
+/**
+ * @param {string} workspaceId
+ * @returns {string} the Redis pub/sub channel carrying the workspace's events
+ */
 const channelFor = (workspaceId) => `sentinel:events:ws_${workspaceId}`;
 
+/** @type {import('ioredis').Redis|null} */
 let subscriber = null;
 const handlers = new Map(); // channel -> Set<fn>
 
@@ -32,10 +42,11 @@ function getSubscriber() {
         // Pub/sub: no commands with responses to retry; reconnect quietly.
         maxRetriesPerRequest: null,
         enableOfflineQueue: false,
-        retryStrategy: (times) => Math.min(times * 500, 5000),
+        /** @param {number} times */ retryStrategy: (times) => Math.min(times * 500, 5000),
         lazyConnect: true,
     });
 
+    /** @param {string} channel @param {string} raw */
     subscriber.on('message', (channel, raw) => {
         const set = handlers.get(channel);
         if (!set) return;
@@ -55,15 +66,21 @@ function getSubscriber() {
         }
     });
 
-    subscriber.on('error', (err) => {
+    subscriber.on('error', /** @param {Error} err */ (err) => {
         log.error({ err }, 'Event bus subscriber error');
     });
 
-    subscriber.connect().catch((err) => log.error({ err }, 'Event bus subscriber connect failed'));
+    subscriber.connect().catch(/** @param {Error} err */ (err) => log.error({ err }, 'Event bus subscriber connect failed'));
     return subscriber;
 }
 
-/** Publish an event to a workspace's channel. Fire-and-forget, never throws. */
+/**
+ * Publish an event to a workspace's channel. Fire-and-forget, never throws.
+ *
+ * @param {string} workspaceId
+ * @param {Object} event — JSON-serializable payload (see routes/events.js)
+ * @returns {void}
+ */
 function publishWorkspaceEvent(workspaceId, event) {
     try {
         redis.publish(channelFor(workspaceId), JSON.stringify(event)).catch((err) => {
@@ -75,8 +92,13 @@ function publishWorkspaceEvent(workspaceId, event) {
 }
 
 /**
- * Subscribe to a workspace's events. Returns an unsubscribe function.
- * Multiple subscribers share one Redis connection.
+ * Subscribe to a workspace's events. Multiple subscribers share one Redis
+ * connection.
+ *
+ * @param {string} workspaceId
+ * @param {(event: Object) => void} onEvent — invoked per published event;
+ *   throwing inside it is logged, never propagated
+ * @returns {() => void} unsubscribe
  */
 function subscribeWorkspaceEvents(workspaceId, onEvent) {
     const channel = channelFor(workspaceId);
@@ -84,7 +106,7 @@ function subscribeWorkspaceEvents(workspaceId, onEvent) {
 
     if (!handlers.has(channel)) {
         handlers.set(channel, new Set());
-        sub.subscribe(channel).catch((err) => log.error({ err, channel }, 'Subscribe failed'));
+        sub.subscribe(channel).catch(/** @param {Error} err */ (err) => log.error({ err, channel }, 'Subscribe failed'));
     }
     handlers.get(channel).add(onEvent);
 
@@ -94,7 +116,7 @@ function subscribeWorkspaceEvents(workspaceId, onEvent) {
         set.delete(onEvent);
         if (set.size === 0) {
             handlers.delete(channel);
-            sub.unsubscribe(channel).catch(() => {});
+            sub.unsubscribe(channel).catch(/** @param {Error} err */ (err) => log.warn({ err, channel }, 'Unsubscribe failed'));
         }
     };
 }

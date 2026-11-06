@@ -25,29 +25,32 @@ try {
     // not installed — /metrics renders an empty registry
 }
 
-const registry = client ? new client.Registry() : null;
+// Non-generic: the lib's Registry is generic over content type and the union
+// it infers here fights every `registers: [registry]` call below.
+/** @type {import('prom-client').Registry | null} */
+const registry = client ? /** @type {import('prom-client').Registry} */ (new client.Registry()) : null;
+/** @type {Record<string, import('prom-client').Counter<string>>} */
 const counters = {};
+/** @type {Record<string, import('prom-client').Histogram<string>>} */
 const histograms = {};
 
-/**
- * Initialize Sentry. Call once, first thing in server.js / processor.js.
- */
 /**
  * @param {{ serviceName: string }} opts
  */
 function initObservability({ serviceName }) {
     if (!Sentry || !process.env.SENTRY_DSN) return;
 
-    Sentry.init({
+    // Cast: the installed @sentry/node typings lag the option set the code
+    // passes; init accepts it at runtime.
+    Sentry.init(/** @type {*} */ ({
         dsn: process.env.SENTRY_DSN,
         environment: process.env.NODE_ENV || 'development',
         release: process.env.RELEASE || serviceName,
         tracesSampleRate: parseFloat(process.env.SENTRY_TRACES_SAMPLE_RATE || '0'),
         sendDefaultPii: false,
-    });
+    }));
 }
 
-/** Capture an exception without throwing when Sentry is absent. */
 /**
  * @param {Error} err
  * @param {Record<string, unknown>} [context]
@@ -58,7 +61,6 @@ function captureException(err, context = {}) {
     }
 }
 
-/** Get-or-create a counter by name. */
 /**
  * @param {string} name
  * @param {string} help
@@ -67,12 +69,11 @@ function captureException(err, context = {}) {
 function counter(name, help) {
     if (!client) return null;
     if (!counters[name]) {
-        counters[name] = new client.Counter({ name, help, registers: [registry] });
+        counters[name] = new client.Counter({ name, help, registers: [/** @type {*} */ (registry)] });
     }
     return counters[name];
 }
 
-/** Get-or-create a histogram by name (with default buckets). */
 /**
  * @param {string} name
  * @param {string} help
@@ -81,12 +82,11 @@ function counter(name, help) {
 function histogram(name, help) {
     if (!client) return null;
     if (!histograms[name]) {
-        histograms[name] = new client.Histogram({ name, help, registers: [registry] });
+        histograms[name] = new client.Histogram({ name, help, registers: [/** @type {*} */ (registry)] });
     }
     return histograms[name];
 }
 
-/** Increment a counter if the metrics registry exists. Never throws. */
 /**
  * @param {string} name
  * @param {string} help
@@ -98,7 +98,6 @@ function inc(name, help, labels = {}) {
     } catch { /* metrics must never break the request */ }
 }
 
-/** Observe a duration in seconds if the histogram exists. Never throws. */
 /**
  * @param {string} name
  * @param {string} help
@@ -111,7 +110,6 @@ function observe(name, help, labels, seconds) {
     } catch { /* metrics must never break the request */ }
 }
 
-/** Prometheus text exposition, or a placeholder when metrics are off. */
 async function render() {
     if (!registry) return '# metrics disabled\n';
     return registry.metrics();
@@ -123,36 +121,36 @@ const contentType = client ? client.register.contentType : 'text/plain';
 if (client) {
     new client.Counter({
         name: 'sentinel_info', help: 'Build info',
-        registers: [registry], labelNames: ['version'],
+        registers: [/** @type {*} */ (registry)], labelNames: ['version'],
     });
     new client.Gauge({
         name: 'sentinel_queue_waiting', help: 'BullMQ waiting jobs',
-        registers: [registry],
+        registers: [/** @type {*} */ (registry)],
     });
     new client.Gauge({
         name: 'sentinel_queue_active', help: 'BullMQ active jobs',
-        registers: [registry],
+        registers: [/** @type {*} */ (registry)],
     });
     new client.Gauge({
         name: 'sentinel_worker_heartbeat_age_seconds', help: 'Worker heartbeat age',
-        registers: [registry],
+        registers: [/** @type {*} */ (registry)],
     });
     new client.Counter({
         name: 'sentinel_http_requests_total', help: 'HTTP requests',
-        registers: [registry], labelNames: ['method', 'route', 'status'],
+        registers: [/** @type {*} */ (registry)], labelNames: ['method', 'route', 'status'],
     });
     new client.Histogram({
         name: 'sentinel_http_request_duration_seconds', help: 'HTTP duration',
-        registers: [registry], labelNames: ['method', 'route'],
+        registers: [/** @type {*} */ (registry)], labelNames: ['method', 'route'],
         buckets: [0.05, 0.1, 0.3, 0.5, 1, 3, 5, 10],
     });
     new client.Counter({
         name: 'sentinel_alerts_total', help: 'Alert dispatch outcomes',
-        registers: [registry], labelNames: ['channel', 'outcome'],
+        registers: [/** @type {*} */ (registry)], labelNames: ['channel', 'outcome'],
     });
     new client.Counter({
         name: 'sentinel_rate_limiter_fallback_total', help: 'Redis-down fallback activations',
-        registers: [registry],
+        registers: [/** @type {*} */ (registry)],
     });
 }
 

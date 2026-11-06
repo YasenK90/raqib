@@ -21,11 +21,6 @@ function isUUID(value) {
 /**
  * Parse + clamp pagination from a request's query string.
  *
- * @param {Object} req
- * @param {{ defaultLimit?: number, maxLimit?: number, maxPage?: number }} [opts]
- * @returns {{ page: number, limit: number, offset: number }}
- */
-/**
  * @param {{ query: Record<string, string | undefined> }} req
  * @param {{ defaultLimit?: number, maxLimit?: number, maxPage?: number }} [opts]
  * @returns {{ page: number, limit: number, offset: number }}

@@ -24,7 +24,14 @@ const resolveTxt = promisify(resolver.resolveTxt.bind(resolver));
 
 const DNS_TIMEOUT_MS = 5000;
 
+/**
+ * @param {Promise<*>} promise
+ * @param {number} ms
+ * @param {string} label
+ * @returns {Promise<*>}
+ */
 function withTimeout(promise, ms, label) {
+    /** @type {NodeJS.Timeout|undefined} */
     let timer;
     const timeout = new Promise((_, reject) => {
         timer = setTimeout(() => reject(new Error(`${label} timed out`)), ms);
@@ -47,7 +54,7 @@ function withTimeout(promise, ms, label) {
 async function verifyDomainOwnership({ domain, appHost, token }) {
     try {
         const cnames = await withTimeout(resolveCname(domain), DNS_TIMEOUT_MS, 'CNAME');
-        if ((cnames || []).some(c => c.toLowerCase() === appHost.toLowerCase())) {
+        if ((cnames || []).some(/** @param {string} c */ (c) => c.toLowerCase() === appHost.toLowerCase())) {
             return { verified: true, method: 'cname' };
         }
     } catch {
@@ -56,7 +63,7 @@ async function verifyDomainOwnership({ domain, appHost, token }) {
 
     try {
         const txts = await withTimeout(resolveTxt(`_sentinel-verify.${domain}`), DNS_TIMEOUT_MS, 'TXT');
-        const flat = (txts || []).flat().map(t => t.trim().toLowerCase());
+        const flat = (txts || []).flat().map(/** @param {string} t */ (t) => t.trim().toLowerCase());
         if (flat.includes(`sentinel-verify=${String(token).toLowerCase()}`)) {
             return { verified: true, method: 'txt' };
         }

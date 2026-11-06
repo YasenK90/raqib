@@ -21,7 +21,8 @@ const MS_PER_WEEK = 7 * 24 * 60 * 60 * 1000;
  * Resolve the on-duty member.
  *
  * @param {Object} args
- * @param {Object|null} args.schedule the oncall_schedules row (enabled, members, starts_at) — untyped from Supabase; runtime guards are the safety
+ * @param {{ enabled?: boolean, members?: Array<{ user_id: string, email?: string|null, whatsapp_number?: string|null }>, starts_at?: string }|null} args.schedule
+ *     the oncall_schedules row, untyped from Supabase; runtime guards are the safety
  * @param {Date} [args.now]
  * @returns {{ user_id: string, email: string, whatsapp_number: string|null }|null}
  */
@@ -31,7 +32,9 @@ function resolveOnCall({ schedule, now = new Date() }) {
     const members = Array.isArray(schedule.members) ? schedule.members : [];
     if (members.length === 0) return null;
 
-    const started = new Date(schedule.starts_at).getTime();
+    // Missing/invalid starts_at keeps the NaN arithmetic: no member is
+    // resolvable and resolveOnCall returns null (the old runtime behavior).
+    const started = schedule.starts_at ? new Date(schedule.starts_at).getTime() : NaN;
     const weeksElapsed = Math.floor(Math.max(0, now.getTime() - started) / MS_PER_WEEK);
     const onDuty = members[weeksElapsed % members.length];
 
