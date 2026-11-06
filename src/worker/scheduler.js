@@ -2,7 +2,7 @@
 
 const cron = require('node-cron');
 const { supabaseAdmin } = require('../config/supabase');
-const { domainCheckQueue } = require('./queue');
+const { domainCheckQueue, queueFor } = require('./queue');
 const { logger, createCycleLogger } = require('../config/logger');
 const { startHeartbeat, recordCycle } = require('./heartbeat');
 
@@ -83,7 +83,17 @@ async function enqueueDueChecks() {
             }
         })));
 
-        await domainCheckQueue.addBulk(jobs);
+        // One region's jobs go to that region's queue: a job labeled `fra`
+        // must be executed by the fra worker, or the region label lies about
+        // the vantage point. Single-region: all jobs share the legacy queue.
+        const byRegion = new Map();
+        for (const job of jobs) {
+            if (!byRegion.has(job.data.region)) byRegion.set(job.data.region, []);
+            byRegion.get(job.data.region).push(job);
+        }
+        for (const [region, regionJobs] of byRegion) {
+            await queueFor(region).addBulk(regionJobs);
+        }
         log.info({ enqueued: jobs.length, regions: REGIONS }, 'Jobs enqueued');
         await recordCycle({ total: domains.length, due: dueDomains.length, enqueued: jobs.length });
     } catch (err) {

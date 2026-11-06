@@ -34,9 +34,34 @@ jest.mock('dns', () => {
     };
 });
 
+const mockObservationRows = { current: [] };
 jest.mock('../../src/config/supabase', () => ({
     supabaseAdmin: {
-        from: jest.fn(() => {
+        from: jest.fn((table) => {
+            // probe_observations reads must NOT fall through to the domains
+            // fixture: a row with region undefined would count as a second
+            // distinct region and instantly confirm single-region observations.
+            if (table === 'probe_observations') {
+                const state = { filters: {} };
+                const chain = {
+                    insert: jest.fn((rows) => {
+                        mockObservationRows.current.push(...(Array.isArray(rows) ? rows : [rows]));
+                        return Promise.resolve({ data: null, error: null });
+                    }),
+                    select: jest.fn(() => chain),
+                    eq: jest.fn((col, val) => { state.filters[col] = val; return chain; }),
+                    gte: jest.fn(() => chain),
+                    order: jest.fn(() => chain),
+                    limit: jest.fn(() => {
+                        const rows = mockObservationRows.current.filter(r => (
+                            (state.filters.domain_id === undefined || r.domain_id === state.filters.domain_id) &&
+                            (state.filters.type === undefined || r.type === state.filters.type)
+                        ));
+                        return Promise.resolve({ data: rows.map(r => ({ region: r.region, observed_at: r.observed_at })), error: null });
+                    }),
+                };
+                return chain;
+            }
             const chain = {
                 select: jest.fn(() => chain),
                 eq: jest.fn(() => chain),
@@ -122,10 +147,12 @@ describe('runDnsSweep', () => {
             domainId: 'dom_1',
             type: 'dns_change',
             severity: 'critical',
-            details: {
+            details: expect.objectContaining({
                 previous_nameservers: ['ns1.example'],
                 current_nameservers: ['evil.attacker.example'],
-            },
+                region: 'primary',
+                confirmation_regions: ['primary'],
+            }),
         }));
         expect(mockNotify).toHaveBeenCalledTimes(1);
         expect(mockNotify.mock.calls[0][0]).toMatchObject({ event: 'opened', incident: { type: 'dns_change', severity: 'critical' } });
@@ -177,5 +204,69 @@ describe('runDnsSweep', () => {
         expect(stats.observed).toBe(0);
         expect(mockOpenOrUpdate).not.toHaveBeenCalled();
         expect(mockUpdatePatches).toHaveLength(0);
+    });
+});
+
+describe('dns_change corroboration (multi-region)', () => {
+    beforeEach(() => {
+        jest.resetModules();
+        mockOpenOrUpdate.mockReset();
+        mockResolveOpen.mockReset();
+        mockNotify.mockReset();
+        mockOpenOrUpdate.mockResolvedValue({ id: 'inc_9', isNew: true });
+        mockResolveOpen.mockResolvedValue({ resolved: false });
+        process.env.CHECK_REGIONS = 'primary,fra';
+        process.env.REGIONS_CONFIRM_MIN = '2';
+        mockObservationRows.current = [];
+    });
+    afterEach(() => {
+        delete process.env.CHECK_REGIONS;
+        delete process.env.REGIONS_CONFIRM_MIN;
+    });
+
+    function loadSweep() {
+        let mod;
+        jest.isolateModules(() => {
+            mod = require('../../src/worker/dns');
+        });
+        return mod;
+    }
+
+    function seedDomain() {
+        // A baseline exists so the sweep evaluates CHANGE, not first-seen.
+        mockDomainsSelect.data = [DOMAIN({ dns_baseline: { nameservers: ['ns1.example'] } })];
+        mockDomainsSelect.error = null;
+    }
+
+    it('a single region seeing the change does not open an incident', async () => {
+        mockNsHosts['acme.example'] = ['ns1.new.example'];
+        seedDomain();
+        const mod = loadSweep();
+
+        const stats = await mod.runDnsSweep();
+        expect(stats.suspected).toBeGreaterThan(0);
+        expect(mockOpenOrUpdate).not.toHaveBeenCalled();
+        expect(mockNotify).not.toHaveBeenCalled();
+    });
+
+    it('corroboration from the second region opens the incident with confirmation regions', async () => {
+        // First pass: primary observes (suspected, recorded to the durable
+        // store). The sweep's region is WORKER_REGION — default primary.
+        mockNsHosts['acme.example'] = ['ns1.new.example'];
+        seedDomain();
+        const mod = loadSweep();
+
+        await mod.runDnsSweep();
+        expect(mockOpenOrUpdate).not.toHaveBeenCalled();
+
+        // Second pass: the primary's persisted row was actually written by a
+        // DIFFERENT host's worker (fra) — corroboration is cross-host through
+        // the shared DB, with nothing shared in-process.
+        mockObservationRows.current.forEach(r => { r.region = 'fra'; });
+        await mod.runDnsSweep();
+
+        expect(mockOpenOrUpdate).toHaveBeenCalledTimes(1);
+        const details = mockOpenOrUpdate.mock.calls[0][0].details;
+        expect(details.confirmation_regions.sort()).toEqual(['fra', 'primary']);
     });
 });

@@ -554,6 +554,36 @@ or env) and, for the authenticated specs, `E2E_EMAIL`/`E2E_PASSWORD` of a
 E2E_BASE_URL=https://app.yourdomain.com npm run test:e2e
 ```
 
+### Adding a second region
+
+Everything the multi-region logic needs already ships; a second region is a
+deployment task, not a code change:
+
+1. **Deploy the stack** on the second VPS (same compose file) with its own
+   Redis. Both hosts point at the SAME Supabase project — the shared database
+   is what carries probe observations between regions (migration 27,
+   `probe_observations`).
+2. **Name the regions on both hosts** in `.env`:
+   `CHECK_REGIONS=primary,fra` (identical list everywhere — the confirmation
+   threshold derives from it).
+3. **Name each host's own region**: the primary host sets
+   `WORKER_REGION=primary`, the second host `WORKER_REGION=fra`. Each worker
+   consumes only its own region's queue (`domain-checks:primary`,
+   `domain-checks:fra`) — a job labeled `fra` must execute from the fra
+   vantage, or the label lies about where the check ran. The scheduler on
+   either host can enqueue for all regions; workers pick up their own.
+4. **Apply migrations on the shared DB** (27 included) before starting the
+   second worker.
+5. **Restart both stacks.** From then on: downtime/defacement/dns_change
+   incidents require `REGIONS_CONFIRM_MIN` distinct regions inside the
+   confirmation window before alerts page anyone; a single region's network
+   fault stays `suspected`. Single-region behavior is byte-identical to the
+   pre-region product.
+
+Verify after the second host is up: both workers log their region at startup,
+`/metrics` on each host carries `sentinel_region_info{region=…}`, and a test
+domain's downtime alert fires only when both regions agree.
+
 ### Known operational gaps
 
 These are real and worth knowing before customers hit them:

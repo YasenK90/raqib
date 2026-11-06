@@ -92,6 +92,7 @@ async function runRetentionSweep(now = new Date()) {
 
     await pruneResolvedIncidentRows(now);
     await pruneAuditLogs(now);
+    await pruneProbeObservations(now);
 
     return { deleted };
 }
@@ -101,6 +102,41 @@ async function runRetentionSweep(now = new Date()) {
  * All uptime/status consumers read 30–90 day windows, so the floor is safe.
  * Baselines live on the domains table and are never touched here.
  */
+// Probe observations only need crash-recovery depth (the confirmation window
+// is minutes); 30 days is generous. Bounded batches like the other prunes.
+async function pruneProbeObservations(now) {
+    const cutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    let deleted = 0;
+
+    for (;;) {
+        const { data: rows, error } = await supabaseAdmin
+            .from('probe_observations')
+            .select('id')
+            .lt('observed_at', cutoff)
+            .limit(BATCH);
+
+        if (error) {
+            log.error({ err: error }, 'Probe observation retention query failed');
+            return;
+        }
+        if (!rows || rows.length === 0) break;
+
+        const { error: delErr } = await supabaseAdmin
+            .from('probe_observations')
+            .delete()
+            .in('id', rows.map(r => r.id));
+        if (delErr) {
+            log.error({ err: delErr }, 'Probe observation deletion failed');
+            return;
+        }
+
+        deleted += rows.length;
+        if (rows.length < BATCH) break;
+    }
+    if (deleted > 0) log.info({ deleted }, 'Probe observations swept (older than 30d)');
+    return deleted;
+}
+
 async function pruneResolvedIncidentRows(now) {
     const cutoff = new Date(now.getTime() - ROW_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
     let deleted = 0;

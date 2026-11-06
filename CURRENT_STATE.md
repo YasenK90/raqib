@@ -1325,3 +1325,38 @@ and throw-isolation — with the mock shaped like the real module so the
 destructure cannot come back.
 
 Routes/worker (5.6k/4.2k lines, zero JSDoc) remain out of scope by design.
+
+### Phase 3 — second-region readiness (2026-11-06)
+
+Everything the multi-region product needs that does NOT require the second
+host. Migration 27 adds `probe_observations` (domain, type, region,
+observed_at + window index) — the durable store that makes cross-HOST
+corroboration possible, since each region's worker has its own memory. The
+confirmation policy (regions.js) now records observations to memory AND the
+DB, and reads the window from the DB merged with memory; a DB failure
+degrades to memory-only (suspected, never a crash). Single-region
+deployments confirm immediately with zero DB traffic — byte-identical to the
+pre-region product, and the old regions contract tests hold.
+
+**Routing keystone:** `WORKER_REGION` names which region a worker probes
+from; the scheduler enqueues per region into region-suffixed queues
+(`domain-checks:primary`, `domain-checks:fra`; the legacy unsuffixed name
+stays for single-region stacks) and the worker consumes only its own
+region's queue — a job labeled `fra` must execute from the fra vantage or
+the label lies. The API's queue metrics sum across all configured regions.
+
+`dns_change` now corroborates like downtime/defacement — GeoDNS answers
+legitimately differ per region, so one region's observation is `suspected`
+until REGIONS_CONFIRM_MIN agree (SSL/whois stay single-vantage
+deliberately: certificate and registrar data are globally authoritative).
+The suspected path `continue`s the sweep — one unresolved domain no longer
+aborts the rest. Downtime incidents carry `response_ms` (probe latency from
+the region's vantage) in details. `/metrics` gains a
+`sentinel_region_info{region}` label; DEPLOYMENT.md gains the "Adding a
+second region" runbook (deploy → CHECK_REGIONS both hosts → WORKER_REGION
+per host → shared Supabase, per-host Redis).
+
+Ops gotcha worth remembering: tests/setup.js loads `.env.example` as the
+test environment, so every value in that file is ACTIVE in jest —
+CHECK_REGIONS briefly turned the whole suite multi-region. The example now
+keeps the region vars commented.

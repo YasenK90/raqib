@@ -16,6 +16,16 @@ const router = express.Router();
 // Registered once at module load (idempotent in prom-client).
 observability.inc('sentinel_info', 'Build info', { version: '1.0.0' });
 
+// Which region THIS process probes from — Prometheus aggregates per-region
+// worker health by summing heartbeat-age gauges over this label.
+try {
+    const { WORKER_REGION, isMultiRegion } = require('../worker/regions');
+    observability.inc('sentinel_region_info', 'Probe region of this worker process', { region: WORKER_REGION });
+    if (isMultiRegion()) {
+        logger.info({ region: WORKER_REGION, regions: require('../worker/regions').REGIONS }, 'Multi-region worker metrics labeled');
+    }
+} catch { /* regions module unavailable in odd contexts */ }
+
 router.get('/', async (_req, res) => {
     try {
         // Live gauges re-read per scrape: queue depth + worker heartbeat age.

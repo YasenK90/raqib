@@ -22,7 +22,8 @@ const { notifyIncident } = require('../alerts/dispatch');
 const { BUCKETS, incidentPath, baselinePath, uploadScreenshot } = require('../storage/screenshots');
 const { openOrUpdateIncident, resolveOpenIncident } = require('./incidents');
 const { createJobLogger, logger } = require('../config/logger');
-const { createRedisConnection, QUEUE_NAME } = require('./queue');
+const { createRedisConnection, QUEUE_NAME, queueNameFor } = require('./queue');
+const { WORKER_REGION } = require('./regions');
 
 // ── Configuration ───────────────────────────────────────────────────────────
 const DEFACEMENT_THRESHOLD = parseInt(process.env.DEFACEMENT_THRESHOLD, 10) || 40;
@@ -355,6 +356,7 @@ async function checkDomain(jobData, log) {
     let sslResult;
     let httpOk = false;
 
+    const httpStarted = Date.now();
     try {
         httpResult = await httpCheck(url, { pinnedIP: resolvedIPs?.[0] });
         httpOk = httpResult.statusCode >= 200 && httpResult.statusCode < 400;
@@ -363,6 +365,9 @@ async function checkDomain(jobData, log) {
         httpResult = { statusCode: 0, error: err.message };
         log.debug({ err }, 'HTTP check failed');
     }
+    // Probe latency from this region's vantage — rides into incident details
+    // so a downtime report answers "how slow was it, and from where".
+    const responseMs = Date.now() - httpStarted;
 
     // SSL check only for HTTPS domains
     const parsed = new URL(url);
@@ -443,11 +448,12 @@ async function checkDomain(jobData, log) {
 
         // Multi-region: one region seeing down is `suspected` — recorded, not
         // paged. Confirmed when enough regions agree inside the window.
-        const confirmation = processConfirmation(domainId, 'downtime', region);
+        const confirmation = await processConfirmation(domainId, 'downtime', region);
 
         const incident = await logIncident(jobData, 'downtime', 'high', {
             status_code: httpResult.statusCode,
             error: httpResult.error || 'Non-2xx/3xx response',
+            response_ms: responseMs,
             region,
             confirmation_regions: confirmation.regions,
         });
@@ -587,7 +593,7 @@ async function checkDomain(jobData, log) {
                 score: verdict.score
             }, 'DEFACEMENT DETECTED');
 
-            const confirmation = processConfirmation(domainId, 'defacement', region);
+            const confirmation = await processConfirmation(domainId, 'defacement', region);
 
             const incident = await logIncident(jobData, 'defacement', severity, {
                 variance: result.variance,
@@ -666,7 +672,7 @@ function startProcessor() {
     }, 'Starting domain-check worker');
 
     const worker = new BullWorker(
-        QUEUE_NAME,
+        queueNameFor(WORKER_REGION),
         async (job) => {
             const log = createJobLogger({
                 jobId: job.id,

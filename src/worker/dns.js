@@ -35,6 +35,7 @@ const { promisify } = require('util');
 const cron = require('node-cron');
 const { supabaseAdmin } = require('../config/supabase');
 const { openOrUpdateIncident, resolveOpenIncident } = require('./incidents');
+const { processConfirmation, WORKER_REGION } = require('./regions');
 const { notifyIncident } = require('../alerts/dispatch');
 const { logger } = require('../config/logger');
 
@@ -137,8 +138,24 @@ async function runDnsSweep(now = new Date()) {
             continue;
         }
 
-        // Changed. The lifecycle dedups: a still-open dns_change folds this
-        // observation in (occurrence bump, no repeat alert).
+        // Changed. Corroboration first: DNS answers legitimately differ per
+        // region (GeoDNS), so a change seen by one region is `suspected` —
+        // recorded, not paged — until REGIONS_CONFIRM_MIN regions agree
+        // inside the window. Single-region: confirmed immediately, and the
+        // lifecycle dedups (a still-open dns_change folds this observation
+        // in: occurrence bump, no repeat alert).
+        const confirmation = await processConfirmation(domain.id, 'dns_change', WORKER_REGION);
+        if (!confirmation.confirmed) {
+            log.info({
+                domainId: domain.id,
+                hostname,
+                regions: confirmation.regions,
+                confirmMin: confirmation.confirmMin
+            }, 'DNS change suspected — awaiting regional corroboration');
+            stats.suspected = (stats.suspected || 0) + 1;
+            continue;
+        }
+
         const incident = await openOrUpdateIncident({
             domainId: domain.id,
             workspaceId: domain.workspace_id,
@@ -147,6 +164,8 @@ async function runDnsSweep(now = new Date()) {
             details: {
                 previous_nameservers: baseline,
                 current_nameservers: current,
+                region: WORKER_REGION,
+                confirmation_regions: confirmation.regions,
             },
         });
 
