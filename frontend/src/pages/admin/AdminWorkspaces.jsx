@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { Building2 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { api } from '../../lib/api';
-import { useApiQuery } from '../../lib/useApiQuery';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { qk, currentWs } from '../../lib/queryClient';
 import { useLocale } from '../../contexts/LocaleContext';
 import { formatDate } from '../../lib/format';
 import { PageHeader } from '@/components/ui/page-header';
@@ -39,10 +40,13 @@ export const AdminWorkspaces = () => {
   // pull every workspace and every domain row to count in JS.
   const [page, setPage] = useState(1);
 
-  const { data, loading, error, refetch: refetchWorkspaces } = useApiQuery(
-    () => api.admin.workspaces.list({ page }),
-    [page]
-  );
+  const ws = currentWs();
+  const { data, isPending, error, refetch: refetchWorkspaces } = useQuery({
+    queryKey: qk.adminWorkspaces(ws, page),
+    queryFn: () => api.admin.workspaces.list({ page }),
+    placeholderData: keepPreviousData,
+  });
+  const loading = isPending;
   const workspaces = data?.workspaces || [];
   const pagination = {
     pages: data?.pagination?.totalPages || 1,

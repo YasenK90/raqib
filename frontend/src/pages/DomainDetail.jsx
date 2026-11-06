@@ -9,7 +9,8 @@ import {
   Lock,
 } from 'lucide-react';
 import { api } from '../lib/api';
-import { useApiQuery } from '../lib/useApiQuery';
+import { useQuery } from '@tanstack/react-query';
+import { queryClient, qk, currentWs } from '../lib/queryClient';
 import { incidentSummary, detectedBy } from '../lib/incidentSummary';
 import { SignalList } from '../components/incidents/SignalList';
 import { BaselineChangeEvidence } from '../components/incidents/BaselineChangeEvidence';
@@ -239,8 +240,14 @@ export const DomainDetail = () => {
 
   // One fetcher for the page triple. A failed lookup lands as data null —
   // the not-found branch below — matching the old catch's setDomain(null).
-  const { data, loading, refetch: fetchData, setData } = useApiQuery(
-    async () => {
+  // The key includes the workspace + domain id. SSE events and post-mutation
+  // refreshes invalidate this key: TanStack refetches in the background while
+  // the current data stays on screen (no full-page skeleton flash, which the
+  // hand-rolled foreground refetch used to do on every live event).
+  const ws = currentWs();
+  const { data, isPending: loading } = useQuery({
+    queryKey: qk.domain(ws, id),
+    queryFn: async () => {
       const [domainRes, baselineRes, uptimeRes] = await Promise.all([
         api.domains.get(id),
         api.baselines.get(id).catch(() => null),
@@ -252,7 +259,11 @@ export const DomainDetail = () => {
         uptimeDays: uptimeRes?.days || [],
       };
     },
-    [id]
+  });
+  const fetchData = () => queryClient.invalidateQueries({ queryKey: qk.domain(ws, id) });
+  const setData = (updater) => queryClient.setQueryData(
+    qk.domain(ws, id),
+    (prev) => (typeof updater === 'function' ? updater(prev) : updater)
   );
   const domain = data?.domain || null;
   const baseline = data?.baseline || null;

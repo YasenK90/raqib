@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2 } from 'lucide-react';
 import { api } from '../lib/api';
-import { useApiQuery } from '../lib/useApiQuery';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { qk, currentWs } from '../lib/queryClient';
 import { incidentSummary } from '../lib/incidentSummary';
 import { useLocale } from '../contexts/LocaleContext';
 import { toast } from 'sonner';
@@ -81,16 +82,22 @@ export const Incidents = () => {
   const [filters, setFilters] = useState({ type: '', severity: '', status: '', page: 1 });
   const [exporting, setExporting] = useState(false);
 
-  const { data, loading, error } = useApiQuery(
-    () => api.incidents.list({
+  // keepPreviousData: filter/page changes keep the current table on screen.
+  // The key carries workspace + filters; t is deliberately absent (data is
+  // not localized, rendered strings recompute on locale change anyway).
+  const ws = currentWs();
+  const { data, isPending, error } = useQuery({
+    queryKey: qk.incidents(ws, filters),
+    queryFn: () => api.incidents.list({
       page: filters.page,
       limit: 20,
       ...(filters.type && { type: filters.type }),
       ...(filters.severity && { severity: filters.severity }),
       ...(filters.status && { status: filters.status })
     }),
-    [filters, t]
-  );
+    placeholderData: keepPreviousData,
+  });
+  const loading = isPending;
   const incidents = data?.incidents || [];
   const pagination = data?.pagination || null;
 

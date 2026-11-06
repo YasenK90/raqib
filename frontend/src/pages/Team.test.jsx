@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
+import { renderWithProviders } from '../test/queryTestUtils';
 import userEvent from '@testing-library/user-event';
 import { LocaleProvider } from '../contexts/LocaleContext';
 import { InviteDialog } from './Team';
@@ -13,6 +14,7 @@ const onInvited = vi.fn();
 const onClose = vi.fn();
 
 vi.mock('../lib/api', () => ({
+    getActiveWorkspaceId: () => 'ws_1',
     api: {
         invites: { create: (...a) => create(...a) },
     },
@@ -21,7 +23,7 @@ vi.mock('../lib/api', () => ({
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const renderDialog = (userRole = 'owner') =>
-    render(
+    renderWithProviders(
         <LocaleProvider>
             <InviteDialog
                 open

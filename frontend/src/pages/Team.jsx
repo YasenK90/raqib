@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { Check, Clipboard, Mail, Plus, Users } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../lib/api';
-import { useApiQuery } from '../lib/useApiQuery';
+import { useQuery } from '@tanstack/react-query';
+import { queryClient, qk, currentWs } from '../lib/queryClient';
 import { useLocale } from '../contexts/LocaleContext';
 import { formatDate } from '../lib/format';
 import { PageHeader } from '@/components/ui/page-header';
@@ -190,13 +191,21 @@ export function Team() {
   const canManage = userRole === 'owner' || userRole === 'admin';
 
   // Namespaced: the invite form above keeps its own loading/error state.
-  const { data: invitesData, loading, error: loadError, refetch: refetchInvitations, setData: setInvitations } = useApiQuery(
-    async () => {
-      if (!workspaceId || !canManage) return null;
+  // enabled replaces the fetcher's internal guard: with no workspace (or no
+  // manage rights) the query simply never runs instead of resolving null.
+  const ws = currentWs();
+  const { data: invitesData, isPending, error: loadError, refetch: refetchInvitations } = useQuery({
+    queryKey: qk.team(ws),
+    queryFn: async () => {
       const res = await api.invites.list(workspaceId);
       return res.invitations || [];
     },
-    [workspaceId, canManage]
+    enabled: Boolean(workspaceId && canManage),
+  });
+  const loading = isPending;
+  const setInvitations = (updater) => queryClient.setQueryData(
+    qk.team(ws),
+    (prev) => (typeof updater === 'function' ? updater(prev) : updater)
   );
   const invitations = invitesData || [];
 

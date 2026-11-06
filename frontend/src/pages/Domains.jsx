@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Plus, Trash2, Globe } from 'lucide-react';
 import { api } from '../lib/api';
-import { useApiQuery } from '../lib/useApiQuery';
+import { useQuery } from '@tanstack/react-query';
+import { queryClient, qk, currentWs } from '../lib/queryClient';
 import { useLocale } from '../contexts/LocaleContext';
 import { formatDateTime } from '../lib/format';
 import { PageHeader } from '@/components/ui/page-header';
@@ -78,15 +79,21 @@ export const Domains = () => {
 
   // Errors arrive raw from the hook and the catalog key is applied at render —
   // a language switch re-renders without a re-fetch.
-  const { data, loading, error, refetch: fetchData, setData: setPageData } = useApiQuery(
-    async () => {
+  const ws = currentWs();
+  const { data, isPending, error, refetch: fetchData } = useQuery({
+    queryKey: qk.domains(ws),
+    queryFn: async () => {
       const [domainsData, groupsData] = await Promise.all([
         api.domains.list(),
         api.groups.list()
       ]);
       return { domains: domainsData.domains || [], groups: groupsData.groups || [] };
     },
-    []
+  });
+  const loading = isPending;
+  const setPageData = (updater) => queryClient.setQueryData(
+    qk.domains(ws),
+    (prev) => (typeof updater === 'function' ? updater(prev) : updater)
   );
   const domains = data?.domains || [];
   const groups = data?.groups || [];

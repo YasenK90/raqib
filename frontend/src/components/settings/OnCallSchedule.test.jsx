@@ -11,6 +11,7 @@ const get = vi.fn();
 const update = vi.fn();
 
 vi.mock('../../lib/api', () => ({
+    getActiveWorkspaceId: () => 'ws_1',
     api: {
         oncall: {
             get: (...a) => get(...a),

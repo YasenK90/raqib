@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Plus, Trash2, Mail, Phone, FolderTree } from 'lucide-react';
 import { api } from '../lib/api';
-import { useApiQuery } from '../lib/useApiQuery';
+import { useQuery } from '@tanstack/react-query';
+import { qk, currentWs } from '../lib/queryClient';
 import { useLocale } from '../contexts/LocaleContext';
 import { PageHeader } from '@/components/ui/page-header';
 import { Badge } from '@/components/ui/badge';
@@ -41,13 +42,16 @@ export const Groups = () => {
 
   useEffect(() => () => { mountedRef.current = false; }, []);
 
-  // Error stored as a key, translated at render — keeps t out of the deps so a
-  // language switch does not tear the page down and re-fetch.
-  const { data, loading, error, refetch: fetchGroups } = useApiQuery(
-    async () => api.groups.list(),
-    []
-  );
+  // The cache holds the previous data through a refetch error, so the error
+  // Alert can offer retry without wiping the list off the screen. Keys carry
+  // the workspace id (see qk) — cross-workspace staleness is impossible.
+  const ws = currentWs();
+  const { data, isPending, error, refetch: fetchGroups } = useQuery({
+    queryKey: qk.groups(ws),
+    queryFn: async () => api.groups.list(),
+  });
   const groups = data?.groups || [];
+  const loading = isPending;
 
   const handleSubmit = async (e) => {
     e.preventDefault();

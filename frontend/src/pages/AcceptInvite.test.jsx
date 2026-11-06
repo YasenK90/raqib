@@ -14,6 +14,7 @@ const refreshProfile = vi.fn();
 const user = { current: null };
 
 vi.mock('../lib/api', () => ({
+    getActiveWorkspaceId: () => 'ws_1',
     api: {
         invites: { accept: (...a) => accept(...a) },
     },

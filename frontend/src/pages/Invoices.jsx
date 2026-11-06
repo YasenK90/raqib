@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { useApiQuery } from '../lib/useApiQuery';
 import { Link } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Download, Receipt } from 'lucide-react';
 import { api } from '../lib/api';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { qk, currentWs } from '../lib/queryClient';
 import { useLocale } from '../contexts/LocaleContext';
 import { formatDate } from '../lib/format';
 import { PageHeader } from '@/components/ui/page-header';
@@ -44,10 +45,15 @@ const LIMIT = 15;
 export function Invoices() {
   const { t, locale } = useLocale();
   const [page, setPage] = useState(1);
-  const { data, loading, error } = useApiQuery(
-    () => api.billing.invoices({ page, limit: LIMIT }),
-    [page, t]
-  );
+  // keepPreviousData: paging keeps the current rows on screen instead of
+  // flashing the table skeleton between pages.
+  const ws = currentWs();
+  const { data, isPending, error } = useQuery({
+    queryKey: qk.invoices(ws, page),
+    queryFn: () => api.billing.invoices({ page, limit: LIMIT }),
+    placeholderData: keepPreviousData,
+  });
+  const loading = isPending;
   const invoices = data?.invoices || [];
   const pagination = data?.pagination || { page, pages: 1, total: 0 };
 

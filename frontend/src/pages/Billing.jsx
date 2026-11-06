@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { Check, Crown, Minus, Shield, Zap } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../lib/api';
-import { useApiQuery } from '../lib/useApiQuery';
+import { useQuery } from '@tanstack/react-query';
+import { qk, currentWs } from '../lib/queryClient';
 import { useLocale } from '../contexts/LocaleContext';
 import { formatDate } from '../lib/format';
 import { cn, isCheckoutUrl } from '@/lib/utils';
@@ -175,8 +176,10 @@ export const Billing = () => {
 
   // Namespaced: load errors come from the hook, cancel/reactivate failures
   // from mutationError (they outlive the fetch and must not clear on refetch).
-  const { data, loading, error: loadError, refetch: fetchBillingData } = useApiQuery(
-    async () => {
+  const ws = currentWs();
+  const { data, isPending, error: loadError, refetch: fetchBillingData } = useQuery({
+    queryKey: qk.billing(ws),
+    queryFn: async () => {
       const [plansRes, currentRes, invoicesRes] = await Promise.all([
         api.billing.plans(),
         api.billing.current(),
@@ -184,8 +187,8 @@ export const Billing = () => {
       ]);
       return { plans: plansRes.plans, billing: currentRes.billing, invoices: invoicesRes.invoices || [] };
     },
-    [t]
-  );
+  });
+  const loading = isPending;
   const plans = data?.plans || null;
   const billing = data?.billing || null;
   const invoices = data?.invoices || [];

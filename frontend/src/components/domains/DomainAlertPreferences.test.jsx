@@ -12,6 +12,7 @@ import { DomainAlertPreferences } from './DomainAlertPreferences';
 const update = vi.fn();
 
 vi.mock('../../lib/api', () => ({
+    getActiveWorkspaceId: () => 'ws_1',
     api: {
         domains: { update: (...a) => update(...a) },
     },

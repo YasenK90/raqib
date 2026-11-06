@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
+import { renderWithProviders } from '../test/queryTestUtils';
 import { MemoryRouter } from 'react-router-dom';
 import { LocaleProvider } from '../contexts/LocaleContext';
 import { Incidents } from './Incidents';
@@ -12,13 +13,14 @@ import { Incidents } from './Incidents';
 const list = vi.fn();
 
 vi.mock('../lib/api', () => ({
+    getActiveWorkspaceId: () => 'ws_1',
     api: {
         incidents: { list: (...a) => list(...a) },
     },
 }));
 
 const renderPage = () =>
-    render(
+    renderWithProviders(
         <MemoryRouter>
             <LocaleProvider>
                 <Incidents />

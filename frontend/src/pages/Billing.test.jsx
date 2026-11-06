@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
+import { renderWithProviders } from '../test/queryTestUtils';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { LocaleProvider } from '../contexts/LocaleContext';
@@ -17,6 +18,7 @@ const checkout = vi.fn();
 const refreshProfile = vi.fn();
 
 vi.mock('../lib/api', () => ({
+    getActiveWorkspaceId: () => 'ws_1',
     api: {
         billing: {
             plans: (...a) => plans(...a),
@@ -55,7 +57,7 @@ const BILLING = {
 };
 
 const renderPage = () =>
-    render(
+    renderWithProviders(
         <MemoryRouter>
             <LocaleProvider>
                 <Billing />

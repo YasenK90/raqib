@@ -12,6 +12,7 @@ const list = vi.fn();
 const create = vi.fn();
 
 vi.mock('../../lib/api', () => ({
+    getActiveWorkspaceId: () => 'ws_1',
     api: {
         heartbeats: {
             list: (...a) => list(...a),

@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { useApiQuery } from '../lib/useApiQuery';
 import { CalendarClock, Plus, Trash2, Pencil } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../lib/api';
+import { useQuery } from '@tanstack/react-query';
+import { qk, currentWs } from '../lib/queryClient';
 import { useLocale } from '../contexts/LocaleContext';
 import { formatDateTime } from '../lib/format';
 import { useAuth } from '../contexts/AuthContext';
@@ -61,16 +62,18 @@ export const Maintenance = () => {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState(null);
 
-  const { data, loading, error, refetch: fetchAll } = useApiQuery(
-    async () => {
+  const ws = currentWs();
+  const { data, isPending, error, refetch: fetchAll } = useQuery({
+    queryKey: qk.maintenance(ws),
+    queryFn: async () => {
       const [windowRes, domainRes] = await Promise.all([
         api.maintenance.list(),
         api.domains.list({ limit: 100 }),
       ]);
       return { windows: windowRes.windows || [], domains: domainRes.domains || [] };
     },
-    [t]
-  );
+  });
+  const loading = isPending;
   const windows = data?.windows || [];
   const domains = data?.domains || [];
 

@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { api } from '../../lib/api';
-import { useApiQuery } from '../../lib/useApiQuery';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { qk, currentWs } from '../../lib/queryClient';
 import { useLocale } from '../../contexts/LocaleContext';
 import { formatDateTime } from '../../lib/format';
 import { PageHeader } from '@/components/ui/page-header';
@@ -37,12 +38,18 @@ export const AdminIncidents = () => {
   const { isAdmin } = useAuth();
   const [filters, setFilters] = useState({ page: 1, type: '', severity: '' });
 
-  const { data, loading, error } = useApiQuery(() => {
-    const params = { page: filters.page, limit: 25 };
-    if (filters.type) params.type = filters.type;
-    if (filters.severity) params.severity = filters.severity;
-    return api.admin.incidents(params);
-  }, [filters, t]);
+  const ws = currentWs();
+  const { data, isPending, error } = useQuery({
+    queryKey: qk.adminIncidents(ws, filters),
+    queryFn: () => {
+      const params = { page: filters.page, limit: 25 };
+      if (filters.type) params.type = filters.type;
+      if (filters.severity) params.severity = filters.severity;
+      return api.admin.incidents(params);
+    },
+    placeholderData: keepPreviousData,
+  });
+  const loading = isPending;
   const incidents = data?.incidents || [];
   const pagination = data?.pagination || null;
 

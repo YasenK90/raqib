@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
 import { api, setActiveWorkspaceId } from '../lib/api';
 import { supabase } from '../lib/supabase';
+import { queryClient } from '../lib/queryClient';
 
 const AuthContext = createContext({});
 
@@ -100,6 +101,10 @@ export const AuthProvider = ({ children }) => {
         setMembership({ role: ws.role, workspace_id: ws.id });
         setActiveWorkspaceId(ws.id);
         try { localStorage.setItem(WS_STORAGE_KEY, ws.id); } catch { /* storage unavailable */ }
+        // Drop every cached query: the old workspace's data must not survive
+        // the switch, and mounted pages re-key under the new workspace id
+        // (the qk helpers carry it) and refetch from scratch.
+        queryClient.clear();
     }, [workspaces, fetchWorkspaces]);
 
     // Initialize auth state

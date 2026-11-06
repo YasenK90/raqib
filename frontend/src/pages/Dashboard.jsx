@@ -1,7 +1,8 @@
 import React, { Suspense, lazy, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
-import { useApiQuery } from '../lib/useApiQuery';
+import { useQuery } from '@tanstack/react-query';
+import { queryClient, qk, currentWs } from '../lib/queryClient';
 import { useIncidentStream } from '../lib/useIncidentStream';
 import { useLocale } from '../contexts/LocaleContext';
 import { formatDate, relativeTime } from '../lib/format';
@@ -58,8 +59,12 @@ export const Dashboard = () => {
 
   // The live stream triggers background refreshes (no skeleton flash per
   // event); locale switches re-fetch in the foreground via the deps.
-  const { data, loading, error, refetch: fetchData } = useApiQuery(
-    async () => {
+  // t is deliberately NOT a key/dep: the data is not localized and rendered
+  // strings recompute on locale change. The key carries the workspace id.
+  const ws = currentWs();
+  const { data, isPending: loading, error } = useQuery({
+    queryKey: qk.dashboard(ws),
+    queryFn: async () => {
       const [statsRes, incidentsRes, domainsRes] = await Promise.all([
         api.stats.getOverview(),
         api.incidents.list({ limit: 20 }),
@@ -71,14 +76,15 @@ export const Dashboard = () => {
         domains: domainsRes.domains || domainsRes || [],
       };
     },
-    [t]
-  );
+  });
+  // Stream events invalidate; the active query refetches in the background.
+  const fetchData = () => queryClient.invalidateQueries({ queryKey: qk.dashboard(ws) });
   const stats = data?.stats || null;
   const recentIncidents = data?.recentIncidents || [];
   const domains = data?.domains || [];
 
   // Live incident updates: refresh stats + map when the worker reports anything.
-  useIncidentStream({ onEvent: () => fetchData({ background: true }) });
+  useIncidentStream({ onEvent: () => fetchData() });
 
   const activity = React.useMemo(() => {
     const series = (stats?.activityByDay || []).map(({ date, count }) => ({

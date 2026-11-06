@@ -1,5 +1,7 @@
 import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient } from './lib/queryClient';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { AuthProvider } from './contexts/AuthContext';
 import { LocaleProvider } from './contexts/LocaleContext';
@@ -73,6 +75,7 @@ const AdminIncidents = lazyPage(() => import('./pages/admin/AdminIncidents').the
 export default function App() {
   return (
     <ErrorBoundary>
+    <QueryClientProvider client={queryClient}>
     <ThemeProvider>
       <AuthProvider>
       <LocaleProvider>
@@ -117,6 +120,7 @@ export default function App() {
       </LocaleProvider>
       </AuthProvider>
     </ThemeProvider>
+    </QueryClientProvider>
     </ErrorBoundary>
   );
 }

@@ -12,6 +12,7 @@ const publicStatus = vi.fn();
 const publicStatusByHost = vi.fn();
 
 vi.mock('../lib/api', () => ({
+    getActiveWorkspaceId: () => 'ws_1',
     api: {
         publicStatus: (...a) => publicStatus(...a),
         publicStatusByHost: (...a) => publicStatusByHost(...a),

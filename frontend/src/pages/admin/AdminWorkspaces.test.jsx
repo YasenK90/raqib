@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
+import { renderWithProviders } from '../../test/queryTestUtils';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { LocaleProvider } from '../../contexts/LocaleContext';
@@ -13,6 +14,7 @@ const list = vi.fn();
 const update = vi.fn();
 
 vi.mock('../../lib/api', () => ({
+    getActiveWorkspaceId: () => 'ws_1',
     api: {
         admin: {
             workspaces: {
@@ -41,7 +43,7 @@ const WORKSPACE = {
 };
 
 const renderPage = () =>
-    render(
+    renderWithProviders(
         <MemoryRouter>
             <LocaleProvider>
                 <AdminWorkspaces />

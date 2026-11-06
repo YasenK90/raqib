@@ -1257,3 +1257,46 @@ chart only updated on the next stats change. `locale` is in the deps now.
 Every list/detail page in the app now fetches through one pattern; the only
 hand-rolled remaining fetch is PublicStatusPage's (custom loading/not-found
 states, by-host mode).
+
+### Phase 1 — TanStack Query adopted (2026-11-06)
+
+The homegrown `useApiQuery` hook is replaced by `@tanstack/react-query`
+(v5.106, ~33 KB min into the vendor chunk; total JS 0.88 → 0.92 MB, still
+half the 1.7 MB gate). `frontend/src/lib/queryClient.js` holds the
+module-level client (staleTime 30s, retry 1, no refetch-on-focus) and the
+`qk` key factory — **every key carries the workspace id**, so cross-
+workspace staleness is structurally impossible. All 12 page call sites
+migrated; `useApiQuery.js` deleted. PublicStatusPage stays hand-rolled.
+
+What this fixes, beyond the cache itself:
+
+- Back-navigation inside 30s renders cached rows instantly; the refetch is
+  background (stale-while-revalidate), so the skeleton-on-every-navigation
+  pattern is gone.
+- `keepPreviousData` on Incidents/Invoices/AdminWorkspaces/AdminDomains/
+  AdminIncidents: pagination and filter changes keep the current table on
+  screen instead of flashing skeletons.
+- Request sequencing is TanStack's problem now — rapid pagination clicks
+  can no longer let an older response overwrite a newer one.
+- **Workspace switching actually works**: `switchWorkspace` clears the cache
+  (AuthContext), pages re-key under the new workspace id and refetch. Before
+  this, the visible page kept rendering the previous workspace's data
+  indefinitely. (The SSE stream needed no change — /api/events/stream
+  subscribes to all the user's workspaces, so it was never stale.)
+- SSE handlers invalidate their keys instead of refetching: live events
+  refresh in the background with current data on screen — DomainDetail's
+  full-page skeleton flash on every incident event is gone (it now matches
+  what Dashboard already did).
+- A failed refetch keeps the previous data visible (error + data coexist);
+  the old hook blanked data on error.
+
+Locale policy standardized: `t` is out of every query key — data is not
+localized, rendered strings recompute at render (the [t] deps were making
+Dashboard/Incidents/Maintenance tear down on language switch).
+
+Tests: page tests mount through `renderWithProviders`
+(src/test/queryTestUtils.jsx — fresh QueryClient per test, retry off);
+api-mock factories carry `getActiveWorkspaceId` for the key factory; a new
+contract test file (src/test/queryClient.test.jsx) pins staleTime cache
+hits, workspace-scoped keys, clear()-on-switch, and error-keeps-data —
+132 frontend tests total.

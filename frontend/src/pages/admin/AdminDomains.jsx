@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { Globe } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { api } from '../../lib/api';
-import { useApiQuery } from '../../lib/useApiQuery';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { qk, currentWs } from '../../lib/queryClient';
 import { useLocale } from '../../contexts/LocaleContext';
 import { formatDateTime } from '../../lib/format';
 import { PageHeader } from '@/components/ui/page-header';
@@ -38,11 +39,17 @@ export const AdminDomains = () => {
   const { isAdmin } = useAuth();
   const [filters, setFilters] = useState({ page: 1, status: '' });
 
-  const { data, loading, error } = useApiQuery(() => {
-    const params = { page: filters.page, limit: 25 };
-    if (filters.status) params.status = filters.status;
-    return api.admin.domains(params);
-  }, [filters, t]);
+  const ws = currentWs();
+  const { data, isPending, error } = useQuery({
+    queryKey: qk.adminDomains(ws, filters),
+    queryFn: () => {
+      const params = { page: filters.page, limit: 25 };
+      if (filters.status) params.status = filters.status;
+      return api.admin.domains(params);
+    },
+    placeholderData: keepPreviousData,
+  });
+  const loading = isPending;
   const domains = data?.domains || [];
   const pagination = data?.pagination || null;
 

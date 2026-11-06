@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
+import { renderWithProviders } from '../test/queryTestUtils';
 import userEvent from '@testing-library/user-event';
 import { LocaleProvider } from '../contexts/LocaleContext';
 import { Groups } from './Groups';
@@ -13,6 +14,7 @@ const create = vi.fn();
 const remove = vi.fn();
 
 vi.mock('../lib/api', () => ({
+    getActiveWorkspaceId: () => 'ws_1',
     api: {
         groups: {
             list: (...a) => list(...a),
@@ -34,7 +36,7 @@ const GROUP = {
 };
 
 const renderPage = () =>
-    render(
+    renderWithProviders(
         <LocaleProvider>
             <Groups />
         </LocaleProvider>

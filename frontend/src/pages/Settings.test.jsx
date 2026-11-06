@@ -16,6 +16,7 @@ const updateProfile = vi.fn();
 const refreshProfile = vi.fn();
 
 vi.mock('../lib/api', () => ({
+    getActiveWorkspaceId: () => 'ws_1',
     api: {
         auth: {
             updateWorkspace: (...a) => updateWorkspace(...a),
