@@ -19,6 +19,7 @@ const { rateLimiter } = require('../middleware/rateLimiter');
 const { computeUptimeDays, uptimeAverage } = require('../lib/uptime');
 const { scoreForDomain } = require('../lib/integrityScore');
 const { verifyDomainOwnership } = require('../lib/domainVerify');
+const { verifyUnsubscribe } = require('../lib/subscribeLinks');
 const { logger } = require('../config/logger');
 const { t } = require('../i18n');
 
@@ -31,6 +32,19 @@ function escapeHtml(value) {
 
 function hashToken(raw) {
     return crypto.createHash('sha256').update(raw, 'utf8').digest('hex');
+}
+
+// The roster is PII the workspace legitimately owns but shouldn't re-expose
+// in full through the editor — mask emails (`a***@corp.com`) and numbers.
+function maskEmail(email) {
+    const [local, domain] = String(email).split('@');
+    if (!domain) return '***';
+    return `${local.slice(0, 1)}***@${domain}`;
+}
+
+function maskNumber(num) {
+    const raw = String(num || '');
+    return raw.length <= 4 ? '***' : `***${raw.slice(-4)}`;
 }
 
 // Confirmation mails are low-volume (one per subscribe) — a per-call
@@ -330,6 +344,9 @@ router.post('/public/status/:slug/subscribe', rateLimiter('strict', 'public-subs
                 status_page_id: page.id,
                 email,
                 confirmed_at: null,
+                // The emailed confirm credential is persisted (sha256, migration
+                // 28) — without this the confirmation link could never match.
+                confirm_token_hash: hashToken(confirmToken),
                 unsubscribe_token: hashToken(unsubscribeToken),
                 whatsapp_number: whatsappNumber,
             }, { onConflict: 'status_page_id,email' });
@@ -371,13 +388,17 @@ router.get('/status/:slug/confirm', async (req, res) => {
             .from('status_page_subscribers')
             .select('id')
             .eq('status_page_id', page.id)
-            .eq('unsubscribe_token', hashToken(token))
+            // The emailed token matches confirm_token_hash (migration 28) —
+            // NOT unsubscribe_token: distinct credentials, distinct purposes.
+            .eq('confirm_token_hash', hashToken(token))
             .maybeSingle();
         if (!subscriber) return res.status(404).json({ error: 'NotFound' });
 
+        // One-time: confirming clears the confirm credential, so a replayed
+        // link cannot re-activate an unsubscribed address.
         await supabaseAdmin
             .from('status_page_subscribers')
-            .update({ confirmed_at: new Date().toISOString() })
+            .update({ confirmed_at: new Date().toISOString(), confirm_token_hash: null })
             .eq('id', subscriber.id);
 
         return res.status(200).json({ success: true });
@@ -391,8 +412,15 @@ router.get('/status/:slug/confirm', async (req, res) => {
 router.get('/status/:slug/unsubscribe', async (req, res) => {
     try {
         const { slug } = req.params;
-        const { token } = req.query;
-        if (!SLUG_RE.test(slug) || typeof token !== 'string' || token.length < 20) {
+        const { token, sid, sig } = req.query;
+
+        // Two credential forms: the emailed unsubscribe token (legacy hash
+        // lookup) or the stateless signed link from the email footers
+        // (subscribeLinks.js — the raw token cannot be rebuilt from storage).
+        const byToken = typeof token === 'string' && token.length >= 20;
+        const byLink = typeof sid === 'string' && UUID_RE.test(sid) && typeof sig === 'string'
+            && verifyUnsubscribe(sid, sig);
+        if (!SLUG_RE.test(slug) || (!byToken && !byLink)) {
             return res.status(404).json({ error: 'NotFound' });
         }
 
@@ -403,11 +431,15 @@ router.get('/status/:slug/unsubscribe', async (req, res) => {
             .maybeSingle();
         if (!page) return res.status(404).json({ error: 'NotFound' });
 
-        await supabaseAdmin
+        let update = supabaseAdmin
             .from('status_page_subscribers')
             .update({ unsubscribed_at: new Date().toISOString() })
-            .eq('status_page_id', page.id)
-            .eq('unsubscribe_token', hashToken(token));
+            .eq('status_page_id', page.id);
+        update = byToken
+            ? update.eq('unsubscribe_token', hashToken(token))
+            : update.eq('id', sid);
+
+        await update;
 
         // Always 200 — no subscriber enumeration.
         return res.status(200).json({ success: true });
@@ -426,7 +458,7 @@ router.get('/status-page', rateLimiter('standard'), async (req, res) => {
     try {
         const { data } = await supabaseAdmin
             .from('status_pages')
-            .select('slug, title, published, domain_ids, custom_domain, custom_domain_verified_at, custom_domain_token')
+            .select('id, slug, title, published, domain_ids, custom_domain, custom_domain_verified_at, custom_domain_token')
             .eq('workspace_id', req.workspace.id)
             .maybeSingle();
 
@@ -437,9 +469,35 @@ router.get('/status-page', rateLimiter('standard'), async (req, res) => {
             .eq('workspace_id', req.workspace.id)
             .order('url');
 
+        // Subscriber roster (masked): who opted in, who confirmed, who left.
+        // The page id scopes the roster; pages without one have no subscribers.
+        let subscribers = [];
+        if (data?.id) {
+            const { data: rows } = await supabaseAdmin
+                .from('status_page_subscribers')
+                .select('id, email, whatsapp_number, confirmed_at, unsubscribed_at, created_at')
+                .eq('status_page_id', data.id)
+                .order('created_at', { ascending: false })
+                .limit(500);
+            subscribers = (rows || []).map(r => ({
+                id: r.id,
+                email: maskEmail(r.email),
+                whatsapp: maskNumber(r.whatsapp_number),
+                confirmed: !!r.confirmed_at,
+                unsubscribed: !!r.unsubscribed_at,
+                subscribedAt: r.created_at,
+            }));
+        }
+
         return res.status(200).json({
             statusPage: data || null,
             domains: (domains || []).map(d => ({ id: d.id, url: d.url, isActive: d.is_active })),
+            subscribers,
+            subscriberCounts: {
+                total: subscribers.filter(x => !x.unsubscribed).length,
+                confirmed: subscribers.filter(x => x.confirmed && !x.unsubscribed).length,
+                pending: subscribers.filter(x => !x.confirmed && !x.unsubscribed).length,
+            },
         });
     } catch (err) {
         log.error({ err }, 'Status page fetch error');
@@ -540,6 +598,82 @@ router.put('/status-page', rateLimiter('strict', 'status-page'), requireRole('ow
             error: 'StatusPageSaveFailed',
             message: t('errors.statusPage.saveFailed', req.locale)
         });
+    }
+});
+
+// DELETE /status-page/subscribers/:id — remove one subscriber (owner/admin).
+router.delete('/status-page/subscribers/:id', rateLimiter('standard', 'status-page'), requireRole('owner', 'admin'), async (req, res) => {
+    try {
+        if (!UUID_RE.test(req.params.id)) {
+            return res.status(400).json({ error: 'NotFound' });
+        }
+        // Scoped by the workspace's page: a subscriber id from another
+        // workspace matches nothing.
+        const { data: page } = await supabaseAdmin
+            .from('status_pages')
+            .select('id')
+            .eq('workspace_id', req.workspace.id)
+            .maybeSingle();
+        if (!page) return res.status(404).json({ error: 'NotFound' });
+
+        const { error } = await supabaseAdmin
+            .from('status_page_subscribers')
+            .delete()
+            .eq('id', req.params.id)
+            .eq('status_page_id', page.id);
+        if (error) throw error;
+
+        return res.status(200).json({ success: true });
+    } catch (err) {
+        log.error({ err }, 'Subscriber delete failed');
+        return res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+// POST /status-page/subscribers/:id/resend — re-send the confirmation email
+// to a stuck unconfirmed subscriber (the pre-migration-28 rows can never
+// confirm on their own — their confirm hashes were never persisted).
+router.post('/status-page/subscribers/:id/resend', rateLimiter('strict', 'status-page'), requireRole('owner', 'admin'), async (req, res) => {
+    try {
+        if (!UUID_RE.test(req.params.id)) {
+            return res.status(400).json({ error: 'NotFound' });
+        }
+        const { data: page } = await supabaseAdmin
+            .from('status_pages')
+            .select('id, slug, title')
+            .eq('workspace_id', req.workspace.id)
+            .maybeSingle();
+        if (!page) return res.status(404).json({ error: 'NotFound' });
+
+        const { data: subscriber } = await supabaseAdmin
+            .from('status_page_subscribers')
+            .select('id, email, confirmed_at, unsubscribed_at')
+            .eq('id', req.params.id)
+            .eq('status_page_id', page.id)
+            .maybeSingle();
+        // Already confirmed or gone — nothing to resend; a silent success
+        // keeps the endpoint from enumerating subscriber state.
+        if (!subscriber || subscriber.confirmed_at || subscriber.unsubscribed_at) {
+            return res.status(200).json({ success: true });
+        }
+
+        const confirmToken = crypto.randomBytes(24).toString('hex');
+        await supabaseAdmin
+            .from('status_page_subscribers')
+            .update({ confirm_token_hash: hashToken(confirmToken) })
+            .eq('id', subscriber.id);
+
+        await sendConfirmationEmail({
+            to: subscriber.email,
+            slug: page.slug,
+            title: pageTitle(page),
+            confirmUrl: `${process.env.FRONTEND_URL || ''}/status/${page.slug}/confirm?token=${confirmToken}`,
+        });
+
+        return res.status(200).json({ success: true });
+    } catch (err) {
+        log.error({ err }, 'Subscriber resend failed');
+        return res.status(500).json({ error: 'Internal Server Error' });
     }
 });
 

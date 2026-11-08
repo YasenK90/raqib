@@ -3,7 +3,7 @@
 const cron = require('node-cron');
 const axios = require('axios');
 const { supabaseAdmin } = require('../config/supabase');
-const { getPlan } = require('../config/plans');
+const { getPlan, cyclePrice, CYCLE_DAYS } = require('../config/plans');
 const { logger } = require('../config/logger');
 
 const log = logger.child({ component: 'billingCron' });
@@ -139,18 +139,25 @@ async function handleRenewal(workspace, jobLog) {
     const plan = getPlan(workspace.plan_tier);
     if (!plan || plan.price === 0) return;
 
+    // Cycle-aware: an annual workspace renews at the annual price and the
+    // annual cadence. Legacy rows without billing_cycle default to monthly
+    // via CYCLE_DAYS lookup.
+    const cycle = workspace.billing_cycle === 'annual' ? 'annual' : 'monthly';
+    const renewalPrice = cyclePrice(workspace.plan_tier, cycle);
+    const renewalDays = CYCLE_DAYS[cycle] || 30;
+
     try {
         // Create charge using saved customer
         const { data: charge } = await axios.post(
             'https://api.tap.company/v2/charges',
             {
-                amount: plan.price,
+                amount: renewalPrice,
                 currency: plan.currency,
                 threeDSecure: false,
                 save_card: false,
-                description: `Defacement Monitor — ${plan.label} Plan (Auto-renewal)`,
+                description: `Defacement Monitor — ${plan.label} Plan (Auto-renewal, ${cycle})`,
                 statement_descriptor: 'MONITOR-SAAS',
-                reference: { order: `${workspace.id}::${workspace.plan_tier}` },
+                reference: { order: `${workspace.id}::${workspace.plan_tier}::${cycle}` },
                 receipt: { email: true, sms: true },
                 customer: { id: workspace.tap_customer_id },
                 source: { id: 'src_all' }
@@ -167,7 +174,7 @@ async function handleRenewal(workspace, jobLog) {
         if (charge.status === 'CAPTURED') {
             const now = new Date();
             const periodEnd = new Date(now);
-            periodEnd.setDate(periodEnd.getDate() + 30);
+            periodEnd.setDate(periodEnd.getDate() + renewalDays);
 
             await supabaseAdmin
                 .from('workspaces')
@@ -190,7 +197,8 @@ async function handleRenewal(workspace, jobLog) {
                     plan_tier: workspace.plan_tier,
                     period_start: now.toISOString(),
                     period_end: periodEnd.toISOString(),
-                    paid_at: now.toISOString()
+                    paid_at: now.toISOString(),
+                    receipt_url: charge.receipt?.url || null
                 });
 
             jobLog.info({ workspaceId: workspace.id, chargeId: charge.id }, 'Renewal successful');

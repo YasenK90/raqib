@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import { renderWithProviders } from '../test/queryTestUtils';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { LocaleProvider } from '../contexts/LocaleContext';
@@ -62,7 +63,7 @@ vi.mock('../contexts/AuthContext', () => ({
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const renderPage = () =>
-    render(
+    renderWithProviders(
         <MemoryRouter>
             <ThemeProvider>
                 <LocaleProvider>

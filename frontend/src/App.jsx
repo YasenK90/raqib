@@ -40,6 +40,7 @@ const ForgotPasswordPage = lazyPage(() => import('./pages/ForgotPassword').then(
 const AuthCallbackPage = lazyPage(() => import('./pages/AuthCallback').then((m) => ({ default: m.AuthCallback })));
 const AcceptInvitePage = lazyPage(() => import('./pages/AcceptInvite').then((m) => ({ default: m.AcceptInvite })));
 const PublicStatusPage = lazyPage(() => import('./pages/status/PublicStatusPage').then((m) => ({ default: m.PublicStatusPage })));
+const SubscriptionConfirm = lazyPage(() => import('./pages/status/SubscriptionNotice').then((m) => ({ default: m.SubscriptionNotice })));
 
 // Root-route host detection: on a custom status-page hostname
 // (status.clientname.com) the SPA's root path IS that workspace's public
@@ -90,6 +91,8 @@ export default function App() {
             <Route path="/auth/callback" element={AuthCallbackPage} />
             <Route path="/invite" element={AcceptInvitePage} />
             <Route path="/status/:slug" element={PublicStatusPage} />
+            <Route path="/status/:slug/confirm" element={<SubscriptionConfirm mode="confirm" />} />
+            <Route path="/status/:slug/unsubscribe" element={<SubscriptionConfirm mode="unsubscribe" />} />
 
             {/* Protected Area */}
             <Route element={<ProtectedRoute />}>

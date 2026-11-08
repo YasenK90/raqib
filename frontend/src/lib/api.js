@@ -152,11 +152,17 @@ export const api = {
 
     // Public status pages (unauthenticated) + the Settings editor surface
     publicStatus: (slug) => fetchApi(`/public/status/${encodeURIComponent(slug)}`),
+    auditLogs: (params) => {
+        const query = new URLSearchParams(params).toString();
+        return fetchApi(`/audit-logs?${query}`);
+    },
     publicStatusByHost: (hostname) => fetchApi(`/public/status/by-host/${encodeURIComponent(hostname)}`),
     statusPage: {
         get: () => fetchApi('/status-page'),
         update: (data) => fetchApi('/status-page', { method: 'PUT', body: JSON.stringify(data) }),
         verifyDomain: () => fetchApi('/status-page/custom-domain/verify', { method: 'POST' }),
+        deleteSubscriber: (id) => fetchApi(`/status-page/subscribers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+        resendConfirmation: (id) => fetchApi(`/status-page/subscribers/${encodeURIComponent(id)}/resend`, { method: 'POST' }),
     },
 
     // Workspace API keys (public API credentials)

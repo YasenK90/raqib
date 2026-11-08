@@ -29,6 +29,7 @@ const { sendSlackIncidentAlert, sendSlackRecoveryAlert } = require('./slack');
 const { sendTelegramIncidentAlert, sendTelegramRecoveryAlert } = require('./telegram');
 const { sendWebhookAlert } = require('./webhook');
 const { withOnCallRouting } = require('../lib/oncall');
+const { signUnsubscribe } = require('../lib/subscribeLinks');
 const observability = require('../config/observability');
 const { shouldNotify, mergePrefs, SUPPRESSION } = require('./notificationPolicy');
 const { logger } = require('../config/logger');
@@ -129,7 +130,15 @@ function countAlert(channel, outcome) {
  * email renders. Recoveries stay email-only — a recovery is a receipt, not an
  * alarm, and the recovery email already exists for it.
  */
-async function fanOut({ channels, event, workspace, domain, incident, screenshot, subscriberEmails = [], subscriberWhatsapps = [] }) {
+/** One-click unsubscribe URL for a subscriber's email footer. */
+function buildUnsubscribeUrl(slug, subscriberId) {
+    const sig = signUnsubscribe(subscriberId);
+    if (!sig) return null;
+    const base = process.env.FRONTEND_URL || '';
+    return `${base}/status/${slug}/unsubscribe?sid=${subscriberId}&sig=${sig}`;
+}
+
+async function fanOut({ channels, event, workspace, domain, incident, screenshot, subscriberEmails = [], subscriberWhatsapps = [], statusPageSlug = null, subscribers = [] }) {
     const failures = [];
     let sent = 0;
 
@@ -153,19 +162,28 @@ async function fanOut({ channels, event, workspace, domain, incident, screenshot
 
         // Status-page subscribers: one copy each, plain template (public
         // surface, not the white-labeled client email).
+        // Per-recipient one-click unsubscribe (subscribeLinks.js): the raw
+        // token cannot be rebuilt from storage, so the footer link signs the
+        // subscriber id instead. Without a signing key the link is omitted.
+        const subscriberRows = subscribers.filter(s => subscriberEmails.includes(s.email));
         for (const email of subscriberEmails) {
             if (email === workspace.email) continue;
             try {
                 const publicCopy = { ...workspace, email };
+                const row = subscriberRows.find(r => r.email === email);
+                const unsubscribeUrl = (row && statusPageSlug)
+                    ? buildUnsubscribeUrl(statusPageSlug, row.id)
+                    : null;
+                const mailOpts = unsubscribeUrl ? { unsubscribeUrl } : {};
                 if (event === 'resolved') {
-                    await sendRecoveryEmail(publicCopy, domain, { type: incident.type });
+                    await sendRecoveryEmail(publicCopy, domain, { type: incident.type }, mailOpts);
                 } else {
                     await sendIncidentEmail(publicCopy, domain, {
                         type: incident.type,
                         severity: incident.severity,
                         details: incident.details || {},
                         screenshot_url: null
-                    });
+                    }, mailOpts);
                 }
                 sent += 1;
             } catch (err) {
@@ -351,7 +369,7 @@ async function notifyIncident({
             // addresses — bound to 50 to keep a page's send count sane).
             supabaseAdmin
                 .from('status_pages')
-                .select('id, status_page_subscribers ( email, whatsapp_number )')
+                .select('id, slug, status_page_subscribers ( id, email, whatsapp_number )')
                 .eq('workspace_id', workspaceId)
                 .eq('published', true)
                 // Double opt-in (migration 21): confirmed, not unsubscribed.
@@ -361,6 +379,7 @@ async function notifyIncident({
         ]);
         const subscribers = (statusPageRes?.data?.status_page_subscribers || []);
         const subscriberEmails = subscribers.map(s => s.email).slice(0, 50);
+        const statusPageSlug = statusPageRes?.data?.slug || null;
         // WhatsApp subscribers: confirmed rows carrying a number, deduped,
         // same 50-send ceiling as the email roster.
         const subscriberWhatsapps = [...new Set(subscribers
@@ -415,6 +434,8 @@ async function notifyIncident({
             domain: { domainId, url },
             subscriberEmails,
             subscriberWhatsapps,
+            statusPageSlug,
+            subscribers,
             incident,
             screenshot
         });

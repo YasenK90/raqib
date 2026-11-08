@@ -68,7 +68,14 @@ const SEVERITY_COLORS = {
  * @param {Object} domain     — { domainId, url }
  * @param {Object} incident   — { type, severity, details, screenshot_url }
  */
-async function sendIncidentEmail(workspace, domain, incident) {
+/**
+ * @param {Object} workspace  — { id, name, email, locale }
+ * @param {Object} domain     — { domainId, url }
+ * @param {Object} incident   — { type, severity, details }
+ * @param {{ unsubscribeUrl?: string }} [opts] — per-recipient footer link;
+ *   status-page subscriber copies carry it, workspace copies don't
+ */
+async function sendIncidentEmail(workspace, domain, incident, opts = {}) {
     if (!workspace.email) {
         log.warn({ workspaceId: workspace.id }, 'No email on workspace, skipping incident email');
         return;
@@ -198,6 +205,7 @@ async function sendIncidentEmail(workspace, domain, incident) {
           <td align="${align}" style="padding:16px 32px;background:#f8fafc;border-top:1px solid #e2e8f0;">
             <p style="margin:0;color:#94a3b8;font-size:11px;">
               ${tr('alerts.email.footer', { workspace: workspace.name })}
+              ${opts.unsubscribeUrl ? `<br><a href="${opts.unsubscribeUrl}" style="color:#94a3b8;">${tr('alerts.email.unsubscribe')}</a>` : ''}
             </p>
           </td>
         </tr>
@@ -243,7 +251,10 @@ async function sendIncidentEmail(workspace, domain, incident) {
  * @param {Object} domain     — { domainId, url }
  * @param {Object} recovery   — { type }
  */
-async function sendRecoveryEmail(workspace, domain, recovery) {
+/**
+ * @param {{ unsubscribeUrl?: string }} [opts] — per-recipient footer link
+ */
+async function sendRecoveryEmail(workspace, domain, recovery, opts = {}) {
     if (!workspace.email) {
         log.warn({ workspaceId: workspace.id }, 'No email on workspace, skipping recovery email');
         return;
@@ -313,6 +324,7 @@ async function sendRecoveryEmail(workspace, domain, recovery) {
           <td align="${align}" style="padding:16px 32px;background:#f8fafc;border-top:1px solid #e2e8f0;">
             <p style="margin:0;color:#94a3b8;font-size:11px;">
               ${tr('alerts.email.footer', { workspace: workspace.name })}
+              ${opts.unsubscribeUrl ? `<br><a href="${opts.unsubscribeUrl}" style="color:#94a3b8;">${tr('alerts.email.unsubscribe')}</a>` : ''}
             </p>
           </td>
         </tr>

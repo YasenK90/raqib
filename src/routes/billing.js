@@ -355,7 +355,8 @@ router.post('/webhook', express.raw({ type: 'application/json' }), async (req, r
                 plan_tier: targetTier,
                 period_start: now.toISOString(),
                 period_end: periodEnd.toISOString(),
-                paid_at: now.toISOString()
+                paid_at: now.toISOString(),
+                receipt_url: verified.receipt?.url || null
             });
 
         if (invoiceErr) {

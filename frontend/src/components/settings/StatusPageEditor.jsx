@@ -34,6 +34,8 @@ export function StatusPageEditor() {
     const [customDomainToken, setCustomDomainToken] = useState(null);
     const [customDomainVerified, setCustomDomainVerified] = useState(false);
     const [verifying, setVerifying] = useState(false);
+    const [subscribers, setSubscribers] = useState([]);
+    const [subscriberCounts, setSubscriberCounts] = useState(null);
 
     useEffect(() => {
         api.statusPage.get()
@@ -54,6 +56,8 @@ export function StatusPageEditor() {
                     setSlug((workspace?.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60));
                 }
                 setDomains(res.domains || []);
+                setSubscribers(res.subscribers || []);
+                setSubscriberCounts(res.subscriberCounts || null);
             })
             .catch(() => toast.error(t('status.editor.loadFailed')))
             .finally(() => setLoading(false));
@@ -215,6 +219,71 @@ export function StatusPageEditor() {
                             <p className="text-[0.8rem] text-status-healthy">{t('status.editor.domainVerified')}</p>
                         )}
                     </div>
+
+                    {subscriberCounts && subscriberCounts.total > 0 && (
+                        <div className="space-y-2">
+                            <Label>{t('status.editor.subscribers')}</Label>
+                            <p className="text-[0.8rem] text-muted-foreground">
+                                {t('status.editor.subscribersCounts', {
+                                    confirmed: subscriberCounts.confirmed,
+                                    pending: subscriberCounts.pending,
+                                })}
+                            </p>
+                            <div className="max-h-48 space-y-1 overflow-y-auto">
+                                {subscribers.filter(x => !x.unsubscribed).map((x) => (
+                                    <div key={x.id} className="flex items-center justify-between gap-2 border border-border bg-card px-3 py-2">
+                                        <div className="min-w-0">
+                                            <p className="truncate font-mono text-[0.8rem] text-foreground">{x.email}</p>
+                                            <p className="text-[0.7rem] text-muted-foreground">
+                                                {x.confirmed
+                                                    ? t('status.editor.subscriberConfirmed')
+                                                    : t('status.editor.subscriberPending')}
+                                                {x.whatsapp ? ` · ${x.whatsapp}` : ''}
+                                            </p>
+                                        </div>
+                                        <div className="flex shrink-0 gap-2">
+                                            {!x.confirmed && (
+                                                <Button
+                                                    type="button"
+                                                    variant="secondary"
+                                                    size="sm"
+                                                    disabled={!canEdit}
+                                                    onClick={async () => {
+                                                        try {
+                                                            await api.statusPage.resendConfirmation(x.id);
+                                                            toast.success(t('status.editor.subscriberResent'));
+                                                        } catch (err) {
+                                                            toast.error(err.message || t('status.editor.subscriberResendFailed'));
+                                                        }
+                                                    }}
+                                                >
+                                                    {t('status.editor.subscriberResend')}
+                                                </Button>
+                                            )}
+                                            <Button
+                                                type="button"
+                                                variant="secondary"
+                                                size="sm"
+                                                disabled={!canEdit}
+                                                onClick={async () => {
+                                                    try {
+                                                        await api.statusPage.deleteSubscriber(x.id);
+                                                        setSubscribers(prev => prev.filter(y => y.id !== x.id));
+                                                        setSubscriberCounts(c => c && { ...c, total: c.total - 1, ...(x.confirmed ? { confirmed: c.confirmed - 1 } : { pending: c.pending - 1 }) });
+                                                        toast.success(t('status.editor.subscriberRemoved'));
+                                                    } catch (err) {
+                                                        toast.error(err.message || t('status.editor.subscriberRemoveFailed'));
+                                                    }
+                                                }}
+                                            >
+                                                {t('common.delete')}
+                                            </Button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
 
                     <label className="flex cursor-pointer items-center gap-3">
                         <input

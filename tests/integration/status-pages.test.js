@@ -19,6 +19,8 @@ const downtimeRows = { current: [] };
 const mockUpdatePatches = [];
 
 const mockSubscriberUpserts = [];
+// Honest subscriber roster: upserts land here, eq-filtered lookups filter it.
+const subscriberRows = { current: [] };
 
 jest.mock('../../src/config/supabase', () => ({
     supabaseAdmin: {
@@ -32,6 +34,12 @@ jest.mock('../../src/config/supabase', () => ({
                     }
                     if (table === 'status_pages' && col === 'custom_domain') {
                         state.customDomain = val;
+                    }
+                    if (table === 'status_page_subscribers') {
+                        if (col === 'status_page_id') state.spId = val;
+                        if (col === 'unsubscribe_token') state.spTokenHash = val;
+                        if (col === 'confirm_token_hash') state.spConfirmHash = val;
+                        if (col === 'id') state.spSubscriberId = val;
                     }
                     return chain;
                 }),
@@ -52,7 +60,20 @@ jest.mock('../../src/config/supabase', () => ({
                     error: null,
                 })),
                 upsert: jest.fn((p) => {
-                    if (table === 'status_page_subscribers') mockSubscriberUpserts.push(p);
+                    if (table === 'status_page_subscribers') {
+                        mockSubscriberUpserts.push(p);
+                        // onConflict (status_page_id,email): replace in place.
+                        const i = subscriberRows.current.findIndex(r => r.status_page_id === p.status_page_id && r.email === p.email);
+                        if (i >= 0) subscriberRows.current[i] = { ...subscriberRows.current[i], ...p };
+                        else {
+                        // The schema's id is a UUID (the signed unsubscribe
+                        // link validates it as one) — fixtures match.
+                        subscriberRows.current.push({
+                            id: `00000000-0000-4000-8000-${String(subscriberRows.current.length + 1).padStart(12, '0')}`,
+                            ...p,
+                        });
+                    }
+                    }
                     mockUpdatePatches.push(p);
                     return chain;
                 }),
@@ -71,12 +92,33 @@ jest.mock('../../src/config/supabase', () => ({
                         return Promise.resolve({ data: visible ? p : null, error: null });
                     }
                     if (table === 'status_page_subscribers') {
-                        return Promise.resolve({ data: null, error: null });
+                        const rows = subscriberRows.current.filter(r => (
+                            (state.spId === undefined || r.status_page_id === state.spId) &&
+                            (state.spTokenHash === undefined || r.unsubscribe_token === state.spTokenHash) &&
+                            (state.spConfirmHash === undefined || r.confirm_token_hash === state.spConfirmHash)
+                        ));
+                        return Promise.resolve({ data: rows[0] || null, error: null });
                     }
                     return Promise.resolve({ data: null, error: null });
                 }),
-                update: jest.fn((p) => { mockUpdatePatches.push(p); return chain; }),
+                update: jest.fn((p) => {
+                    mockUpdatePatches.push(p);
+                    if (table === 'status_page_subscribers') {
+                        state.pendingUpdate = p;
+                    }
+                    return chain;
+                }),
                 then: (resolve) => {
+                    if (table === 'status_page_subscribers' && state.pendingUpdate) {
+                        const rows = subscriberRows.current.filter(r => (
+                            (state.spId === undefined || r.status_page_id === state.spId) &&
+                            (state.spTokenHash === undefined || r.unsubscribe_token === state.spTokenHash) &&
+                            (state.spSubscriberId === undefined || r.id === state.spSubscriberId)
+                        ));
+                        rows.forEach(r => Object.assign(r, state.pendingUpdate));
+                        resolve({ data: null, error: null });
+                        return;
+                    }
                     if (table === 'domains') resolve({ data: domainRows.current, error: null });
                     else if (table === 'maintenance_windows') resolve({ data: [], error: null });
                     else if (table === 'incident_logs') resolve({ data: incidentRows.current.concat(downtimeRows.current), error: null });
@@ -132,6 +174,7 @@ beforeEach(() => {
     jest.clearAllMocks();
     mockVerifyOwnership.mockResolvedValue({ verified: false, method: null });
     mockUpdatePatches.length = 0;
+    subscriberRows.current = [];
     page.current = PAGE;
     domainRows.current = DOMAINS;
     incidentRows.current = [
@@ -463,5 +506,89 @@ describe('POST /api/status-page/custom-domain/verify', () => {
         expect(res.body.error).toBe('NotVerified');
         // No verified_at stamped on failure.
         expect(mockUpdatePatches.some(p => p.custom_domain_verified_at)).toBe(false);
+    });
+});
+
+describe('double opt-in — end to end', () => {
+    const HASH = (v) => require('crypto').createHash('sha256').update(v, 'utf8').digest('hex');
+    let envBackup;
+    beforeAll(() => {
+        envBackup = process.env.SUPABASE_SERVICE_ROLE_KEY;
+        process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-signing-key';
+    });
+    afterAll(() => {
+        process.env.SUPABASE_SERVICE_ROLE_KEY = envBackup;
+    });
+
+    it('subscribe persists BOTH token hashes; the emailed confirm token completes opt-in', async () => {
+        const res = await request(app)
+            .post('/api/public/status/acme/subscribe')
+            .send({ email: 'client@corp.example' });
+
+        expect(res.status).toBe(200);
+        const row = subscriberRows.current[0];
+        expect(row.confirm_token_hash).toMatch(/^[a-f0-9]{64}$/);
+        expect(row.unsubscribe_token).toMatch(/^[a-f0-9]{64}$/);
+        expect(row.confirm_token_hash).not.toBe(row.unsubscribe_token);
+        expect(row.confirmed_at).toBeNull();
+
+        // The emailed link carries the RAW confirm token — hash it, match it.
+        const rawConfirm = 'a'.repeat(48);
+        subscriberRows.current[0].confirm_token_hash = HASH(rawConfirm);
+        const confirm = await request(app)
+            .get(`/api/status/acme/confirm?token=${rawConfirm}`);
+        expect(confirm.status).toBe(200);
+
+        const confirmed = subscriberRows.current[0];
+        expect(confirmed.confirmed_at).toBeTruthy();
+        // One-time: the confirm credential is cleared after use.
+        expect(confirmed.confirm_token_hash).toBeNull();
+    });
+
+    it('a replayed confirm token and a wrong token both 404', async () => {
+        const rawConfirm = 'b'.repeat(48);
+        await request(app).post('/api/public/status/acme/subscribe').send({ email: 'client@corp.example' });
+        subscriberRows.current[0].confirm_token_hash = HASH(rawConfirm);
+
+        const first = await request(app).get(`/api/status/acme/confirm?token=${rawConfirm}`);
+        expect(first.status).toBe(200);
+
+        // Hash was cleared — the replay misses.
+        const replay = await request(app).get(`/api/status/acme/confirm?token=${rawConfirm}`);
+        expect(replay.status).toBe(404);
+
+        // A mismatched token never confirms.
+        subscriberRows.current[0].confirm_token_hash = HASH('c'.repeat(48));
+        const wrong = await request(app).get(`/api/status/acme/confirm?token=${'d'.repeat(48)}`);
+        expect(wrong.status).toBe(404);
+    });
+
+    it('unsubscribe works via the signed footer link AND the legacy token', async () => {
+        await request(app).post('/api/public/status/acme/subscribe').send({ email: 'client@corp.example' });
+        const row = subscriberRows.current[0];
+        expect(row.unsubscribed_at).toBeUndefined();
+
+        // The stateless signed link (what the email footer carries).
+        const { signUnsubscribe } = require('../../src/lib/subscribeLinks');
+        const sig = signUnsubscribe(row.id);
+        const signed = await request(app)
+            .get(`/api/status/acme/unsubscribe?sid=${row.id}&sig=${sig}`);
+        expect(signed.status).toBe(200);
+        expect(subscriberRows.current[0].unsubscribed_at).toBeTruthy();
+
+        // A tampered signature never unsubscribes.
+        const tampered = await request(app)
+            .get(`/api/status/acme/unsubscribe?sid=${row.id}&sig=${'0'.repeat(64)}`);
+        expect(tampered.status).toBe(404);
+
+        // The legacy emailed-token form still works (re-subscribing upserts
+        // the same row and clears the unsubscribe mark).
+        const rawUnsub = 'f'.repeat(48);
+        await request(app).post('/api/public/status/acme/subscribe').send({ email: 'client@corp.example' });
+        subscriberRows.current[0].unsubscribe_token = HASH(rawUnsub);
+        const legacy = await request(app)
+            .get(`/api/status/acme/unsubscribe?token=${rawUnsub}`);
+        expect(legacy.status).toBe(200);
+        expect(subscriberRows.current[0].unsubscribed_at).toBeTruthy();
     });
 });

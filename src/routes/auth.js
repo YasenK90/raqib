@@ -12,6 +12,27 @@ const { validateAlertPrefs } = require('../alerts/prefsValidation');
 const log = logger.child({ component: 'auth' });
 const router = express.Router();
 
+// Fail-local lockout counter: same shape as the rate limiter's Redis-down
+// fallback — per-process, bounded, only used when Redis is unreachable.
+const lockoutFallback = (() => {
+    const hits = new Map();
+    return {
+        incr(key) {
+            const now = Date.now();
+            const entry = hits.get(key);
+            const count = entry && now - entry.at < 15 * 60 * 1000 ? entry.count + 1 : 1;
+            hits.set(key, { count, at: now });
+            if (hits.size > 10000) {
+                const cutoff = now - 15 * 60 * 1000;
+                for (const [k, v] of hits) {
+                    if (v.at < cutoff) hits.delete(k);
+                }
+            }
+            return count;
+        },
+    };
+})();
+
 // Rate limiting is applied per-route below (not blanket): the sensitive
 // credential endpoints (signup/login/forgot-password/refresh) get `strict`
 // (5/min), while the read endpoints the SPA polls on every page load
@@ -143,18 +164,30 @@ router.post('/login', rateLimiter('strict', 'login'), async (req, res) => {
         if (error) {
             // Lockout: per-email+IP counter in Redis — distributed credential
             // stuffing from rotating IPs is unbudgeted by the IP limiter alone.
+            // Redis down degrades to an in-process counter (fail-local, the
+            // same discipline as the rate limiter) instead of silently
+            // disabling the lockout.
             const lockKey = `login-fail:${email.trim().toLowerCase()}:${req.ip || 'unknown'}`;
-            const failures = await redis.incr(lockKey).catch(() => 1);
-            if (failures === 1) await redis.expire(lockKey, 900).catch(() => {});
+            let failures;
+            try {
+                failures = await redis.incr(lockKey);
+                if (failures === 1) await redis.expire(lockKey, 900);
+            } catch {
+                failures = lockoutFallback.incr(lockKey);
+            }
             if (failures >= 5) {
                 log.warn({ email: email.trim().toLowerCase(), ip: req.ip, failures }, 'Login lockout engaged');
+                // Columns match the schema (migration 30: record_id nullable).
+                // Pre-auth events carry the email + IP in new_data — changed_by
+                // is a UUID column and the actor is unknown here.
                 supabaseAdmin.from('audit_logs').insert({
                     table_name: 'auth',
                     record_id: null,
-                    action: 'login_lockout',
-                    changed_by: email.trim().toLowerCase(),
-                    changes: { ip: req.ip, failures }
-                }).then(() => {}, () => {});
+                    operation: 'INSERT',
+                    new_data: { event: 'login_lockout', email: email.trim().toLowerCase(), ip: req.ip || 'unknown', failures },
+                    changed_by: null,
+                    workspace_id: null
+                }).catch((auditErr) => log.warn({ err: auditErr }, 'Lockout audit write failed'));
                 return res.status(429).json({
                     error: 'Too Many Attempts',
                     message: t('errors.auth.lockedOut', req.locale),

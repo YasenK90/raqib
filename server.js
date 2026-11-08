@@ -152,6 +152,7 @@ app.use('/api', require('./src/routes/public'));
 app.use('/metrics', require('./src/routes/metrics'));
 
 app.use('/api/keys', require('./src/routes/apiKeys'));
+app.use('/api/audit-logs', require('./src/routes/auditLogs'));
 app.use('/api/oncall', require('./src/routes/oncall'));
 
 // Heartbeat pings: the customer's cron. Unauthenticated by design — the token
