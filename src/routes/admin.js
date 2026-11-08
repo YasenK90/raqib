@@ -138,9 +138,12 @@ router.get('/workspaces', async (req, res) => {
 // ============================================================================
 router.get('/workspaces/:id', async (req, res) => {
     try {
+        // Explicit projection: the platform-admin detail view must not carry
+        // the workspace's channel credentials or billing identifiers — those
+        // belong to the workspace's own settings surface, not this one.
         const { data: workspace, error } = await supabaseAdmin
             .from('workspaces')
-            .select('*')
+            .select('id, name, email, plan_tier, billing_cycle, subscription_status, current_period_start, current_period_end, cancel_at_period_end, locale, created_at')
             .eq('id', req.params.id)
             .single();
 

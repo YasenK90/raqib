@@ -8,6 +8,7 @@ const { getPlan } = require('../config/plans');
 const { generateReport, sendReport } = require('../alerts/pdfReport');
 const { logger } = require('../config/logger');
 const { t } = require('../i18n');
+const { isUUID } = require('../lib/validate');
 
 const log = logger.child({ component: 'groups' });
 const router = express.Router();
@@ -151,6 +152,14 @@ router.post('/', async (req, res) => {
 router.patch('/:id', async (req, res) => {
     try {
         const { id } = req.params;
+        // A malformed id would reach PostgREST and surface as a 500; reject
+        // it as a 404 (no enumeration — the id space is unguessable anyway).
+        if (!isUUID(id)) {
+            return res.status(404).json({
+                error: 'NotFound',
+                message: t('errors.groups.notFound', req.locale)
+            });
+        }
         const allowedFields = ['name', 'contact_email', 'contact_phone', 'notes'];
         const updates = {};
 
@@ -356,6 +365,12 @@ router.post('/:id/report', rateLimiter('strict', 'group-report'), requireRole('o
 router.delete('/:id', async (req, res) => {
     try {
         const { id } = req.params;
+        if (!isUUID(id)) {
+            return res.status(404).json({
+                error: 'NotFound',
+                message: t('errors.groups.notFound', req.locale)
+            });
+        }
 
         const { error } = await req.userClient
             .from('groups')

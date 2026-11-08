@@ -98,7 +98,7 @@ const PUBLIC_INCIDENT_DAYS = 90;
 // 200 = a published page owns this verified domain (issue the certificate);
 // 403 = do not. Deliberately unauthenticated (Caddy calls it pre-TLS) and
 // cheap: one indexed lookup, no joins.
-router.get('/public/domain-check', async (req, res) => {
+router.get('/public/domain-check', rateLimiter('strict', 'domain-check'), async (req, res) => {
     try {
         const domain = String(req.query.domain || '').toLowerCase().replace(/\.$/, '');
         if (!CUSTOM_DOMAIN_RE.test(domain)) return res.status(403).json({ error: 'Forbidden' });
@@ -368,7 +368,7 @@ router.post('/public/status/:slug/subscribe', rateLimiter('strict', 'public-subs
 });
 
 // GET /api/public/status/:slug/confirm?token=… — double opt-in completion
-router.get('/status/:slug/confirm', async (req, res) => {
+router.get('/status/:slug/confirm', rateLimiter('strict', 'status-confirm'), async (req, res) => {
     try {
         const { slug } = req.params;
         const { token } = req.query;
@@ -409,7 +409,7 @@ router.get('/status/:slug/confirm', async (req, res) => {
 });
 
 // GET /api/public/status/:slug/unsubscribe?token=… — one-click opt-out
-router.get('/status/:slug/unsubscribe', async (req, res) => {
+router.get('/status/:slug/unsubscribe', rateLimiter('strict', 'status-unsubscribe'), async (req, res) => {
     try {
         const { slug } = req.params;
         const { token, sid, sig } = req.query;

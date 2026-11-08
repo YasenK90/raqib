@@ -58,9 +58,10 @@ describe('sendWebhookAlert', () => {
         await sendWebhookAlert({ event: 'opened', domain: DOMAIN, incident: INCIDENT, workspace: WORKSPACE });
 
         expect(mockAxiosPost).toHaveBeenCalledTimes(1);
-        const [url, body, config] = mockAxiosPost.mock.calls[0];
+        const [url, rawBody, config] = mockAxiosPost.mock.calls[0];
         expect(url).toBe('https://hooks.acme.example/sentinel');
-        expect(body.event).toBe('opened');
+        // The POST body is the exact raw string the signature covers.
+        expect(JSON.parse(rawBody).event).toBe('opened');
         expect(config.headers['Content-Type']).toBe('application/json');
         expect(config.timeout).toBe(10000);
     });

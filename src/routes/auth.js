@@ -1,6 +1,7 @@
 'use strict';
 
 const express = require('express');
+const crypto = require('crypto');
 const { supabaseAdmin, supabaseAuth } = require('../config/supabase');
 const redis = require('../config/redis');
 const { requireAuth, requireWorkspace, requireRole } = require('../middleware/auth');
@@ -419,6 +420,23 @@ router.patch('/workspace', rateLimiter('standard'), requireAuth, requireWorkspac
                 message: t('errors.auth.invalidWebhookUrl', req.locale)
             });
         }
+        // Signing: setting or changing the URL rotates the webhook secret —
+        // the receiver verifies X-Sentinel-Signature against it (see
+        // src/alerts/webhook.js). Clearing the URL clears the secret. An
+        // unchanged URL never rotates (the editor sends the field on every
+        // save — mirroring the custom_domain_token discipline).
+        if (updates.webhook_url !== undefined) {
+            const { data: existing } = await supabaseAdmin
+                .from('workspaces')
+                .select('webhook_url')
+                .eq('id', req.workspace.id)
+                .maybeSingle();
+            if ((existing?.webhook_url || null) !== (updates.webhook_url || null)) {
+                updates.webhook_secret = updates.webhook_url
+                    ? crypto.randomBytes(32).toString('hex')
+                    : null;
+            }
+        }
         // locale drives notification rendering, so an unsupported value would
         // silently fall back at send time. Reject it here instead.
         if (updates.locale !== undefined && !SUPPORTED_LOCALES.includes(updates.locale)) {
@@ -460,6 +478,15 @@ router.patch('/workspace', rateLimiter('standard'), requireAuth, requireWorkspac
                 message: t('errors.admin.workspaceNotFound', req.locale)
             });
         }
+        // The signing secret surfaces exactly once — when it was just set or
+        // rotated. The GET never returns it.
+        const rotatedSecret = updates.webhook_secret && workspace.webhook_secret === updates.webhook_secret
+            ? updates.webhook_secret
+            : undefined;
+        if (rotatedSecret) {
+            delete workspace.webhook_secret;
+            workspace.webhook_secret_rotated = rotatedSecret;
+        }
         return res.status(200).json({ success: true, workspace });
     } catch (err) {
         log.error({ err }, 'Update workspace error');
@@ -473,7 +500,7 @@ router.patch('/workspace', rateLimiter('standard'), requireAuth, requireWorkspac
 // ============================================================================
 // PATCH /api/auth/profile — Update the caller's own preferences
 // ============================================================================
-router.patch('/profile', requireAuth, async (req, res) => {
+router.patch('/profile', rateLimiter('standard'), requireAuth, async (req, res) => {
     try {
         const { locale } = req.body;
 

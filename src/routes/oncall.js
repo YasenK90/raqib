@@ -79,25 +79,53 @@ router.put('/', rateLimiter('strict', 'oncall'), requireRole('owner', 'admin'), 
 
         let normalizedMembers = null;
         if (members !== undefined) {
-            if (!Array.isArray(members) || members.some(m => !m?.user_id || !UUID_RE.test(m.user_id) || typeof m?.email !== 'string')) {
+            if (!Array.isArray(members) || members.length > MAX_ONCALL_MEMBERS
+                || members.some(m => !m?.user_id || !UUID_RE.test(m.user_id) || typeof m?.email !== 'string')) {
                 return res.status(400).json({
                     error: 'InvalidMembers',
                     message: t('errors.oncall.invalidMembers', req.locale)
                 });
             }
-            // Denormalize whatsapp from profiles at save time — filtered to the
-            // submitted members (was a full-table scan).
+            // The roster's contact fields are DERIVED, never taken from the
+            // request body: emails come from auth admin, WhatsApp numbers from
+            // profiles. A forgeable roster would let an owner point alerts at
+            // an arbitrary destination for a colleague's name.
             const { data: profiles } = await supabaseAdmin
                 .from('profiles')
                 .select('user_id, whatsapp_number')
                 .in('user_id', members.map(m => m.user_id));
             const profileByUser = Object.fromEntries((profiles || []).map(p => [p.user_id, p]));
 
-            normalizedMembers = members.map(m => ({
-                user_id: m.user_id,
-                email: m.email.trim().toLowerCase(),
-                whatsapp_number: m.whatsapp_number ?? profileByUser[m.user_id]?.whatsapp_number ?? null,
+            // Members must actually belong to this workspace.
+            const { data: memberships } = await supabaseAdmin
+                .from('memberships')
+                .select('user_id')
+                .eq('workspace_id', req.workspace.id)
+                .in('user_id', members.map(m => m.user_id));
+            const memberIds = new Set((memberships || []).map(m => m.user_id));
+            if (memberIds.size !== new Set(members.map(m => m.user_id)).size) {
+                return res.status(400).json({
+                    error: 'InvalidMembers',
+                    message: t('errors.oncall.invalidMembers', req.locale)
+                });
+            }
+
+            normalizedMembers = await Promise.all(members.map(async (m) => {
+                const { data: userData } = await supabaseAdmin.auth.admin.getUserById(m.user_id);
+                return {
+                    user_id: m.user_id,
+                    email: (userData?.user?.email || '').toLowerCase(),
+                    whatsapp_number: profileByUser[m.user_id]?.whatsapp_number || null,
+                };
             }));
+            // A member whose email cannot be resolved would silently never be
+            // paged — reject the save instead.
+            if (normalizedMembers.some(m => !m.email)) {
+                return res.status(400).json({
+                    error: 'InvalidMembers',
+                    message: t('errors.oncall.invalidMembers', req.locale)
+                });
+            }
         }
 
         const patch = { updated_at: new Date().toISOString() };

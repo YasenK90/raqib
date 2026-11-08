@@ -11,6 +11,7 @@
 // ============================================================================
 
 const axios = require('axios');
+const crypto = require('crypto');
 const { logger } = require('../config/logger');
 const { composeIncidentText, composeRecoveryText } = require('./textAlert');
 
@@ -44,6 +45,24 @@ function buildEnvelope({ event, domain, incident, workspace }) {
 }
 
 /**
+ * The signing header for one delivery: `t=<unix-ts>,v1=<hex>` where v1 is
+ * HMAC-SHA256(secret, "<t>.<rawBody>"). Receivers verify with a constant-time
+ * compare and reject timestamps older than 5 minutes (replay window). This
+ * exceeds both competitors: Better Stack's outgoing webhooks are documented
+ * unsigned; Sentry signs without a timestamp.
+ *
+ * @param {string} secret
+ * @param {string} rawBody
+ * @returns {string|null} header value, null when no secret is configured
+ */
+function signatureHeader(secret, rawBody) {
+    if (!secret) return null;
+    const t = Math.floor(Date.now() / 1000);
+    const v1 = crypto.createHmac('sha256', secret).update(`${t}.${rawBody}`).digest('hex');
+    return `t=${t},v1=${v1}`;
+}
+
+/**
  * POST the incident envelope to the workspace's webhook URL.
  *
  * @param {Object} args — { event, domain, incident, workspace }
@@ -52,13 +71,18 @@ async function sendWebhookAlert({ event, domain, incident, workspace }) {
     if (!workspace.webhook_url) return;
 
     const payload = buildEnvelope({ event, domain, incident, workspace });
+    const rawBody = JSON.stringify(payload);
+    const signature = signatureHeader(workspace.webhook_secret, rawBody);
 
-    await axios.post(workspace.webhook_url, payload, {
-        headers: { 'Content-Type': 'application/json' },
+    await axios.post(workspace.webhook_url, rawBody, {
+        headers: {
+            'Content-Type': 'application/json',
+            ...(signature ? { 'X-Sentinel-Signature': signature } : {}),
+        },
         timeout: 10000,
     });
 
-    log.info({ domain: domain.url, type: incident.type, event, locale: workspace.locale || 'en' }, 'Webhook alert sent');
+    log.info({ domain: domain.url, type: incident.type, event, locale: workspace.locale || 'en', signed: !!signature }, 'Webhook alert sent');
 }
 
-module.exports = { sendWebhookAlert, buildEnvelope };
+module.exports = { sendWebhookAlert, buildEnvelope, signatureHeader };

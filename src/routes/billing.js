@@ -187,7 +187,7 @@ router.post('/checkout', rateLimiter('strict', 'checkout'), requireAuth, require
 // English deliberately: they are diagnostic codes for a machine, and there is no
 // authenticated caller on this route, so `req.locale` does not exist.
 // ============================================================================
-router.post('/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
+router.post('/webhook', rateLimiter('standard', 'billing-webhook'), express.raw({ type: 'application/json' }), async (req, res) => {
     try {
         let event;
         try {

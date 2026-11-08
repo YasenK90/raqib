@@ -14,6 +14,7 @@
 
 const express = require('express');
 const { requireAuth } = require('../middleware/auth');
+const { t } = require('../i18n');
 const { supabaseAdmin } = require('../config/supabase');
 const { subscribeWorkspaceEvents } = require('../lib/eventBus');
 const { logger } = require('../config/logger');
@@ -35,7 +36,19 @@ function toSseFrame(event) {
     return `event: incident\\ndata: ${JSON.stringify(event)}\\n\\n`;
 }
 
+// Concurrent-stream cap per user: each connection subscribes Redis per
+// workspace plus a 25s ping interval — unbounded connections are a resource
+// amplifier. 5 covers app tabs + DomainDetail views comfortably.
+const MAX_STREAMS_PER_USER = 5;
+const activeStreams = new Map(); // userId -> count
+
 router.get('/events/stream', requireAuth, async (req, res) => {
+    const userStreams = (activeStreams.get(req.user.id) || 0);
+    if (userStreams >= MAX_STREAMS_PER_USER) {
+        return res.status(429).json({ error: 'TooManyStreams', message: t('errors.events.tooManyStreams', req.locale) });
+    }
+    activeStreams.set(req.user.id, userStreams + 1);
+
     try {
         const { data: memberships } = await supabaseAdmin
             .from('memberships')
@@ -74,13 +87,18 @@ router.get('/events/stream', requireAuth, async (req, res) => {
             try { res.write(': ping\\n\\n'); } catch { /* closed */ }
         }, 25000);
 
+        let cleanedUp = false;
         const cleanup = () => {
+            if (cleanedUp) return;
+            cleanedUp = true;
+            activeStreams.set(req.user.id, Math.max(0, (activeStreams.get(req.user.id) || 1) - 1));
             clearInterval(ping);
             unsubscribes.forEach(fn => fn());
         };
         req.on('close', cleanup);
         res.on('close', cleanup);
     } catch (err) {
+        activeStreams.set(req.user.id, Math.max(0, (activeStreams.get(req.user.id) || 1) - 1));
         log.error({ err }, 'SSE stream error');
         if (!res.headersSent) {
             return res.status(500).json({ error: 'Internal Server Error' });

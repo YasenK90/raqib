@@ -543,6 +543,7 @@ export default {
   'alerts.destinations.slackHelp': 'Create it in Slack: Apps → Incoming Webhooks → the channel that should receive alerts.',
   'alerts.destinations.webhook': 'Webhook URL',
   'alerts.destinations.webhookHelp': 'Any https endpoint that accepts JSON POSTs. The payload shape is documented in the API reference.',
+  'alerts.destinations.webhookSecretHelp': 'Signing secret — shown once. Verify incoming events with it: X-Sentinel-Signature carries t=<unix-ts>,v1=HMAC_SHA256(secret, "<t>.<raw-body>"); reject timestamps older than 5 minutes.',
   'alerts.destinations.telegram': 'Telegram chat ID',
   'alerts.destinations.telegramHelp': 'Add the monitoring bot to the chat, then paste the chat ID. Negative numbers are group chats.',
   'alerts.destinations.saved': 'Alert destinations saved.',

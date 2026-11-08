@@ -190,6 +190,62 @@ router.get('/openapi.json', (_req, res) => {
             securitySchemes: {
                 ApiKey: { type: 'http', scheme: 'bearer', description: 'Workspace API key (sk_live_…)' },
             },
+            schemas: {
+                Pagination: {
+                    type: 'object',
+                    properties: {
+                        page: { type: 'integer', example: 1 },
+                        limit: { type: 'integer', example: 50 },
+                        total: { type: 'integer', example: 128 },
+                    },
+                    required: ['page', 'limit', 'total'],
+                },
+                Domain: {
+                    type: 'object',
+                    properties: {
+                        id: { type: 'string', format: 'uuid' },
+                        url: { type: 'string', example: 'https://acme.example/' },
+                        status: { type: 'string', enum: ['healthy', 'down', 'defaced', 'ssl_warning', 'pending'] },
+                        uptime30d: { type: 'number', example: 99.8 },
+                        integrity: { type: 'object', properties: { score: { type: 'integer' }, version: { type: 'integer' } } },
+                    },
+                },
+                UptimeDay: {
+                    type: 'object',
+                    properties: {
+                        date: { type: 'string', example: '2026-11-07' },
+                        uptime: { type: 'number', example: 100 },
+                        downtime_minutes: { type: 'integer', example: 0 },
+                    },
+                },
+                Incident: {
+                    type: 'object',
+                    properties: {
+                        id: { type: 'string', format: 'uuid' },
+                        type: { type: 'string', enum: ['downtime', 'defacement', 'ssl_expiry', 'ssl_warning', 'dns_change', 'domain_expiry', 'whois_change'] },
+                        severity: { type: 'string', enum: ['low', 'medium', 'high', 'critical'] },
+                        status: { type: 'string', enum: ['open', 'acknowledged', 'resolved'] },
+                        resolution: { type: 'string', nullable: true },
+                        occurrence_count: { type: 'integer' },
+                        created_at: { type: 'string', format: 'date-time' },
+                        resolved_at: { type: 'string', format: 'date-time', nullable: true },
+                        domain: { type: 'object', properties: { id: { type: 'string', format: 'uuid' }, url: { type: 'string' } } },
+                    },
+                },
+                Error: {
+                    type: 'object',
+                    properties: {
+                        error: { type: 'string', example: 'Unauthorized' },
+                        message: { type: 'string' },
+                    },
+                    required: ['error'],
+                },
+            },
+            responses: {
+                Unauthorized: { description: 'Missing or invalid key', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+                Forbidden: { description: 'Subscription inactive', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+                RateLimited: { description: 'Rate limit exceeded (see Retry-After)', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
+            },
         },
         security: [{ ApiKey: [] }],
         paths: {
@@ -200,14 +256,43 @@ router.get('/openapi.json', (_req, res) => {
                         { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
                         { name: 'limit', in: 'query', schema: { type: 'integer', default: 50, maximum: 100 } },
                     ],
-                    responses: { '200': { description: 'Paginated monitors' } },
+                    responses: {
+                        '200': {
+                            description: 'Paginated monitors',
+                            content: { 'application/json': { schema: {
+                                type: 'object',
+                                properties: { data: { type: 'array', items: { $ref: '#/components/schemas/Domain' } }, pagination: { $ref: '#/components/schemas/Pagination' } },
+                                required: ['data', 'pagination'],
+                            } } },
+                        },
+                        '401': { $ref: '#/components/responses/Unauthorized' },
+                        '403': { $ref: '#/components/responses/Forbidden' },
+                        '429': { $ref: '#/components/responses/RateLimited' },
+                    },
                 },
             },
             '/domains/{id}': {
                 get: {
                     summary: 'One monitor with its 30-day uptime series',
                     parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
-                    responses: { '200': { description: 'Monitor' }, '404': { description: 'Not found' } },
+                    responses: {
+                        '200': {
+                            description: 'Monitor with uptime series',
+                            content: { 'application/json': { schema: {
+                                type: 'object',
+                                properties: {
+                                    data: {
+                                        allOf: [{ $ref: '#/components/schemas/Domain' }],
+                                        properties: { uptimeByDay: { type: 'array', items: { $ref: '#/components/schemas/UptimeDay' } } },
+                                    },
+                                },
+                                required: ['data'],
+                            } } },
+                        },
+                        '401': { $ref: '#/components/responses/Unauthorized' },
+                        '404': { description: 'Not found' },
+                        '429': { $ref: '#/components/responses/RateLimited' },
+                    },
                 },
             },
             '/incidents': {
@@ -219,7 +304,19 @@ router.get('/openapi.json', (_req, res) => {
                         { name: 'type', in: 'query', schema: { type: 'string', enum: ['downtime', 'defacement', 'ssl_expiry', 'ssl_warning', 'dns_change', 'domain_expiry', 'whois_change'] } },
                         { name: 'status', in: 'query', schema: { type: 'string', enum: ['open', 'acknowledged', 'resolved'] } },
                     ],
-                    responses: { '200': { description: 'Paginated incidents' } },
+                    responses: {
+                        '200': {
+                            description: 'Paginated incidents',
+                            content: { 'application/json': { schema: {
+                                type: 'object',
+                                properties: { data: { type: 'array', items: { $ref: '#/components/schemas/Incident' } }, pagination: { $ref: '#/components/schemas/Pagination' } },
+                                required: ['data', 'pagination'],
+                            } } },
+                        },
+                        '401': { $ref: '#/components/responses/Unauthorized' },
+                        '403': { $ref: '#/components/responses/Forbidden' },
+                        '429': { $ref: '#/components/responses/RateLimited' },
+                    },
                 },
             },
         },

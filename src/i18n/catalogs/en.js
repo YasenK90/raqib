@@ -184,6 +184,7 @@ module.exports = {
     'errors.admin.invalidSubscriptionStatus': 'subscription_status must be one of: {statuses}.',
     'errors.admin.invalidMaxDomains': 'max_domains must be a positive integer.',
     'errors.admin.invalidName': 'name must be a non-empty string.',
+    'errors.events.tooManyStreams': 'Too many concurrent event streams — close other tabs.',
 
     // ── Additional auth cases ───────────────────────────────────────────
     'errors.auth.serviceUnavailable': 'The authentication service is unavailable. Please try again.',

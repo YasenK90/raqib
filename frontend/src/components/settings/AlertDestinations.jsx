@@ -24,6 +24,7 @@ export function AlertDestinations() {
     const [slackWebhookUrl, setSlackWebhookUrl] = useState('');
     const [telegramChatId, setTelegramChatId] = useState('');
     const [webhookUrl, setWebhookUrl] = useState('');
+    const [webhookSecret, setWebhookSecret] = useState(null);
     const [saving, setSaving] = useState(false);
 
     useEffect(() => {
@@ -36,12 +37,17 @@ export function AlertDestinations() {
         e.preventDefault();
         setSaving(true);
         try {
-            await api.auth.updateWorkspace({
+            const res = await api.auth.updateWorkspace({
                 // Empty string means "clear" — explicit, not a half value.
                 slack_webhook_url: slackWebhookUrl.trim() || null,
                 telegram_chat_id: telegramChatId.trim() || null,
                 webhook_url: webhookUrl.trim() || null,
             });
+            // A webhook URL set/change rotates the signing secret — surface it
+            // once, like the API-key raw value at creation.
+            if (res.workspace?.webhook_secret_rotated) {
+                setWebhookSecret(res.workspace.webhook_secret_rotated);
+            }
             toast.success(t('alerts.destinations.saved'));
             await refreshProfile();
         } catch (err) {
@@ -93,6 +99,14 @@ export function AlertDestinations() {
                         <p className="text-[0.8rem] text-muted-foreground">
                             {t('alerts.destinations.webhookHelp')}
                         </p>
+                        {webhookSecret && (
+                            <div className="border border-status-warning bg-status-warning/10 p-3">
+                                <p className="text-[0.8rem] text-foreground">{t('alerts.destinations.webhookSecretHelp')}</p>
+                                <code dir="ltr" className="mt-2 block overflow-x-auto bg-background px-2 py-1 font-mono text-[0.75rem] text-foreground">
+                                    {webhookSecret}
+                                </code>
+                            </div>
+                        )}
                     </div>
 
                     <div className="space-y-2">

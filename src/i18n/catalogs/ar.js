@@ -183,6 +183,7 @@ module.exports = {
     'errors.admin.invalidMaxDomains': 'يجب أن يكون max_domains عددًا صحيحًا موجبًا.',
     'errors.admin.invalidName': 'يجب أن يكون الاسم سلسلة غير فارغة.',
     'errors.admin.workspaceFetchFailed': 'تعذر جلب مساحة العمل.',
+    'errors.events.tooManyStreams': 'عدد كبير من اتصالات الأحداث — أغلق التبويبات الأخرى.',
 
     // ── Additional auth cases ───────────────────────────────────────────
     'errors.auth.serviceUnavailable': 'خدمة المصادقة غير متاحة. يرجى المحاولة مرة أخرى.',

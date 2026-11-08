@@ -563,6 +563,7 @@ export default {
   'alerts.destinations.slackHelp': 'أنشئه في سلاك: تطبيقات ← Incoming Webhooks ← القناة التي ستستقبل التنبيهات.',
   'alerts.destinations.webhook': 'رابط الويب هوك',
   'alerts.destinations.webhookHelp': 'أي رابط https يستقبل POST بصيغة JSON. شكل الحمولة موثّق في مرجع الواجهة البرمجية.',
+  'alerts.destinations.webhookSecretHelp': 'مفتاح التوقيع — يظهر مرة واحدة. تحقق من الأحداث الواردة به: X-Sentinel-Signature يحمل t=<وقت يونكس>,v1=HMAC_SHA256(المفتاح, "<الوقت>.<جسم الطلب>")، وارفض الأوقات الأقدم من 5 دقائق.',
   'alerts.destinations.telegram': 'معرّف محادثة تيليجرام',
   'alerts.destinations.telegramHelp': 'أضف بوت المراقبة إلى المحادثة ثم الصق معرّف المحادثة. الأرقام السالبة للمجموعات.',
   'alerts.destinations.saved': 'تم حفظ وجهات التنبيهات.',
