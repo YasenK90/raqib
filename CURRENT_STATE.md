@@ -1360,3 +1360,48 @@ Ops gotcha worth remembering: tests/setup.js loads `.env.example` as the
 test environment, so every value in that file is ACTIVE in jest —
 CHECK_REGIONS briefly turned the whole suite multi-region. The example now
 keeps the region vars commented.
+
+### Phases 1-4 — competitive parity plan (2026-11-08)
+
+Four phases from the audit + Better Stack/Sentry research, one commit each:
+
+**Phase 1 — the five broken shipped features, fixed** (`983c43c`). Double
+opt-in was dead end-to-end (confirm token never persisted, email linked to a
+nonexistent SPA route, no unsubscribe link anywhere): migration 28 adds
+`confirm_token_hash`, subscribe persists it, confirm clears it one-time, and
+real SPA routes exist for both links. Unsubscribe footers sign the subscriber
+id statelessly (`src/lib/subscribeLinks.js` — the raw token can't be rebuilt
+from its hash). Annual renewal charged the monthly price + 30 days — now
+`cyclePrice`/`CYCLE_DAYS`. The lockout audit insert matched no schema columns
+and was swallowed — migration 30 relaxes `record_id` for pre-auth events, the
+insert matches, and the counter degrades fail-local. `receipt_url` (migration
+29) is persisted by both billing writers. Subscribers got a surface: masked
+roster + counts, delete, resend-confirmation (Better Stack API parity).
+
+**Phase 2 — security + docs** (`8d155b0`). Outbound webhooks signed
+`X-Sentinel-Signature: t=<ts>,v1=HMAC(secret,"t.body")` (Better Stack ships
+unsigned; Sentry has no replay window — Sentinel beats both; migration 31,
+secret shown once, rotated on URL change). Limiters on the five uncovered
+routes + a 5-stream SSE cap per user. Lockout fail-local; groups UUID
+validation; oncall roster derived from auth/profiles (not the request body),
+workspace-checked, capped, owner/admin-readable; admin detail projects
+explicit columns. THREAT_MODEL.md fully refreshed (old revision archived);
+docs/API.md + a schema'd OpenAPI spec + README API section.
+
+**Phase 3 — status page white-labeling** (`401f678`). Migration 32:
+`status_pages.logo_url / brand_color / hide_powered_by`; the public page
+renders the workspace brand (logo, page-scoped accent color, dynamic tab
+title + favicon, removable footer) and dates in the visitor's locale.
+
+**Phase 4 — billing + notifications UX** (this commit). Mid-cycle upgrades
+credit the unused fraction of the current cycle (charge = max(0.1, newPrice −
+credit); trial/free periods contribute nothing). Dunning exists: the renewal
+cron now retries `past_due` workspaces daily, emails the owner on every
+failure, and the Billing page's past_due state carries a Retry-payment button
+— checkout learns the one same-tier exception that makes recovery possible
+(it was impossible before). Cancel confirms before executing. ~10 hardcoded
+English strings in Billing.jsx moved to catalogs (en/ar); the invoice badge
+uses the same status vocabulary as the Invoices page. Incidents' delivery
+column hides below md. Deferred with reason: per-item notification read state
+(notifications use a workspace-level read watermark — per-row read_at needs a
+column + API changes; the bell-level behavior is correct today).

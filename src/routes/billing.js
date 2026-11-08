@@ -73,7 +73,10 @@ router.post('/checkout', rateLimiter('strict', 'checkout'), requireAuth, require
 
         const ws = req.workspace;
 
-        if (target_tier === ws.plan_tier) {
+        if (target_tier === ws.plan_tier && ws.subscription_status !== 'past_due') {
+            // Same-tier checkout is the past_due RECOVERY path (the card on
+            // file failed; the owner retries with a working one). Outside
+            // past_due it's a no-op.
             return res.status(400).json({
                 error: 'AlreadyOnPlan',
                 message: t('errors.billing.alreadyOnPlan', req.locale)
@@ -120,10 +123,30 @@ router.post('/checkout', rateLimiter('strict', 'checkout'), requireAuth, require
             });
         }
 
-        // Upgrade: create Tap charge
-        const chargeAmount = cyclePrice(target_tier, cycle);
+        // Upgrade: create Tap charge, crediting the unused fraction of the
+        // current cycle (mid-cycle upgrades previously forfeited remaining
+        // days). credit = remaining_days / total_days * price already paid for
+        // THIS cycle — the workspace's own invoice of the current period is
+        // the source of truth; trial/free periods contribute no credit.
+        let credit = 0;
+        if (ws.subscription_status === 'active' && ws.current_period_start && ws.current_period_end) {
+            const totalMs = new Date(ws.current_period_end) - new Date(ws.current_period_start);
+            const remainingMs = new Date(ws.current_period_end) - Date.now();
+            if (totalMs > 0 && remainingMs > 0) {
+                const currentPlan = getPlan(ws.plan_tier);
+                const currentCycle = ws.billing_cycle === 'annual' ? 'annual' : 'monthly';
+                const currentPaid = cyclePrice(ws.plan_tier, currentCycle);
+                if (currentPlan && currentPaid > 0) {
+                    credit = Math.round((remainingMs / totalMs) * currentPaid * 100) / 100;
+                }
+            }
+        }
+        const chargeAmount = Math.max(0, Math.round((cyclePrice(target_tier, cycle) - credit) * 100) / 100);
+        // A credit that fully covers the upgrade still records the period:
+        // Tap rejects zero-amount charges, so sub-cent totals charge the
+        // minimum and the difference is absorbed by the operator.
         const chargePayload = {
-            amount: chargeAmount,
+            amount: Math.max(chargeAmount, 0.1),
             currency: targetPlan.currency,
             threeDSecure: true,
             save_card: true,

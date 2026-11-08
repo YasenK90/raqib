@@ -52,8 +52,8 @@ async function processRenewals() {
 
         const { data: workspaces, error } = await supabaseAdmin
             .from('workspaces')
-            .select('id, email, name, plan_tier, tap_customer_id, cancel_at_period_end, pending_plan_tier, current_period_end, billing_cycle')
-            .eq('subscription_status', 'active')
+            .select('id, email, name, plan_tier, tap_customer_id, cancel_at_period_end, pending_plan_tier, current_period_end, billing_cycle, subscription_status')
+            .in('subscription_status', ['active', 'past_due'])
             .lte('current_period_end', now);
 
         if (error) {
@@ -122,6 +122,37 @@ async function handleCancellation(workspace, jobLog) {
     }
 
     jobLog.info({ workspaceId: workspace.id, newTier }, 'Workspace canceled/downgraded');
+}
+
+// Dunning notice — the owner must know their card failed TODAY, with a link
+// that fixes it. The Billing page's Retry-payment button is the fix path.
+async function sendDunningEmail(workspace, jobLog, reason) {
+    try {
+        const nodemailer = require('nodemailer');
+        if (!process.env.SMTP_HOST) {
+            jobLog.warn({ workspaceId: workspace.id }, 'SMTP not configured — dunning email skipped');
+            return;
+        }
+        const transporter = nodemailer.createTransport({
+            host: process.env.SMTP_HOST,
+            port: parseInt(process.env.SMTP_PORT, 10) || 587,
+            secure: false,
+            auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined,
+        });
+        const locale = workspace.locale === 'ar' ? 'ar' : 'en';
+        const body = locale === 'ar'
+            ? `<p>فشل تجديد اشتراك <strong>${workspace.name}</strong> — ${reason}.</p><p>حدّث وسيلة الدفع من صفحة الفوترة ثم اضغط «إعادة محاولة الدفع» لاستعادة النشاط فورًا.</p>`
+            : `<p>The subscription for <strong>${workspace.name}</strong> could not be renewed — ${reason}.</p><p>Update the payment method on the Billing page and press "Retry payment" to restore monitoring immediately.</p>`;
+        await transporter.sendMail({
+            from: process.env.SMTP_FROM || process.env.SMTP_USER,
+            to: workspace.email,
+            subject: locale === 'ar' ? 'إجراء مطلوب: فشل تجديد الاشتراك' : 'Action required: subscription renewal failed',
+            html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto">${body}</div>`,
+        });
+        jobLog.info({ workspaceId: workspace.id }, 'Dunning email sent');
+    } catch (err) {
+        jobLog.warn({ err, workspaceId: workspace.id }, 'Dunning email failed');
+    }
 }
 
 async function handleRenewal(workspace, jobLog) {
@@ -203,7 +234,9 @@ async function handleRenewal(workspace, jobLog) {
 
             jobLog.info({ workspaceId: workspace.id, chargeId: charge.id }, 'Renewal successful');
         } else {
-            // Charge not captured — mark past_due
+            // Charge not captured — mark past_due, retry the NEXT daily cycle
+            // (the cron query now includes past_due), and tell the owner: a
+            // silent dunning state previously had no recovery path at all.
             await supabaseAdmin
                 .from('workspaces')
                 .update({ subscription_status: 'past_due' })
@@ -215,7 +248,7 @@ async function handleRenewal(workspace, jobLog) {
                 .insert({
                     workspace_id: workspace.id,
                     tap_charge_id: charge.id,
-                    amount: plan.price,
+                    amount: renewalPrice,
                     currency: plan.currency,
                     status: 'failed',
                     description: `${plan.label} Plan — Renewal failed`,
@@ -225,6 +258,7 @@ async function handleRenewal(workspace, jobLog) {
                 });
 
             jobLog.warn({ workspaceId: workspace.id, chargeStatus: charge.status }, 'Renewal charge not captured');
+            await sendDunningEmail(workspace, jobLog, `charge status ${charge.status}`);
         }
     } catch (err) {
         // Charge API failed — mark past_due
@@ -234,6 +268,7 @@ async function handleRenewal(workspace, jobLog) {
             .eq('id', workspace.id);
 
         jobLog.error({ err: err.response?.data || err.message, workspaceId: workspace.id }, 'Renewal charge failed');
+        await sendDunningEmail(workspace, jobLog, 'payment processor error');
     }
 }
 

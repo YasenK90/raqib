@@ -159,6 +159,9 @@ export const Incidents = () => {
     },
     {
       key: 'delivery',
+      // Hidden on phones: 7 columns is a scroll-fest at 375px; delivery is
+      // the least-critical one (the state column carries the action signal).
+      className: 'hidden md:table-cell',
       header: t('incidents.delivery'),
       render: (inc) => {
         // What the dispatcher actually did, per the receipt it recorded:
