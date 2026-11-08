@@ -80,6 +80,29 @@ export function PublicStatusPage({ byHost = false } = {}) {
         return () => { cancelled = true; };
     }, [slug, byHost]);
 
+    // White-labeling: dynamic tab title + favicon from the workspace brand.
+    // Before the early returns (hooks order); reads the loaded page's
+    // branding, resets on unmount.
+    const pageTitle = state.data?.page?.title || state.data?.page?.slug || null;
+    const logoUrl = state.data?.page?.branding?.logo_url || null;
+    React.useEffect(() => {
+        if (!pageTitle) return undefined;
+        document.title = pageTitle;
+        let link = document.querySelector("link[rel='icon']");
+        if (logoUrl) {
+            if (!link) {
+                link = document.createElement('link');
+                link.rel = 'icon';
+                document.head.appendChild(link);
+            }
+            link.href = logoUrl;
+        }
+        return () => {
+            document.title = 'Sentinel — Defacement & Uptime Monitor';
+            if (logoUrl && link) link.remove();
+        };
+    }, [pageTitle, logoUrl]);
+
     if (state.loading) {
         return (
             <div className="flex min-h-screen items-center justify-center bg-background" role="status" aria-busy="true">
@@ -101,11 +124,23 @@ export function PublicStatusPage({ byHost = false } = {}) {
 
     const { page, summary, domains, incidents } = state.data;
     const overall = OVERALL[summary.overall] || OVERALL.degraded;
+    const branding = page.branding || {};
+    const visitorLocale = navigator.language || 'en';
 
     return (
-        <div className="min-h-screen bg-background">
+        <div
+            className="min-h-screen bg-background"
+            style={branding.brand_color ? { '--color-primary': branding.brand_color } : undefined}
+        >
             <div className="mx-auto max-w-3xl px-6 py-14">
                 <header className="mb-10">
+                    {branding.logo_url && (
+                        <img
+                            src={branding.logo_url}
+                            alt=""
+                            className="mb-4 max-h-14 max-w-[240px] object-contain"
+                        />
+                    )}
                     <p className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-kicker) text-primary">
                         {t('status.kicker')}
                     </p>
@@ -168,7 +203,7 @@ export function PublicStatusPage({ byHost = false } = {}) {
                                 <p className="mt-1 text-[0.8rem] text-muted-foreground">
                                     {w.recurrence === 'once' && w.starts_at
                                         ? t('status.maintenance.once', {
-                                            when: formatDateTime(w.starts_at, 'en'),
+                                            when: formatDateTime(w.starts_at, visitorLocale),
                                         })
                                         : t('status.maintenance.recurring')}
                                 </p>
@@ -201,8 +236,8 @@ export function PublicStatusPage({ byHost = false } = {}) {
                                 </div>
                                 <p className="mt-1 text-[0.8rem] text-muted-foreground">
                                     {inc.resolvedAt
-                                        ? t('status.resolvedOn', { when: formatDateTime(inc.resolvedAt, 'en') })
-                                        : t('status.since', { when: formatDateTime(inc.createdAt, 'en') })}
+                                        ? t('status.resolvedOn', { when: formatDateTime(inc.resolvedAt, visitorLocale) })
+                                        : t('status.since', { when: formatDateTime(inc.createdAt, visitorLocale) })}
                                 </p>
                             </div>
                         ))
@@ -217,15 +252,17 @@ export function PublicStatusPage({ byHost = false } = {}) {
                     )}
                 </section>
 
-                <footer className="mt-14 border-t border-border pt-6 text-center">
-                    <p className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
-                        {t('status.poweredBy')}
-                        {' '}
-                        <span className="text-primary">Sentinel</span>
-                        {' · '}
-                        {formatDate(new Date(), 'en')}
-                    </p>
-                </footer>
+                {!branding.hide_powered_by && (
+                    <footer className="mt-14 border-t border-border pt-6 text-center">
+                        <p className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
+                            {t('status.poweredBy')}
+                            {' '}
+                            <span className="text-primary">Sentinel</span>
+                            {' · '}
+                            {formatDate(new Date(), visitorLocale)}
+                        </p>
+                    </footer>
+                )}
             </div>
         </div>
     );

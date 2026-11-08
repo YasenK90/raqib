@@ -70,6 +70,8 @@ module.exports = {
     'errors.statusPage.noCustomDomain': 'عيّن نطاقًا مخصصًا أولاً — لا يوجد شيء للتحقق منه.',
     'errors.statusPage.notVerified': 'لم يتم العثور على سجلات DNS بعد. قد تاخذ تغييرات DNS من دقائق إلى ساعات — حاول لاحقًا.',
     'errors.statusPage.verifyFailed': 'فشل التحقق — حاول مرة أخرى.',
+    'errors.statusPage.invalidLogoUrl': 'يجب أن يكون رابط الشعار عنوان https (بحد أقصى 2048 حرفًا).',
+    'errors.statusPage.invalidBrandColor': 'يجب أن يكون لون العلامة قيمة hex مثل #b98331.',
     'errors.apiKeys.fetchFailed': 'تعذر تحميل مفاتيح الواجهة البرمجية.',
     'errors.apiKeys.headerRequired': 'قدّم مفتاح مساحة العمل بصيغة `Authorization: Bearer sk_live_…`.',
     'errors.apiKeys.invalid': 'مفتاح الواجهة البرمجية غير صالح أو تم سحبه.',

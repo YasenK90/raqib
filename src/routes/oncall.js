@@ -73,6 +73,8 @@ router.get('/', rateLimiter('standard'), async (req, res) => {
 });
 
 // ── PUT /api/oncall — save (owner/admin) ────────────────────────────────────
+const MAX_ONCALL_MEMBERS = 20;
+
 router.put('/', rateLimiter('strict', 'oncall'), requireRole('owner', 'admin'), async (req, res) => {
     try {
         const { enabled, members, starts_at } = req.body || {};

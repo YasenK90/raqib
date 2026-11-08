@@ -71,6 +71,8 @@ module.exports = {
     'errors.statusPage.noCustomDomain': 'Set a custom domain first — there is nothing to verify.',
     'errors.statusPage.notVerified': 'DNS records not found yet. DNS changes can take minutes to hours — try again later.',
     'errors.statusPage.verifyFailed': 'Verification lookup failed — please try again.',
+    'errors.statusPage.invalidLogoUrl': 'The logo URL must be an https address (max 2048 characters).',
+    'errors.statusPage.invalidBrandColor': 'The brand color must be a hex value like #b98331.',
     'errors.apiKeys.fetchFailed': 'Failed to load API keys.',
     'errors.apiKeys.headerRequired': 'Provide a workspace API key as `Authorization: Bearer sk_live_…`.',
     'errors.apiKeys.invalid': 'API key is invalid or has been revoked.',

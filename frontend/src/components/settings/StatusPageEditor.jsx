@@ -36,6 +36,9 @@ export function StatusPageEditor() {
     const [verifying, setVerifying] = useState(false);
     const [subscribers, setSubscribers] = useState([]);
     const [subscriberCounts, setSubscriberCounts] = useState(null);
+    const [logoUrl, setLogoUrl] = useState('');
+    const [brandColor, setBrandColor] = useState('');
+    const [hidePoweredBy, setHidePoweredBy] = useState(false);
 
     useEffect(() => {
         api.statusPage.get()
@@ -58,6 +61,9 @@ export function StatusPageEditor() {
                 setDomains(res.domains || []);
                 setSubscribers(res.subscribers || []);
                 setSubscriberCounts(res.subscriberCounts || null);
+                setLogoUrl(res.statusPage.logo_url || '');
+                setBrandColor(res.statusPage.brand_color || '');
+                setHidePoweredBy(!!res.statusPage.hide_powered_by);
             })
             .catch(() => toast.error(t('status.editor.loadFailed')))
             .finally(() => setLoading(false));
@@ -81,6 +87,9 @@ export function StatusPageEditor() {
                 published,
                 domain_ids: domainIds,
                 custom_domain: customDomain.trim() || null,
+                logo_url: logoUrl.trim() || null,
+                brand_color: brandColor.trim() || null,
+                hide_powered_by: hidePoweredBy,
             });
             setSlug(res.statusPage.slug);
             setCustomDomainVerified(!!res.statusPage.custom_domain_verified_at);
@@ -218,6 +227,58 @@ export function StatusPageEditor() {
                         {customDomainVerified && (
                             <p className="text-[0.8rem] text-status-healthy">{t('status.editor.domainVerified')}</p>
                         )}
+                    </div>
+
+                    <div className="space-y-2">
+                        <Label>{t('status.editor.branding')}</Label>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <div className="space-y-1">
+                                <Label htmlFor="brand-logo" className="text-[0.75rem] text-muted-foreground">
+                                    {t('status.editor.brandLogo')}
+                                </Label>
+                                <Input
+                                    id="brand-logo"
+                                    dir="ltr"
+                                    className="font-mono text-[0.8rem]"
+                                    placeholder="https://yourbrand.com/logo.png"
+                                    value={logoUrl}
+                                    onChange={(e) => setLogoUrl(e.target.value)}
+                                    disabled={!canEdit}
+                                />
+                            </div>
+                            <div className="space-y-1">
+                                <Label htmlFor="brand-color" className="text-[0.75rem] text-muted-foreground">
+                                    {t('status.editor.brandColor')}
+                                </Label>
+                                <div className="flex items-center gap-2">
+                                    <input
+                                        id="brand-color"
+                                        type="color"
+                                        className="h-8 w-10 cursor-pointer border border-border bg-card"
+                                        value={/^#[0-9a-f]{6}$/i.test(brandColor) ? brandColor : '#b98331'}
+                                        onChange={(e) => setBrandColor(e.target.value)}
+                                        disabled={!canEdit}
+                                    />
+                                    <Input
+                                        dir="ltr"
+                                        className="w-28 font-mono text-[0.8rem]"
+                                        value={brandColor}
+                                        onChange={(e) => setBrandColor(e.target.value)}
+                                        disabled={!canEdit}
+                                    />
+                                </div>
+                            </div>
+                        </div>
+                        <label className="flex cursor-pointer items-center gap-3">
+                            <input
+                                type="checkbox"
+                                checked={hidePoweredBy}
+                                onChange={(e) => setHidePoweredBy(e.target.checked)}
+                                disabled={!canEdit}
+                                className="size-4 accent-[var(--color-primary)]"
+                            />
+                            <span className="text-sm text-foreground">{t('status.editor.hidePoweredBy')}</span>
+                        </label>
                     </div>
 
                     {subscriberCounts && subscriberCounts.total > 0 && (
