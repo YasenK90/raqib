@@ -141,6 +141,7 @@ module.exports = {
     'errors.alerts.invalidPrefs': 'إعدادات التنبيهات غير صالحة.',
     'errors.notifications.fetchFailed': 'تعذر جلب التنبيهات.',
     'errors.notifications.markReadFailed': 'تعذر تعليم التنبيهات كمقروءة.',
+    'errors.notifications.notFound': 'هذا الإشعار لم يعد موجودًا.',
 
     // ── Invitations ─────────────────────────────────────────────────────
     'errors.invites.emailRequired': 'البريد الإلكتروني مطلوب.',

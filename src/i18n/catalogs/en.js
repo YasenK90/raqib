@@ -142,6 +142,7 @@ module.exports = {
     'errors.alerts.invalidPrefs': 'Those alert preferences are not valid.',
     'errors.notifications.fetchFailed': 'Failed to fetch notifications.',
     'errors.notifications.markReadFailed': 'Failed to mark notifications as read.',
+    'errors.notifications.notFound': 'That notification no longer exists.',
 
     // ── Invitations ─────────────────────────────────────────────────────
     'errors.invites.emailRequired': 'email is required.',

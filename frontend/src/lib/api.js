@@ -148,6 +148,7 @@ export const api = {
     notifications: {
         list: () => fetchApi('/notifications'),
         markRead: () => fetchApi('/notifications/read', { method: 'PUT' }),
+        markOneRead: (id) => fetchApi('/notifications/read', { method: 'PUT', body: JSON.stringify({ id }) }),
     },
 
     // Public status pages (unauthenticated) + the Settings editor surface

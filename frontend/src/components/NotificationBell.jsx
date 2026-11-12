@@ -84,17 +84,21 @@ export function NotificationBell() {
     };
   }, [fetchNotifications]);
 
-  // Opening is the read receipt. Zero the badge optimistically so the dot clears
-  // on click; a failed write just means it reappears on the next poll.
-  const handleOpenChange = async (next) => {
+  // Opening no longer marks everything read (per-item read state): unread
+  // items render with the dot, clicking ONE marks that one. The explicit
+  // mark-all button is the only bulk path.
+  const handleOpenChange = (next) => {
     setOpen(next);
-    if (next && unreadCount > 0) {
-      setUnreadCount(0);
-      try {
-        await api.notifications.markRead();
-      } catch {
-        // Ignored — see above.
-      }
+  };
+
+  // One notification's read receipt — optimistic badge decrement.
+  const markOneRead = async (id) => {
+    setNotifications(prev => prev.map(n => (n.id === id ? { ...n, read: true } : n)));
+    setUnreadCount(c => Math.max(0, c - 1));
+    try {
+      await api.notifications.markOneRead(id);
+    } catch {
+      // Ignored — the next poll reconciles.
     }
   };
 
@@ -172,13 +176,17 @@ export function NotificationBell() {
                       type="button"
                       onClick={() => {
                         setOpen(false);
+                        if (!n.read && !n._marking) {
+                          markOneRead(n.id);
+                        }
                         if (n.domain_id) navigate(`/domains/${n.domain_id}`);
                       }}
-                      className="flex w-full items-start gap-3 bg-transparent px-4 py-3 text-start transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2"
+                      className={`flex w-full items-start gap-3 bg-transparent px-4 py-3 text-start transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2 ${n.read ? 'opacity-70' : ''}`}
                     >
                       <StatusDot status={cfg.dot} className="mt-1.5" />
                       <div className="min-w-0 flex-1">
                         <div className="mb-1 flex items-center gap-2">
+                          {!n.read && <span className="size-2 shrink-0 rounded-full bg-primary" aria-hidden="true" />}
                           <Badge variant={cfg.variant}>
                             {cfg.labelKey ? t(cfg.labelKey) : n.type.replace('_', ' ')}
                           </Badge>
