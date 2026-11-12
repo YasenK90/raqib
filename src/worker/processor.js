@@ -233,6 +233,31 @@ async function updateDomainStatus(domainId, status, extra = {}) {
         .eq('id', domainId);
 }
 
+/**
+ * Persist one row in the check-outcome time series (migration 33) and
+ * observe the probe metrics. Fire-and-forget: monitoring data must never
+ * fail the check itself.
+ *
+ * @param {string} domainId
+ * @param {string} status
+ * @param {{ responseMs?: number, region?: string }} [meta]
+ */
+async function recordCheckResult(domainId, status, { responseMs = null, region = null } = {}) {
+    observability.observe('sentinel_probe_duration_seconds', 'Probe duration per check outcome',
+        { region: region || 'unknown', outcome: status },
+        responseMs != null ? responseMs / 1000 : 0);
+    observability.inc('sentinel_probe_results_total', 'Check outcomes',
+        { region: region || 'unknown', outcome: status });
+    try {
+        const { error } = await supabaseAdmin
+            .from('check_results')
+            .insert({ domain_id: domainId, status, response_ms: responseMs, region, checked_at: new Date().toISOString() });
+        if (error) throw error;
+    } catch (err) {
+        logger.warn({ err, domainId, status }, 'Check-result insert failed — stats gap');
+    }
+}
+
 async function logIncident(domain, type, severity, details, screenshot) {
     // Folds into the already-open incident for this (domain, type) when one
     // exists. `isNew` is true exactly once per incident, including when a
@@ -482,6 +507,7 @@ async function checkDomain(jobData, log) {
         await updateDomainStatus(domainId, 'down', {
             consecutive_failures: consecutiveFailures + 1
         });
+        await recordCheckResult(domainId, 'down', { region, responseMs });
 
         await notifyRecoveries(recoveries, { domainId, url, workspaceId }, log);
 
@@ -539,6 +565,7 @@ async function checkDomain(jobData, log) {
                 .eq('id', domainId);
 
             await updateDomainStatus(domainId, 'healthy');
+            await recordCheckResult(domainId, 'healthy', { region, responseMs });
             await notifyRecoveries(recoveries, { domainId, url, workspaceId }, log);
             return { status: 'baseline_set' };
         }
@@ -642,18 +669,21 @@ async function checkDomain(jobData, log) {
             }
 
             await updateDomainStatus(domainId, 'defaced');
+            await recordCheckResult(domainId, 'defaced', { region, responseMs });
             await notifyRecoveries(recoveries, { domainId, url, workspaceId }, log);
             return { status: 'defaced', variance: result.variance, detectedBy };
         }
 
         log.info({ variance: result.variance, signals: verdict.codes }, 'Domain healthy');
         await updateDomainStatus(domainId, 'healthy');
+        await recordCheckResult(domainId, 'healthy', { region, responseMs });
         await notifyRecoveries(recoveries, { domainId, url, workspaceId }, log);
         return { status: 'healthy', variance: result.variance };
 
     } catch (visualErr) {
         log.error({ err: visualErr }, 'Page check failed — marking healthy (inconclusive)');
         await updateDomainStatus(domainId, 'healthy');
+        await recordCheckResult(domainId, 'visual_error', { region, responseMs });
         await notifyRecoveries(recoveries, { domainId, url, workspaceId }, log);
         return { status: 'visual_error' };
     }

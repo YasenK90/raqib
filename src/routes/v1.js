@@ -13,6 +13,7 @@ const express = require('express');
 const { supabaseAdmin } = require('../config/supabase');
 const { v1Stack } = require('../middleware/apiKeyAuth');
 const { computeUptimeDays, uptimeAverage } = require('../lib/uptime');
+const { latencyByDay, uptimeFromChecks, averageUptime, medianResponseMs } = require('../lib/checkStats');
 const { scoreForDomain } = require('../lib/integrityScore');
 const { logger } = require('../config/logger');
 
@@ -107,7 +108,23 @@ router.get('/domains/:id', async (req, res) => {
             .order('created_at', { ascending: true });
 
         const allInc = incidents || [];
-        const days = computeUptimeDays(allInc.filter(i => i.type === 'downtime'));
+
+        // Check-outcome series: uptime + latency where coverage exists, the
+        // incident-derived series as fallback (domains older than their data).
+        const { data: checks } = await supabaseAdmin
+            .from('check_results')
+            .select('status, response_ms, checked_at')
+            .eq('domain_id', id)
+            .gte('checked_at', since.toISOString())
+            .order('checked_at', { ascending: true });
+
+        const checkDays = uptimeFromChecks(checks || [], 30);
+        const covered = checkDays.some(x => x.uptime != null);
+        const days = covered
+            ? checkDays.map(x => ({ date: x.date, uptime: x.uptime }))
+            : computeUptimeDays(allInc.filter(i => i.type === 'downtime'));
+        const uptime30d = covered ? averageUptime(checkDays) : uptimeAverage(days);
+        const latency = latencyByDay(checks || [], 30);
 
         return res.status(200).json({
             data: {
@@ -118,8 +135,10 @@ router.get('/domains/:id', async (req, res) => {
                 lastCheckedAt: domain.last_checked_at,
                 sslExpiresAt: domain.ssl_expiry_at,
                 createdAt: domain.created_at,
-                uptime30d: uptimeAverage(days),
+                uptime30d,
                 uptimeByDay: days.map(({ date, uptime }) => ({ date, uptime })),
+                responseTimeMs: medianResponseMs((checks || []).filter(c => new Date(c.checked_at) >= new Date(Date.now() - 24 * 60 * 60 * 1000))),
+                latencyByDay: latency.map(({ date, median }) => ({ date, median })),
                 integrity: {
                     score: scoreForDomain(domain, allInc).score,
                     version: 1,
@@ -206,8 +225,17 @@ router.get('/openapi.json', (_req, res) => {
                         id: { type: 'string', format: 'uuid' },
                         url: { type: 'string', example: 'https://acme.example/' },
                         status: { type: 'string', enum: ['healthy', 'down', 'defaced', 'ssl_warning', 'pending'] },
-                        uptime30d: { type: 'number', example: 99.8 },
+                        uptime30d: { type: 'number', nullable: true, example: 99.8, description: 'Check-derived where series coverage exists; incident-derived fallback' },
+                        responseTimeMs: { type: 'integer', nullable: true, example: 180, description: 'Median healthy-check response time over the last 24h' },
+                        latencyByDay: { type: 'array', items: { $ref: '#/components/schemas/LatencyDay' } },
                         integrity: { type: 'object', properties: { score: { type: 'integer' }, version: { type: 'integer' } } },
+                    },
+                },
+                LatencyDay: {
+                    type: 'object',
+                    properties: {
+                        date: { type: 'string', example: '2026-11-07' },
+                        median: { type: 'integer', nullable: true, example: 180, description: 'Median healthy-check response time in ms; null when no checks ran' },
                     },
                 },
                 UptimeDay: {

@@ -179,8 +179,18 @@ export function PublicStatusPage({ byHost = false } = {}) {
                             <div className="mt-3 flex items-center justify-between gap-4">
                                 <UptimeBars days={d.uptimeByDay} />
                                 <span className="whitespace-nowrap font-mono text-[0.8rem] text-muted-foreground" dir="ltr">
-                                    {d.uptime30d}%
+                                    {d.uptime30d != null ? `${d.uptime30d}%` : '—'}
                                 </span>
+                                {d.responseTimeMs != null && (
+                                    <span
+                                        className="whitespace-nowrap font-mono text-[0.75rem] text-muted-foreground"
+                                        dir="ltr"
+                                        title={t('status.responseTimeTitle')}
+                                    >
+                                        {d.responseTimeMs}
+                                        {t('status.responseMsUnit')}
+                                    </span>
+                                )}
                                 {typeof d.integrity?.score === 'number' && (
                                     <span
                                         className="whitespace-nowrap font-mono text-[0.75rem] font-semibold"

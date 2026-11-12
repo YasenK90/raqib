@@ -13,6 +13,7 @@ const redis = require('../config/redis');
 const { BUCKETS, signPath, signPaths } = require('../storage/screenshots');
 const { validateAlertPrefs } = require('../alerts/prefsValidation');
 const { computeUptimeDays } = require('../lib/uptime');
+const { latencyByDay, uptimeFromChecks } = require('../lib/checkStats');
 const { scoreForDomain } = require('../lib/integrityScore');
 
 const log = logger.child({ component: 'domains' });
@@ -667,10 +668,29 @@ router.get('/:id/uptime', async (req, res) => {
 
         if (incErr) throw incErr;
 
-        // One shared implementation — the status page answers from the same math.
-        const days = computeUptimeDays(incidents);
+        // Check-outcome series first (honest: missing coverage = null), the
+        // incident-derived series as fallback for domains older than their
+        // data. The status page answers from the same math.
+        const { data: checks, error: checkErr } = await req.userClient
+            .from('check_results')
+            .select('status, response_ms, checked_at')
+            .eq('domain_id', id)
+            .gte('checked_at', since.toISOString())
+            .order('checked_at', { ascending: true });
+        if (checkErr) throw checkErr;
 
-        return res.status(200).json({ success: true, days });
+        const checkDays = uptimeFromChecks(checks || [], 30);
+        const covered = checkDays.some(x => x.uptime != null);
+        const days = covered
+            ? checkDays.map(x => ({ date: x.date, uptime: x.uptime }))
+            : computeUptimeDays(incidents);
+
+        return res.status(200).json({
+            success: true,
+            days,
+            source: covered ? 'checks' : 'incidents',
+            latencyByDay: latencyByDay(checks || [], 30).map(({ date, median }) => ({ date, median })),
+        });
     } catch (err) {
         log.error({ err, domainId: req.params.id }, 'Uptime history error');
         return res.status(500).json({

@@ -36,6 +36,7 @@ import { useIncidentStream } from '../lib/useIncidentStream';
 import { toast } from 'sonner';
 
 const UptimeChart = lazy(() => import('../components/charts/UptimeChart'));
+const ResponseTimeChart = lazy(() => import('../components/charts/ResponseTimeChart'));
 
 // DOSSIER REGISTER (CLAUDE.md v2.2 Phase 5). Logic preserved verbatim from
 // DomainDetail.jsx.legacy (api.domains.get/check, api.baselines.get/reset,
@@ -257,6 +258,7 @@ export const DomainDetail = () => {
         domain: domainRes.domain,
         baseline: baselineRes?.baseline || null,
         uptimeDays: uptimeRes?.days || [],
+        latencyByDay: uptimeRes?.latencyByDay || [],
       };
     },
   });
@@ -268,6 +270,7 @@ export const DomainDetail = () => {
   const domain = data?.domain || null;
   const baseline = data?.baseline || null;
   const uptimeDays = data?.uptimeDays || [];
+  const latencyByDay = data?.latencyByDay || [];
 
   // Live updates: an incident event for this domain triggers a refresh —
   // polling stays as the fallback, the stream only makes updates sooner.
@@ -440,6 +443,41 @@ export const DomainDetail = () => {
                   <div className="flex h-[240px] items-center justify-center">
                     <p className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-muted-foreground">
                       {t('domains.noUptimeData')}
+                    </p>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Response time — from the check-outcome series (null days =
+                no data, rendered as gaps by the chart's empty guard). */}
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-3">
+                  {t('domains.responseTimeTitle')}
+                  {(() => {
+                    const covered = latencyByDay.filter(d => d.median != null);
+                    if (covered.length === 0) return null;
+                    const median24h = latencyByDay[latencyByDay.length - 1]?.median;
+                    return (
+                      <Badge variant="success" className="ms-auto">
+                        {median24h != null ? t('domains.responseTimeLast', { value: median24h }) : t('domains.responseTimeAvg', {
+                          value: Math.round(covered.reduce((sum, d) => sum + d.median, 0) / covered.length),
+                        })}
+                      </Badge>
+                    );
+                  })()}
+                </CardTitle>
+              </CardHeader>
+              <CardContent>
+                {latencyByDay.some(d => d.median != null) ? (
+                  <Suspense fallback={<Skeleton className="h-[200px] w-full" />}>
+                    <ResponseTimeChart data={latencyByDay} />
+                  </Suspense>
+                ) : (
+                  <div className="flex h-[200px] items-center justify-center">
+                    <p className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-header) text-muted-foreground">
+                      {t('domains.noResponseData')}
                     </p>
                   </div>
                 )}

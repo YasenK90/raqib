@@ -152,6 +152,15 @@ if (client) {
         name: 'sentinel_rate_limiter_fallback_total', help: 'Redis-down fallback activations',
         registers: [/** @type {*} */ (registry)],
     });
+    new client.Histogram({
+        name: 'sentinel_probe_duration_seconds', help: 'Probe duration per check outcome',
+        registers: [/** @type {*} */ (registry)], labelNames: ['region', 'outcome'],
+        buckets: [0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60],
+    });
+    new client.Counter({
+        name: 'sentinel_probe_results_total', help: 'Check outcomes',
+        registers: [/** @type {*} */ (registry)], labelNames: ['region', 'outcome'],
+    });
 }
 
 module.exports = {

@@ -93,6 +93,7 @@ async function runRetentionSweep(now = new Date()) {
     await pruneResolvedIncidentRows(now);
     await pruneAuditLogs(now);
     await pruneProbeObservations(now);
+    await pruneCheckResults(now);
 
     return { deleted };
 }
@@ -104,6 +105,43 @@ async function runRetentionSweep(now = new Date()) {
  */
 // Probe observations only need crash-recovery depth (the confirmation window
 // is minutes); 30 days is generous. Bounded batches like the other prunes.
+// The check-outcome series is the performance-stats foundation; 90 days is
+// the longest chart window any surface reads. env '0' disables.
+async function pruneCheckResults(now) {
+    if (process.env.CHECK_RESULT_RETENTION_DAYS === '0') return;
+    const days = parseInt(process.env.CHECK_RESULT_RETENTION_DAYS, 10) || 90;
+    const cutoff = new Date(now.getTime() - days * 24 * 60 * 60 * 1000).toISOString();
+    let deleted = 0;
+
+    for (;;) {
+        const { data: rows, error } = await supabaseAdmin
+            .from('check_results')
+            .select('id')
+            .lt('checked_at', cutoff)
+            .limit(BATCH);
+
+        if (error) {
+            log.error({ err: error }, 'Check-result retention query failed');
+            return;
+        }
+        if (!rows || rows.length === 0) break;
+
+        const { error: delErr } = await supabaseAdmin
+            .from('check_results')
+            .delete()
+            .in('id', rows.map(r => r.id));
+        if (delErr) {
+            log.error({ err: delErr }, 'Check-result deletion failed');
+            return;
+        }
+
+        deleted += rows.length;
+        if (rows.length < BATCH) break;
+    }
+    if (deleted > 0) log.info({ deleted }, 'Check results swept (older than floor)');
+    return deleted;
+}
+
 async function pruneProbeObservations(now) {
     const cutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
     let deleted = 0;

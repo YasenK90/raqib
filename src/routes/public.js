@@ -17,6 +17,7 @@ const { supabaseAdmin } = require('../config/supabase');
 const { requireAuth, requireWorkspace, requireRole } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
 const { computeUptimeDays, uptimeAverage } = require('../lib/uptime');
+const { latencyByDay, uptimeFromChecks, averageUptime, medianResponseMs } = require('../lib/checkStats');
 const { scoreForDomain } = require('../lib/integrityScore');
 const { verifyDomainOwnership } = require('../lib/domainVerify');
 const { verifyUnsubscribe } = require('../lib/subscribeLinks');
@@ -154,6 +155,15 @@ async function buildPublicStatusPayload(page) {
         .eq('is_active', true);
 
     // Incidents + uptime history in parallel — both public-safe projections.
+    const checkRes = domainIds.length > 0
+        ? await supabaseAdmin
+            .from('check_results')
+            .select('domain_id, status, response_ms, checked_at')
+            .in('domain_id', domainIds)
+            .gte('checked_at', since.toISOString())
+            .order('checked_at', { ascending: true })
+        : Promise.resolve({ data: [] });
+
     const [incidentsRes, uptimeRes] = await Promise.all([
         domainIds.length > 0
             ? supabaseAdmin
@@ -188,15 +198,37 @@ async function buildPublicStatusPayload(page) {
         (allByDomain[inc.domain_id] = allByDomain[inc.domain_id] || []).push(inc);
     }
 
+    const checksByDomain = {};
+    for (const row of checkRes.data || []) {
+        (checksByDomain[row.domain_id] = checksByDomain[row.domain_id] || []).push(row);
+    }
+
     const domainStatuses = domainList.map(d => {
-        const days = computeUptimeDays(incidentsByDomain[d.id] || []);
+        const checks = checksByDomain[d.id] || [];
+        // Uptime from the check series where coverage exists (missing days =
+        // null, not 100); the incident-derived series stays the fallback for
+        // domains older than their series.
+        const checkDays = uptimeFromChecks(checks, UPTIME_DAYS);
+        const covered = checkDays.some(x => x.uptime != null);
+        // Null days pass through — the bar renders them as "no data" (the
+        // pending color), never as a fabricated 100%.
+        const days = covered
+            ? checkDays.map(x => ({ date: x.date, uptime: x.uptime }))
+            : computeUptimeDays(incidentsByDomain[d.id] || []);
         return {
             id: d.id,
             url: d.url,
             status: d.last_status || 'pending',
             lastCheckedAt: d.last_checked_at,
-            uptime30d: uptimeAverage(days),
+            uptime30d: covered ? averageUptime(checkDays) : uptimeAverage(days),
             uptimeByDay: days.map(({ date, uptime }) => ({ date, uptime })),
+            // Performance stats (Better Stack-style): 24h median + daily
+            // medians. The 24h median reads the freshest 24h of the series.
+            responseTimeMs: medianResponseMs(
+                checks.filter(c => new Date(c.checked_at) >= new Date(Date.now() - 24 * 60 * 60 * 1000))
+            ),
+            responseByDay: latencyByDay(checks, UPTIME_DAYS)
+                .map(({ date, median }) => ({ date, median })),
             integrity: {
                 score: scoreForDomain(d, allByDomain[d.id] || []).score,
                 version: 1,
