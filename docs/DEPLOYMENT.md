@@ -360,6 +360,28 @@ bite here:
 an App Password with 2FA enabled. Verify from inside the container, where DNS
 and egress actually apply:
 
+### Sending-domain identity (do not skip for production)
+
+Alert email lands in CLIENT inboxes — Gmail and Outlook will junk it unless
+your sending domain proves identity. Set all three DNS records for the domain
+in `SMTP_FROM`:
+
+1. **SPF** — a TXT record authorizing your SMTP host to send for the domain:
+   `v=spf1 a mx include:<your-smtp-provider> ~all` (for a self-hosted VPS,
+   `a` covers it; Gmail/Google Workspace sending needs `include:_spf.google.com`).
+2. **DKIM** — enable signing on your SMTP provider (or `opendkim` on the VPS)
+   and publish the selector's public key as a TXT record.
+3. **DMARC** — start with monitoring: `_dmarc` TXT
+   `v=DMARC1; p=none; rua=mailto:dmarc@yourdomain.com`, then tighten to
+   `p=quarantine` once reports show legitimate mail passing.
+
+Alignment rule: `SMTP_FROM` must be on the SAME domain the SPF/DKIM records
+protect — a `from` address that doesn't match the signing domain is the
+classic reason alert mail vanishes. The incident emails carry RFC 8058
+`List-Unsubscribe` headers on status-page subscriber copies (one-click), and
+every email carries a plain-text part — both are spam-score inputs, so keep
+them intact if you touch the templates.
+
 ```bash
 docker compose exec api node -e "
   require('dotenv').config();

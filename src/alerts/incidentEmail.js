@@ -75,6 +75,17 @@ const SEVERITY_COLORS = {
  * @param {{ unsubscribeUrl?: string }} [opts] — per-recipient footer link;
  *   status-page subscriber copies carry it, workspace copies don't
  */
+/**
+ * A minimal plain-text alternative part. HTML-only mail scores worse with
+ * spam filters and is unreadable in text-only clients.
+ */
+function buildPlainText(subject, detailLine, domainUrl, timestamp) {
+    const lines = [subject];
+    if (detailLine) lines.push(detailLine);
+    lines.push(`${domainUrl} — ${timestamp}`);
+    return lines.join('\n');
+}
+
 async function sendIncidentEmail(workspace, domain, incident, opts = {}) {
     if (!workspace.email) {
         log.warn({ workspaceId: workspace.id }, 'No email on workspace, skipping incident email');
@@ -216,6 +227,15 @@ async function sendIncidentEmail(workspace, domain, incident, opts = {}) {
 </body>
 </html>`;
 
+    // Deliverability: a plain-text part (HTML-only mail scores worse) and,
+    // when the recipient is a status-page subscriber with a signed link,
+    // RFC 8058 one-click List-Unsubscribe headers — Gmail's bulk-sender
+    // requirements make both effectively mandatory.
+    const headers = opts.unsubscribeUrl ? {
+        'List-Unsubscribe': `<${opts.unsubscribeUrl}>`,
+        'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    } : undefined;
+
     await transporter.sendMail({
         from: SMTP_FROM,
         to: workspace.email,
@@ -225,10 +245,12 @@ async function sendIncidentEmail(workspace, domain, incident, opts = {}) {
             domain: domain.url,
         }),
         html,
+        text: buildPlainText(`${severityLabel} — ${typeLabel}`, detailLine, domain.url, timestamp),
+        headers,
     });
 
     log.info(
-        { to: workspace.email, type: incident.type, domain: domain.url, locale },
+        { to: workspace.email, type: incident.type, domain: domain.url, locale, unsubscribeHeaders: !!headers },
         'Incident email sent'
     );
 }
@@ -340,6 +362,7 @@ async function sendRecoveryEmail(workspace, domain, recovery, opts = {}) {
         to: workspace.email,
         subject: tr('alerts.email.resolved.subject', { type: typeLabel, domain: domain.url }),
         html,
+        text: buildPlainText(`${severityLabel} — ${typeLabel}`, detailLine, domain.url, timestamp),
     });
 
     log.info(
