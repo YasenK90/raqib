@@ -160,7 +160,7 @@ page-level behaviour (forms, tables, dialogs, data fetching).
 
 | Gap | Impact | Effort |
 |---|---|---|
-| Weekly PDF is English-only | Deliberate — see Alert localization above. Revisit only if Arabic PDFs are asked for; it needs an embedded TTF plus shaping plus bidi. | Medium |
+
 
 ### P2 — growth & polish
 
@@ -171,7 +171,7 @@ detection, maintenance windows, alert preferences, and the worker heartbeat. Wha
 |---|---|---|
 | ~~Light theme~~ — closed | See the presentation pass below. |
 | ~~Broader page-level frontend tests~~ — closed | See the test pass below. |
-| DNS / WHOIS monitoring | Hijacking detection. | Large |
+
 | Multi-region checks | Fewer false positives. | Large |
 
 ---
@@ -206,7 +206,7 @@ RLS enabled on every table; policies use the `(select auth.uid())` subselect pat
 | `/api/baselines` | 2 | auth + workspace | View (member), reset (owner/admin) |
 | `/api/incidents` | 4 | auth + workspace | List (+ `status` filter) + stats + acknowledge (any member) + resolve (owner/admin, defacement only) |
 | `/api/maintenance` | 4 | auth + workspace | List (member) + create/update/delete (owner/admin). Alert suppression schedules. |
-| `/api/notifications` | 2 | auth + workspace | List recent + mark all read (**no UI consumer**) |
+| `/api/notifications` | 2 | auth + workspace | List recent + mark read (NotificationBell consumes both; per-item read state since migration 34) |
 | `/api/workspaces/:id/invites` | 3 | auth + owner/admin | Create, list, revoke |
 | `/api/invites/accept` | 1 | auth | Token-based accept |
 | `/api/admin` | 6 | auth + admin email | Stats, workspaces (list/get/patch), domains, incidents |

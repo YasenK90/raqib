@@ -590,7 +590,7 @@ These are real and worth knowing before customers hit them:
 
 | Gap | Consequence |
 |---|---|
-| No screenshot retention policy | Storage grows without bound. Prune old `incidents/` objects periodically. |
+| ~~No screenshot retention policy~~ | Closed: the daily retention cron sweeps incident screenshots (90d), resolved incident rows (365d), audit rows (365d), probe observations (30d) and check results (90d). Tune via SCREENSHOT_RETENTION_DAYS / INCIDENT_ROW_RETENTION_DAYS / AUDIT_RETENTION_DAYS / CHECK_RESULT_RETENTION_DAYS in `.env`. |
 | ~~Weekly PDF report is English-only~~ — closed | The report is now an HTML template printed by Chromium (`src/alerts/pdfReport.js`), which shapes and reorders Arabic natively; labels follow `workspace.locale` and fonts are inlined from `fonts/`. |
 | Single host, single region | One VPS is a single point of failure, and checks originate from one network vantage point (occasional false-positive downtime). |
 

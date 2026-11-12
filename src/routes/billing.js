@@ -8,6 +8,7 @@ const { requireAuth, requireWorkspace, requireRole } = require('../middleware/au
 const { rateLimiter } = require('../middleware/rateLimiter');
 const { PLANS, getPlan, isDowngrade, cyclePrice } = require('../config/plans');
 const { logger } = require('../config/logger');
+const { auditChange } = require('../lib/audit');
 const { t } = require('../i18n');
 
 const log = logger.child({ component: 'billing' });
@@ -186,6 +187,7 @@ router.post('/checkout', rateLimiter('strict', 'checkout'), requireAuth, require
             .eq('id', ws.id);
         if (cycleErr) throw cycleErr;
 
+        auditChange('workspaces', ws.id, 'UPDATE', { event: 'checkout_charge_created', charge_id: charge.id, target_tier, cycle, amount: chargePayload.amount }, req.user.id, ws.id);
         log.info({ workspaceId: ws.id, chargeId: charge.id, tier: target_tier, cycle }, 'Checkout charge created');
 
         return res.status(200).json({
@@ -394,6 +396,7 @@ router.post('/webhook', rateLimiter('standard', 'billing-webhook'), express.raw(
             }
         }
 
+        auditChange('workspaces', workspaceId, 'UPDATE', { event: 'subscription_activated', charge_id: chargeId, plan_tier: targetTier, billing_cycle: cycle }, null, workspaceId);
         log.info({ workspaceId, chargeId, tier: targetTier, cycle }, 'Workspace activated via webhook');
         return res.status(200).json({ received: true, processed: true });
     } catch (err) {
@@ -431,6 +434,7 @@ router.post('/cancel', rateLimiter('strict', 'cancel'), requireAuth, requireWork
 
         if (updateErr) throw updateErr;
 
+        auditChange('workspaces', ws.id, 'UPDATE', { event: 'cancel_scheduled' }, req.user.id, ws.id);
         log.info({ workspaceId: ws.id }, 'Cancellation scheduled');
         return res.status(200).json({
             success: true,
@@ -469,6 +473,7 @@ router.post('/reactivate', rateLimiter('strict', 'reactivate'), requireAuth, req
 
         if (updateErr) throw updateErr;
 
+        auditChange('workspaces', ws.id, 'UPDATE', { event: 'cancel_reversed' }, req.user.id, ws.id);
         log.info({ workspaceId: ws.id }, 'Cancellation reversed');
         return res.status(200).json({
             success: true,

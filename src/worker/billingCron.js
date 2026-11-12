@@ -5,6 +5,7 @@ const axios = require('axios');
 const { supabaseAdmin } = require('../config/supabase');
 const { getPlan, cyclePrice, CYCLE_DAYS } = require('../config/plans');
 const { logger } = require('../config/logger');
+const { auditChange } = require('../lib/audit');
 
 const log = logger.child({ component: 'billingCron' });
 
@@ -30,6 +31,7 @@ async function expireTrials() {
         }
 
         if (expired && expired.length > 0) {
+            auditChange('workspaces', null, 'UPDATE', { event: 'trial_expired', workspaces: expired.map(w => w.id) }, null, null);
             jobLog.info({ count: expired.length, ids: expired.map(w => w.id) }, 'Trials expired');
         } else {
             jobLog.debug('No trials to expire');
@@ -121,6 +123,7 @@ async function handleCancellation(workspace, jobLog) {
         return;
     }
 
+    auditChange('workspaces', workspace.id, 'UPDATE', { event: 'cancellation_applied', plan_tier: newTier }, null, workspace.id);
     jobLog.info({ workspaceId: workspace.id, newTier }, 'Workspace canceled/downgraded');
 }
 
@@ -232,6 +235,7 @@ async function handleRenewal(workspace, jobLog) {
                     receipt_url: charge.receipt?.url || null
                 });
 
+            auditChange('workspaces', workspace.id, 'UPDATE', { event: 'renewal_succeeded', charge_id: charge.id, amount: charge.amount, cycle }, null, workspace.id);
             jobLog.info({ workspaceId: workspace.id, chargeId: charge.id }, 'Renewal successful');
         } else {
             // Charge not captured — mark past_due, retry the NEXT daily cycle
@@ -257,6 +261,7 @@ async function handleRenewal(workspace, jobLog) {
                     period_end: new Date(workspace.current_period_end).toISOString()
                 });
 
+            auditChange('workspaces', workspace.id, 'UPDATE', { event: 'renewal_failed', charge_id: charge.id, charge_status: charge.status }, null, workspace.id);
             jobLog.warn({ workspaceId: workspace.id, chargeStatus: charge.status }, 'Renewal charge not captured');
             await sendDunningEmail(workspace, jobLog, `charge status ${charge.status}`);
         }

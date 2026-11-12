@@ -8,6 +8,7 @@ const { rateLimiter } = require('../middleware/rateLimiter');
 const { PLANS, getPlan } = require('../config/plans');
 const { logger } = require('../config/logger');
 const { t } = require('../i18n');
+const { auditChange } = require('../lib/audit');
 
 const log = logger.child({ component: 'admin' });
 const router = express.Router();
@@ -266,6 +267,10 @@ router.patch('/workspaces/:id', async (req, res) => {
             .single();
 
         if (error) throw error;
+
+        // A platform-admin plan/subscription flip is the highest-value state
+        // change in the product — it is exactly what the audit log exists for.
+        auditChange('workspaces', req.params.id, 'UPDATE', { updates }, req.user.id, req.params.id);
 
         return res.json({ success: true, workspace });
     } catch (err) {

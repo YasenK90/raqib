@@ -38,56 +38,103 @@ const MAX_CONCURRENT = parseInt(process.env.MAX_CONCURRENT_CHECKS, 10) || 5;
 // HTTP STATUS CHECK
 // ============================================================================
 
+const MAX_REDIRECTS = 5;
+
 function httpCheck(url, { pinnedIP, timeoutMs } = {}) {
-    // Total deadline, not just a socket-idle timeout: a server dribbling one
-    // byte every few seconds resets the idle timer forever, and a check that
-    // never settles holds a concurrency slot for the whole stretch.
+    // Total deadline for the WHOLE chain, not just one hop: a server dribbling
+    // one byte every few seconds resets an idle timer forever, and a check
+    // that never settles holds a concurrency slot for the whole stretch.
     const totalMs = timeoutMs || parseInt(process.env.HTTP_CHECK_TIMEOUT_MS, 10) || 20000;
+    const deadline = Date.now() + totalMs;
 
-    return new Promise((resolve, reject) => {
-        const parsed = new URL(url);
-        const client = parsed.protocol === 'https:' ? https : http;
+    // One GET against a single URL. Redirects are NOT followed by Node core —
+    // and previously a 30x counted as UP while the pinned-IP lookup only
+    // covered the first hop: an open redirect on the monitored host pointed
+    // the "up" verdict at an unvalidated destination. Now each hop is
+    // followed manually, re-resolved through the SSRF blocklist, and pinned.
+    function singleGet(targetUrl, pinned) {
+        return new Promise((resolve, reject) => {
+            const parsed = new URL(targetUrl);
+            const client = parsed.protocol === 'https:' ? https : http;
 
-        // Pin DNS: connect to the IP validateTargetUrl approved while keeping
-        // the Host header and TLS SNI pointed at the hostname. Without this,
-        // the window between validation and connect is a DNS-rebinding hole —
-        // the same hole capturePage already closes with its pinned rewrite.
-        const options = { timeout: 15000 };
-        if (pinnedIP) {
-            options.lookup = (_hostname, opts, cb) => {
-                process.nextTick(() => cb(null, pinnedIP, net.isIP(pinnedIP)));
+            const options = { timeout: 15000 };
+            if (pinned) {
+                options.lookup = (_hostname, opts, cb) => {
+                    process.nextTick(() => cb(null, pinned, net.isIP(pinned)));
+                };
+            }
+
+            let settled = false;
+            let req;
+            const settle = (fn, value) => {
+                if (settled) return;
+                settled = true;
+                fn(value);
             };
+            const timer = setTimeout(() => {
+                if (req) req.destroy(new Error('HTTP check timed out'));
+                settle(reject, new Error('HTTP check timed out'));
+            }, Math.max(1000, deadline - Date.now()));
+            // The timer handle is never cleared by design — see the deadline
+            // comment above; the promise, once settled, is unaffected.
+
+            req = client.get(targetUrl, options, (res) => {
+                res.resume();
+                settle(resolve, { statusCode: res.statusCode, headers: res.headers });
+            });
+
+            req.on('timeout', () => {
+                req.destroy();
+                settle(reject, new Error('HTTP check timed out'));
+            });
+
+            req.on('error', (err) => settle(reject, err));
+        });
+    }
+
+    return (async () => {
+        let current = url;
+        let pinned = pinnedIP || null;
+
+        for (let hops = 0; hops <= MAX_REDIRECTS; hops += 1) {
+            // Re-validate every hop through the blocklist — an open redirect
+            // on the monitored host must not aim the check at internal space.
+            // The first hop keeps the caller's pre-resolved IP (it already
+            // passed validateTargetUrl); later hops resolve fresh.
+            const res = await singleGet(current, pinned);
+            if (res.statusCode < 300 || res.statusCode >= 400) {
+                return res;
+            }
+
+            const location = res.headers.location;
+            if (!location) {
+                // A bare 3xx with nowhere to go is not a healthy origin.
+                return { statusCode: res.statusCode, headers: res.headers, redirectError: 'redirect_without_location' };
+            }
+            if (hops === MAX_REDIRECTS) {
+                return { statusCode: res.statusCode, headers: res.headers, redirectError: 'redirect_chain_too_long' };
+            }
+
+            const next = new URL(location, current);
+            if (!/^https?:$/.test(next.protocol)) {
+                return { statusCode: res.statusCode, headers: res.headers, redirectError: 'redirect_bad_protocol' };
+            }
+
+            // validateTargetUrl THROWS on a blocked/unresolvable target —
+            // either way the chain ends, the check reports down.
+            try {
+                const { validateTargetUrl } = require('./ssrf');
+                const validated = await validateTargetUrl(next.toString());
+                current = next.toString();
+                pinned = validated.resolvedIPs?.[0] || null;
+            } catch {
+                return { statusCode: res.statusCode, headers: res.headers, redirectError: 'redirect_to_private_address' };
+            }
         }
 
-        let settled = false;
-        let req;
-        const settle = (fn, value) => {
-            if (settled) return;
-            settled = true;
-            fn(value);
-        };
-        // The deadline is NOT cleared when headers arrive: a server that sends
-        // headers then dribbles body bytes forever would hold the socket (and
-        // Node's parser) open indefinitely. When it fires it destroys the
-        // socket; the promise, already settled, is unaffected.
-        // (The timer handle is never cleared by design — see above.)
-        setTimeout(() => {
-            if (req) req.destroy(new Error('HTTP check timed out'));
-            settle(reject, new Error('HTTP check timed out'));
-        }, totalMs);
-
-        req = client.get(url, options, (res) => {
-            res.resume();
-            settle(resolve, { statusCode: res.statusCode, headers: res.headers });
-        });
-
-        req.on('timeout', () => {
-            req.destroy();
-            settle(reject, new Error('HTTP check timed out'));
-        });
-
-        req.on('error', (err) => settle(reject, err));
-    });
+        // Unreachable — the loop returns per iteration.
+        return { statusCode: 0, headers: {}, redirectError: 'redirect_chain_too_long' };
+    })();
 }
 
 // ============================================================================
@@ -384,8 +431,10 @@ async function checkDomain(jobData, log) {
     const httpStarted = Date.now();
     try {
         httpResult = await httpCheck(url, { pinnedIP: resolvedIPs?.[0] });
-        httpOk = httpResult.statusCode >= 200 && httpResult.statusCode < 400;
-        log.debug({ statusCode: httpResult.statusCode }, 'HTTP check complete');
+        // A redirect chain that ended badly (blocked target, too long, no
+        // Location) is a DOWN verdict, not an unvalidated "up".
+        httpOk = httpResult.statusCode >= 200 && httpResult.statusCode < 400 && !httpResult.redirectError;
+        log.debug({ statusCode: httpResult.statusCode, redirectError: httpResult.redirectError || null }, 'HTTP check complete');
     } catch (err) {
         httpResult = { statusCode: 0, error: err.message };
         log.debug({ err }, 'HTTP check failed');
@@ -459,7 +508,7 @@ async function checkDomain(jobData, log) {
 
         try {
             httpResult = await httpCheck(url, { pinnedIP: resolvedIPs?.[0] });
-            httpOk = httpResult.statusCode >= 200 && httpResult.statusCode < 400;
+            httpOk = httpResult.statusCode >= 200 && httpResult.statusCode < 400 && !httpResult.redirectError;
             log.debug({ statusCode: httpResult.statusCode }, 'Retry HTTP check complete');
         } catch (err) {
             httpResult = { statusCode: 0, error: err.message };
@@ -477,7 +526,7 @@ async function checkDomain(jobData, log) {
 
         const incident = await logIncident(jobData, 'downtime', 'high', {
             status_code: httpResult.statusCode,
-            error: httpResult.error || 'Non-2xx/3xx response',
+            error: httpResult.error || httpResult.redirectError || 'Non-2xx/3xx response',
             response_ms: responseMs,
             region,
             confirmation_regions: confirmation.regions,
@@ -804,4 +853,4 @@ if (require.main === module) {
     }
 }
 
-module.exports = { startProcessor, checkDomain };
+module.exports = { startProcessor, checkDomain, httpCheck };
