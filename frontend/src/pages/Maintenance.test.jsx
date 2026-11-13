@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { screen, waitFor, fireEvent } from '@testing-library/react';
+import { renderWithProviders } from '../test/queryTestUtils';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { LocaleProvider } from '../contexts/LocaleContext';
@@ -18,6 +19,7 @@ const domainsList = vi.fn();
 const role = { current: 'owner' };
 
 vi.mock('../lib/api', () => ({
+    getActiveWorkspaceId: () => 'ws_1',
     api: {
         maintenance: {
             list: (...a) => list(...a),
@@ -37,7 +39,7 @@ vi.mock('../contexts/AuthContext', () => ({
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const renderPage = () =>
-    render(
+    renderWithProviders(
         <MemoryRouter>
             <LocaleProvider>
                 <Maintenance />

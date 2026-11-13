@@ -3,6 +3,7 @@
 const express = require('express');
 const redis = require('../config/redis');
 const { readStatus } = require('../worker/heartbeat');
+const { domainCheckQueue } = require('../worker/queue');
 
 const router = express.Router();
 
@@ -30,6 +31,21 @@ router.get('/', async (req, res) => {
 
     // Informational — never changes the HTTP code. See the note above.
     status.worker = await readStatus();
+
+    // Queue depth: the fastest way to see "checks are being enqueued faster
+    // than the worker drains them" without opening BullMQ's dashboard. Never
+    // gates the health code — a full queue is an observability signal, and
+    // failing the API healthcheck over it would restart the wrong container.
+    try {
+        const counts = await domainCheckQueue.getJobCounts('waiting', 'active', 'delayed');
+        status.queue = {
+            waiting: counts.waiting || 0,
+            active: counts.active || 0,
+            delayed: counts.delayed || 0
+        };
+    } catch {
+        status.queue = 'unavailable';
+    }
 
     const httpCode = status.status === 'ok' ? 200 : 503;
     return res.status(httpCode).json(status);

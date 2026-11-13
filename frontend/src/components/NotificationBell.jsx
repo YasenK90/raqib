@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Bell } from 'lucide-react';
 import { api } from '../lib/api';
 import { useLocale } from '../contexts/LocaleContext';
+import { relativeTime } from '../lib/format';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -25,19 +26,12 @@ const TYPE_CONFIG = {
   defacement:  { variant: 'down',    labelKey: 'incidents.type.defacement', dot: 'down' },
   ssl_expiry:  { variant: 'warning', labelKey: 'incidents.type.sslExpiry',  dot: 'warning' },
   ssl_warning: { variant: 'warning', labelKey: 'incidents.type.sslWarning', dot: 'warning' },
+  dns_change:  { variant: 'warning', labelKey: 'incidents.type.dnsChange',  dot: 'warning' },
+  domain_expiry: { variant: 'warning', labelKey: 'incidents.type.domainExpiry', dot: 'warning' },
+  whois_change:  { variant: 'down',    labelKey: 'incidents.type.whoisChange',   dot: 'down' },
+  vulnerable_stack: { variant: 'down', labelKey: 'incidents.type.vulnerableStack', dot: 'down' },
 };
 
-// Mirrors Dashboard's helper. Arabic puts the preposition first, so each bucket
-// is a full interpolated string rather than a number plus a suffix.
-function relativeTime(iso, t) {
-  const diff = Date.now() - new Date(iso).getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return t('common.justNow');
-  if (mins < 60) return t('common.minutesAgo', { n: mins });
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return t('common.hoursAgo', { n: hrs });
-  return t('common.daysAgo', { n: Math.floor(hrs / 24) });
-}
 
 // The API returns the full URL; the bell has ~200px so show the hostname only.
 // Falls back to the raw value rather than throwing on an unparseable URL.
@@ -73,21 +67,39 @@ export function NotificationBell() {
 
   useEffect(() => {
     fetchNotifications();
-    const interval = setInterval(fetchNotifications, 60000);
-    return () => clearInterval(interval);
+
+    // The poll pauses while the tab is hidden — a background tab has no one
+    // watching the bell, and polling every 60s for hours costs requests and
+    // battery. A fresh fetch runs the moment the tab becomes visible again.
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') fetchNotifications();
+    }, 60000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') fetchNotifications();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [fetchNotifications]);
 
-  // Opening is the read receipt. Zero the badge optimistically so the dot clears
-  // on click; a failed write just means it reappears on the next poll.
-  const handleOpenChange = async (next) => {
+  // Opening no longer marks everything read (per-item read state): unread
+  // items render with the dot, clicking ONE marks that one. The explicit
+  // mark-all button is the only bulk path.
+  const handleOpenChange = (next) => {
     setOpen(next);
-    if (next && unreadCount > 0) {
-      setUnreadCount(0);
-      try {
-        await api.notifications.markRead();
-      } catch {
-        // Ignored — see above.
-      }
+  };
+
+  // One notification's read receipt — optimistic badge decrement.
+  const markOneRead = async (id) => {
+    setNotifications(prev => prev.map(n => (n.id === id ? { ...n, read: true } : n)));
+    setUnreadCount(c => Math.max(0, c - 1));
+    try {
+      await api.notifications.markOneRead(id);
+    } catch {
+      // Ignored — the next poll reconciles.
     }
   };
 
@@ -112,6 +124,13 @@ export function NotificationBell() {
               aria-hidden="true"
             />
           )}
+          {/* Screen readers: the count changes out of band (60s poll), so it is
+              announced politely rather than left to focus landing on the button. */}
+          <span className="sr-only" aria-live="polite">
+            {unreadCount > 0
+              ? t('notifications.ariaWithCount', { n: unreadCount })
+              : ''}
+          </span>
         </Button>
       </DropdownMenuTrigger>
 
@@ -158,13 +177,17 @@ export function NotificationBell() {
                       type="button"
                       onClick={() => {
                         setOpen(false);
+                        if (!n.read && !n._marking) {
+                          markOneRead(n.id);
+                        }
                         if (n.domain_id) navigate(`/domains/${n.domain_id}`);
                       }}
-                      className="flex w-full items-start gap-3 bg-transparent px-4 py-3 text-start transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2"
+                      className={`flex w-full items-start gap-3 bg-transparent px-4 py-3 text-start transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2 ${n.read ? 'opacity-70' : ''}`}
                     >
                       <StatusDot status={cfg.dot} className="mt-1.5" />
                       <div className="min-w-0 flex-1">
                         <div className="mb-1 flex items-center gap-2">
+                          {!n.read && <span className="size-2 shrink-0 rounded-full bg-primary" aria-hidden="true" />}
                           <Badge variant={cfg.variant}>
                             {cfg.labelKey ? t(cfg.labelKey) : n.type.replace('_', ' ')}
                           </Badge>

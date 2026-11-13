@@ -24,6 +24,7 @@ const { supabaseAdmin } = require('../config/supabase');
 const { validateTargetUrl } = require('./ssrf');
 const { capturePage } = require('./puppeteer');
 const { computeHash } = require('../native/index');
+const { decodePngToRgba } = require('./image');
 const { fingerprint } = require('./content');
 const { BUCKETS, baselinePath, uploadScreenshot } = require('../storage/screenshots');
 const { logger } = require('../config/logger');
@@ -48,15 +49,17 @@ const CAPTURE_HEIGHT = 720;
 async function approveCurrentState({ domainId, workspaceId, url }) {
     // Re-validated on every approval: a domain's DNS can have moved to something
     // internal since it was added.
-    const { resolvedIPs } = await validateTargetUrl(url);
+    await validateTargetUrl(url);
 
     const { screenshot, dom, finalUrl } = await capturePage(url, {
         width: CAPTURE_WIDTH,
-        height: CAPTURE_HEIGHT,
-        pinnedIP: resolvedIPs?.[0]
+        height: CAPTURE_HEIGHT
     });
 
-    const hash = computeHash(screenshot, CAPTURE_WIDTH, CAPTURE_HEIGHT);
+    // Puppeteer returns PNG bytes; the hasher wants pixels. The decoded
+    // dimensions are authoritative — the clip height follows the page.
+    const { rgba, width, height } = await decodePngToRgba(screenshot);
+    const hash = computeHash(rgba, width, height);
 
     // A page whose DOM extraction failed still gets a visual baseline. Recording
     // `null` content means the next check re-baselines the content side rather

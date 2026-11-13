@@ -9,6 +9,10 @@ ARG VITE_SUPABASE_URL
 ARG VITE_SUPABASE_ANON_KEY
 ENV VITE_SUPABASE_URL=$VITE_SUPABASE_URL
 ENV VITE_SUPABASE_ANON_KEY=$VITE_SUPABASE_ANON_KEY
+# Bare hostname of the app itself (no scheme/port) — the SPA uses it to tell
+# "served from the app host" from "served on a custom status-page domain".
+ARG VITE_APP_DOMAIN
+ENV VITE_APP_DOMAIN=$VITE_APP_DOMAIN
 
 COPY . .
 RUN npm run build

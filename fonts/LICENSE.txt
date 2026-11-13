@@ -1,0 +1,11 @@
+Fonts bundled for the weekly PDF report (rendered by Chromium, inlined as
+data: URIs — see src/alerts/pdfReport.js).
+
+Inter — SIL Open Font License 1.1 — Copyright The Inter Project Authors
+  https://github.com/rsms/inter
+IBM Plex Sans Arabic — SIL Open Font License 1.1 — Copyright IBM Corp.
+  https://github.com/IBM/plex
+
+Files copied from the @fontsource packages the frontend already ships
+(frontend/node_modules/@fontsource/*/files/); refresh them from there when
+bumping the fontsource versions.

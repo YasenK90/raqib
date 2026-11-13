@@ -31,6 +31,7 @@ services:
 
   # ── Express API + Billing/Report Crons ──
   api:
+    mem_limit: 1g
     build:
       context: .
       dockerfile: Dockerfile
@@ -57,6 +58,8 @@ services:
 
   # ── BullMQ Domain-Check Worker ──
   worker:
+    mem_limit: 2g
+    stop_grace_period: 90s
     build:
       context: .
       dockerfile: Dockerfile
@@ -87,12 +90,17 @@ services:
 
   # ── Vite Frontend (Nginx SPA) ──
   frontend:
+    mem_limit: 128m
     build:
       context: ./frontend
       dockerfile: Dockerfile
       args:
         VITE_SUPABASE_URL: ${SUPABASE_URL}
         VITE_SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY}
+        # Bare app hostname (no scheme/port) — lets the SPA detect it is
+        # running on a custom status-page domain and render that instead of
+        # the landing. Same value as APP_DOMAIN.
+        VITE_APP_DOMAIN: ${APP_DOMAIN}
     container_name: sentinel-frontend
     restart: unless-stopped
     expose:

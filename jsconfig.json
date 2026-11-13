@@ -1,0 +1,31 @@
+{
+    "compilerOptions": {
+        "checkJs": true,
+        "noEmit": true,
+        "allowJs": true,
+        "target": "ES2022",
+        "module": "preserve",
+        "moduleResolution": "bundler",
+        "resolveJsonModule": true
+    },
+    "include": [
+        "types/vendor.d.ts",
+        "src/lib/integrityScore.js",
+        "src/lib/uptime.js",
+        "src/lib/validate.js",
+        "src/lib/domainVerify.js",
+        "src/lib/oncall.js",
+        "src/lib/eventBus.js",
+        "src/config/logger.js",
+        "src/config/observability.js",
+        "src/config/plans.js",
+        "src/config/redis.js",
+        "src/config/supabase.js",
+        "src/alerts/notificationPolicy.js",
+        "src/alerts/prefsValidation.js"
+    ],
+    "exclude": [
+        "node_modules",
+        "frontend"
+    ]
+}

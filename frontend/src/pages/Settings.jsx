@@ -1,6 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { AlertPreferences } from '../components/settings/AlertPreferences';
+import { AlertDestinations } from '../components/settings/AlertDestinations';
+import { AuditLog } from '../components/settings/AuditLog';
+import { Appearance } from '../components/settings/Appearance';
+import { StatusPageEditor } from '../components/settings/StatusPageEditor';
+import { ApiKeys } from '../components/settings/ApiKeys';
+import { OnCallSchedule } from '../components/settings/OnCallSchedule';
+import { Heartbeats } from '../components/settings/Heartbeats';
 import { useLocale } from '../contexts/LocaleContext';
 import { api } from '../lib/api';
 import { PageHeader } from '@/components/ui/page-header';
@@ -201,6 +208,27 @@ export const Settings = () => {
 
       {/* ── Alert preferences ── */}
       <AlertPreferences />
+
+      {/* Where the Slack/Telegram channels deliver — see the toggles above. */}
+      <AlertDestinations />
+
+      {/* Theme choice — device preference, stored locally. */}
+      <Appearance />
+
+      {/* The public client-facing page — owner/admin edit, everyone views. */}
+      <StatusPageEditor />
+
+      {/* Public API credentials — owner/admin manage, shown once at creation. */}
+      <ApiKeys />
+
+      {/* What changed, who changed it — owner/admin. */}
+      <AuditLog />
+
+      {/* Weekly on-call rotation — widens the dispatch with personal copies. */}
+      <OnCallSchedule />
+
+      {/* Cron monitoring for the customer's own scheduled jobs. */}
+      <Heartbeats />
     </div>
   );
 };

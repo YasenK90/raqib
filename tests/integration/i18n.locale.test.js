@@ -23,7 +23,6 @@ jest.mock('../../src/middleware/auth', () => ({
         next();
     }),
     requireRole: () => (req, res, next) => next(),
-    stampSession: jest.fn(),
     computeFingerprint: jest.fn()
 }));
 

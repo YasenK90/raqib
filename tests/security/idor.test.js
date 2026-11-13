@@ -78,8 +78,7 @@ jest.mock('../../src/middleware/auth', () => {
             }
             next();
         },
-        stampSession: jest.fn(),
-        computeFingerprint: jest.fn(),
+            computeFingerprint: jest.fn(),
     };
 });
 
@@ -136,6 +135,11 @@ function buildUserClient(workspaceId, mockData = {}) {
                                 count: domains.length,
                             })
                         }),
+                        // Integrity Score's open-incidents query.
+                        in: jest.fn().mockReturnValue({
+                            neq: jest.fn().mockResolvedValue({ data: [], error: null }),
+                        }),
+                        then: (resolve) => resolve({ data: [], error: null }),
                         eq: jest.fn().mockImplementation((_col, id) => ({
                             single: jest.fn().mockResolvedValue({
                                 data: domains.find(d => d.id === id) || null,
@@ -156,6 +160,10 @@ function buildUserClient(workspaceId, mockData = {}) {
             if (table === 'incident_logs') {
                 return {
                     select: jest.fn().mockReturnValue({
+                        // Integrity Score's open-incidents query (list route).
+                        in: jest.fn().mockReturnValue({
+                            neq: jest.fn().mockResolvedValue({ data: [], error: null }),
+                        }),
                         eq: jest.fn().mockReturnValue({
                             order: jest.fn().mockReturnValue({
                                 range: jest.fn().mockResolvedValue({

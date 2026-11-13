@@ -13,6 +13,15 @@ const log = logger.child({ component: 'puppeteer' });
 
 let browserInstance = null;
 
+// ── Browser recycling ───────────────────────────────────────────────────────
+// Chromium grows across page loads — renderer leaks, ever-growing shared
+// state. A long-lived worker never restarts it, so memory creeps for weeks.
+// After N captures the browser is closed at the next zero-active-pages moment
+// and the following capture relaunches fresh.
+let activePages = 0;
+let capturesSinceLaunch = 0;
+const BROWSER_RECYCLE_AFTER = parseInt(process.env.BROWSER_RECYCLE_AFTER_CHECKS, 10) || 200;
+
 // ── Screenshot safety limits ────────────────────────────────────────────────
 const MAX_SCREENSHOT_HEIGHT = 4096;   // Cap page capture at 4096px tall
 const MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024; // 5MB max screenshot buffer
@@ -189,15 +198,15 @@ function extractDomObservation(limits) {
  * @param {number} [options.width=1280]
  * @param {number} [options.height=720]
  * @param {number} [options.timeout=20000]
- * @param {string} [options.pinnedIP] — pre-resolved IP, prevents DNS rebinding
  * @param {boolean} [options.withDom=true] — set false to skip DOM extraction
  * @returns {Promise<{screenshot: Buffer, html: string|null, finalUrl: string|null, dom: Object|null}>}
  */
 async function capturePage(url, options = {}) {
-    const { width = 1280, height = 720, timeout = 20000, pinnedIP, withDom = true } = options;
+    const { width = 1280, height = 720, timeout = 20000, withDom = true } = options;
 
     const browser = await getBrowser();
     let page = null;
+    activePages += 1;
 
     try {
         page = await browser.newPage();
@@ -206,72 +215,104 @@ async function capturePage(url, options = {}) {
         await page.setViewport({ width, height });
 
         // Block unnecessary resources to speed up capture
-        // + DNS pinning: rewrite requests to use the pre-resolved IP
+        // + SSRF: private-IP answers are aborted, navigations included
         await page.setRequestInterception(true);
         const parsedUrl = new URL(url);
         const targetHost = parsedUrl.hostname;
 
         page.on('request', async (req) => {
-            const type = req.resourceType();
-            if (['media', 'font', 'websocket'].includes(type)) {
-                req.abort();
-                return;
-            }
-
-            // ── Block non-HTTP(S) protocols (data:, file:, ftp:, etc.) ──
-            const reqUrlStr = req.url();
+            // Puppeteer does not await this listener, and a rejection here is an
+            // unhandled rejection — fatal on Node ≥ 22. Two ways it happens:
+            // dnsResolve blowing up, and req.continue/req.abort on a request that
+            // was already handled when the 20s deadline hit mid-navigation. The
+            // page must degrade to "loads without one sub-resource", never take
+            // the worker down.
             try {
-                const reqUrl = new URL(reqUrlStr);
-                if (!['http:', 'https:'].includes(reqUrl.protocol)) {
-                    log.warn({ url: reqUrlStr, type }, 'Blocked non-HTTP protocol in sub-resource');
+                const type = req.resourceType();
+                if (['media', 'font', 'websocket'].includes(type)) {
                     req.abort();
                     return;
                 }
 
-                // ── Block sub-resource requests to internal/private IPs ──
-                const reqHost = reqUrl.hostname;
-                if (net.isIP(reqHost)) {
-                    if (isBlockedIP(reqHost)) {
-                        log.warn({ url: reqUrlStr, ip: reqHost }, 'Blocked sub-resource to internal IP');
+                // ── Block non-HTTP(S) protocols (data:, file:, ftp:, etc.) ──
+                const reqUrlStr = req.url();
+                try {
+                    const reqUrl = new URL(reqUrlStr);
+                    if (!['http:', 'https:'].includes(reqUrl.protocol)) {
+                        log.warn({ url: reqUrlStr, type }, 'Blocked non-HTTP protocol in sub-resource');
                         req.abort();
                         return;
                     }
-                } else if (reqHost !== targetHost) {
-                    // Resolve third-party hostnames and block if they point to internal IPs
-                    try {
-                        const ips = await dnsResolve(reqHost);
-                        if (ips.some(ip => isBlockedIP(ip))) {
-                            log.warn({ url: reqUrlStr, host: reqHost, ips }, 'Blocked sub-resource resolving to internal IP');
+
+                    // ── Block sub-resource requests to internal/private IPs ──
+                    const reqHost = reqUrl.hostname;
+                    if (net.isIP(reqHost)) {
+                        if (isBlockedIP(reqHost)) {
+                            log.warn({ url: reqUrlStr, ip: reqHost }, 'Blocked sub-resource to internal IP');
                             req.abort();
                             return;
                         }
-                    } catch {
-                        // DNS failure for sub-resource — allow (non-critical, page may still render)
-                    }
-                }
-            } catch {
-                // Malformed URL — block it
-                req.abort();
-                return;
-            }
-
-            // DNS pinning: rewrite the initial navigation to use the resolved IP
-            if (pinnedIP && req.isNavigationRequest()) {
-                const reqUrl = new URL(reqUrlStr);
-                if (reqUrl.hostname === targetHost) {
-                    reqUrl.hostname = pinnedIP;
-                    req.continue({
-                        url: reqUrl.toString(),
-                        headers: {
-                            ...req.headers(),
-                            Host: targetHost
+                    } else if (reqHost !== targetHost) {
+                        // Resolve third-party hostnames and block if they point to internal IPs
+                        try {
+                            const ips = await dnsResolve(reqHost);
+                            if (ips.some(ip => isBlockedIP(ip))) {
+                                log.warn({ url: reqUrlStr, host: reqHost, ips }, 'Blocked sub-resource resolving to internal IP');
+                                req.abort();
+                                return;
+                            }
+                        } catch {
+                            // DNS failure for sub-resource — allow (non-critical, page may still render)
                         }
-                    });
+                    }
+                } catch {
+                    // Malformed URL — block it
+                    req.abort();
                     return;
                 }
-            }
 
-            req.continue();
+                // SSRF on the navigation itself: resolve the target host here
+                // and abort private answers, so a rebind between validation and
+                // capture cannot steer Chromium into internal space.
+                //
+                // This deliberately REPLACES the old pinned-IP URL rewrite:
+                // rewriting a navigation's hostname to a bare IP breaks TLS
+                // (Chromium verifies the certificate against the IP — tested,
+                // the navigation times out), so every HTTPS capture failed and
+                // visual + content detection silently never ran. Node-side
+                // checks (httpCheck/sslCheck) keep their lookup-based pinning,
+                // where SNI survives. The residual window — a rebind to an
+                // ATTACKER's public IP — is a site replacement, not an SSRF:
+                // the detectors see exactly what a visitor would see.
+                if (req.isNavigationRequest()) {
+                    try {
+                        const navUrl = new URL(reqUrlStr);
+                        const navHost = navUrl.hostname;
+                        if (net.isIP(navHost)) {
+                            if (isBlockedIP(navHost)) {
+                                log.warn({ url: reqUrlStr, ip: navHost }, 'Blocked navigation to internal IP');
+                                req.abort();
+                                return;
+                            }
+                        } else {
+                            const ips = await dnsResolve(navHost);
+                            if (ips.some(ip => isBlockedIP(ip))) {
+                                log.warn({ url: reqUrlStr, host: navHost, ips }, 'Blocked navigation resolving to internal IP');
+                                req.abort();
+                                return;
+                            }
+                        }
+                    } catch {
+                        // Target DNS failure — let Chromium surface it through goto.
+                    }
+                }
+
+                req.continue();
+            } catch (reqErr) {
+                // "Request is already handled" and friends — the navigation is
+                // dying anyway; nothing actionable.
+                log.debug({ err: reqErr, url: req.url() }, 'Request interception raced the navigation');
+            }
         });
 
         // Navigate and wait for network idle. Exactly one navigation per capture.
@@ -333,6 +374,14 @@ async function capturePage(url, options = {}) {
                 // Page may already be closed
             }
         }
+
+        activePages = Math.max(0, activePages - 1);
+        capturesSinceLaunch += 1;
+        if (capturesSinceLaunch >= BROWSER_RECYCLE_AFTER && activePages === 0) {
+            log.info({ captures: capturesSinceLaunch }, 'Recycling browser instance');
+            capturesSinceLaunch = 0;
+            closeBrowser();
+        }
     }
 }
 
@@ -352,10 +401,13 @@ async function captureScreenshot(url, options = {}) {
  */
 async function closeBrowser() {
     if (browserInstance) {
-        try {
-            await browserInstance.close();
-        } catch { /* cleanup */ }
+        const dying = browserInstance;
+        // Null synchronously: a capture starting during close() must launch a
+        // fresh browser, not race the dying one.
         browserInstance = null;
+        try {
+            await dying.close();
+        } catch { /* cleanup */ }
     }
 }
 

@@ -5,19 +5,28 @@ require('dotenv').config();
 const https = require('https');
 const http = require('http');
 const tls = require('tls');
+const net = require('net');
 const { URL } = require('url');
 const { Worker: BullWorker } = require('bullmq');
 const { supabaseAdmin } = require('../config/supabase');
 const { validateTargetUrl } = require('./ssrf');
 const { capturePage } = require('./puppeteer');
 const { computeHash, compareHashes } = require('../native/index');
+const { decodePngToRgba } = require('./image');
+const { processConfirmation } = require('./regions');
+const { extractStackProfile, sameProfile } = require('./stackFingerprint');
+const { getAdvisories } = require('./cveFeed');
+const { matchAdvisories } = require('../lib/stackMatch');
+const { publishWorkspaceEvent } = require('../lib/eventBus');
+const observability = require('../config/observability');
 const { fingerprint, compare: compareContent } = require('./content');
 const { assess, confirmSignals } = require('./contentPolicy');
 const { notifyIncident } = require('../alerts/dispatch');
 const { BUCKETS, incidentPath, baselinePath, uploadScreenshot } = require('../storage/screenshots');
 const { openOrUpdateIncident, resolveOpenIncident } = require('./incidents');
 const { createJobLogger, logger } = require('../config/logger');
-const { createRedisConnection, QUEUE_NAME } = require('./queue');
+const { createRedisConnection, queueNameFor } = require('./queue');
+const { WORKER_REGION } = require('./regions');
 
 // ── Configuration ───────────────────────────────────────────────────────────
 const DEFACEMENT_THRESHOLD = parseInt(process.env.DEFACEMENT_THRESHOLD, 10) || 40;
@@ -32,32 +41,114 @@ const MAX_CONCURRENT = parseInt(process.env.MAX_CONCURRENT_CHECKS, 10) || 5;
 // HTTP STATUS CHECK
 // ============================================================================
 
-function httpCheck(url) {
-    return new Promise((resolve, reject) => {
-        const parsed = new URL(url);
-        const client = parsed.protocol === 'https:' ? https : http;
+const MAX_REDIRECTS = 5;
 
-        const req = client.get(url, { timeout: 15000 }, (res) => {
-            res.resume();
-            resolve({ statusCode: res.statusCode, headers: res.headers });
+function httpCheck(url, { pinnedIP, timeoutMs } = {}) {
+    // Total deadline for the WHOLE chain, not just one hop: a server dribbling
+    // one byte every few seconds resets an idle timer forever, and a check
+    // that never settles holds a concurrency slot for the whole stretch.
+    const totalMs = timeoutMs || parseInt(process.env.HTTP_CHECK_TIMEOUT_MS, 10) || 20000;
+    const deadline = Date.now() + totalMs;
+
+    // One GET against a single URL. Redirects are NOT followed by Node core —
+    // and previously a 30x counted as UP while the pinned-IP lookup only
+    // covered the first hop: an open redirect on the monitored host pointed
+    // the "up" verdict at an unvalidated destination. Now each hop is
+    // followed manually, re-resolved through the SSRF blocklist, and pinned.
+    function singleGet(targetUrl, pinned) {
+        return new Promise((resolve, reject) => {
+            const parsed = new URL(targetUrl);
+            const client = parsed.protocol === 'https:' ? https : http;
+
+            const options = { timeout: 15000 };
+            if (pinned) {
+                options.lookup = (_hostname, opts, cb) => {
+                    process.nextTick(() => cb(null, pinned, net.isIP(pinned)));
+                };
+            }
+
+            let settled = false;
+            let req;
+            const settle = (fn, value) => {
+                if (settled) return;
+                settled = true;
+                fn(value);
+            };
+            setTimeout(() => {
+                if (req) req.destroy(new Error('HTTP check timed out'));
+                settle(reject, new Error('HTTP check timed out'));
+            }, Math.max(1000, deadline - Date.now()));
+            // The timer handle is never cleared by design — see the deadline
+            // comment above; the promise, once settled, is unaffected.
+
+            req = client.get(targetUrl, options, (res) => {
+                res.resume();
+                settle(resolve, { statusCode: res.statusCode, headers: res.headers });
+            });
+
+            req.on('timeout', () => {
+                req.destroy();
+                settle(reject, new Error('HTTP check timed out'));
+            });
+
+            req.on('error', (err) => settle(reject, err));
         });
+    }
 
-        req.on('timeout', () => {
-            req.destroy();
-            reject(new Error('HTTP check timed out'));
-        });
+    return (async () => {
+        let current = url;
+        let pinned = pinnedIP || null;
 
-        req.on('error', reject);
-    });
+        for (let hops = 0; hops <= MAX_REDIRECTS; hops += 1) {
+            // Re-validate every hop through the blocklist — an open redirect
+            // on the monitored host must not aim the check at internal space.
+            // The first hop keeps the caller's pre-resolved IP (it already
+            // passed validateTargetUrl); later hops resolve fresh.
+            const res = await singleGet(current, pinned);
+            if (res.statusCode < 300 || res.statusCode >= 400) {
+                return res;
+            }
+
+            const location = res.headers.location;
+            if (!location) {
+                // A bare 3xx with nowhere to go is not a healthy origin.
+                return { statusCode: res.statusCode, headers: res.headers, redirectError: 'redirect_without_location' };
+            }
+            if (hops === MAX_REDIRECTS) {
+                return { statusCode: res.statusCode, headers: res.headers, redirectError: 'redirect_chain_too_long' };
+            }
+
+            const next = new URL(location, current);
+            if (!/^https?:$/.test(next.protocol)) {
+                return { statusCode: res.statusCode, headers: res.headers, redirectError: 'redirect_bad_protocol' };
+            }
+
+            // validateTargetUrl THROWS on a blocked/unresolvable target —
+            // either way the chain ends, the check reports down.
+            try {
+                const { validateTargetUrl } = require('./ssrf');
+                const validated = await validateTargetUrl(next.toString());
+                current = next.toString();
+                pinned = validated.resolvedIPs?.[0] || null;
+            } catch {
+                return { statusCode: res.statusCode, headers: res.headers, redirectError: 'redirect_to_private_address' };
+            }
+        }
+
+        // Unreachable — the loop returns per iteration.
+        return { statusCode: 0, headers: {}, redirectError: 'redirect_chain_too_long' };
+    })();
 }
 
 // ============================================================================
 // SSL CERTIFICATE EXPIRY CHECK
 // ============================================================================
 
-function sslCheck(hostname) {
+function sslCheck(hostname, pinnedIP) {
     return new Promise((resolve, reject) => {
-        const socket = tls.connect(443, hostname, {
+        // Connect to the validated IP, validate the certificate against the
+        // hostname (servername keeps SNI and chain verification intact).
+        const socket = tls.connect(443, pinnedIP || hostname, {
             servername: hostname,
             timeout: 10000
         }, () => {
@@ -96,13 +187,20 @@ function sslCheck(hostname) {
  * SEO link block, a miner script. One navigation, two signals; nothing here loads
  * the page twice.
  */
-async function pageCheck(url, { baselineHash, baselineContent, log, pinnedIP }) {
+async function pageCheck(url, { baselineHash, baselineContent, log }) {
     log.debug('Capturing page');
-    const { screenshot, dom, finalUrl } = await capturePage(url, { pinnedIP });
+    // Phase timings: the profile answer to "which phase eats the check
+    // budget" lives in the series, not in a hunch about the language.
+    const captureStarted = Date.now();
+    const { screenshot, dom, finalUrl, html } = await capturePage(url);
+    const pageMs = Date.now() - captureStarted;
 
-    const width = 1280;
-    const height = 720;
-    const currentHash = computeHash(screenshot, width, height);
+    // Puppeteer returns PNG bytes; the hasher wants pixels. Hash the decoded
+    // dimensions — the clip height follows the page, not the viewport.
+    const hashStarted = Date.now();
+    const { rgba, width, height } = await decodePngToRgba(screenshot);
+    const currentHash = computeHash(rgba, width, height);
+    const hashMs = Date.now() - hashStarted;
     const currentContent = dom ? fingerprint(dom, { finalUrl }) : null;
 
     if (!baselineHash) {
@@ -114,6 +212,9 @@ async function pageCheck(url, { baselineHash, baselineContent, log, pinnedIP }) 
             isDefaced: false,
             signals: [],
             screenshot,
+            html,
+            page_ms: pageMs,
+            hash_ms: hashMs,
             finalUrl,
             isBaseline: true
         };
@@ -141,6 +242,9 @@ async function pageCheck(url, { baselineHash, baselineContent, log, pinnedIP }) 
         isDefaced: comparison.isDefaced,
         signals,
         screenshot,
+        html,
+        page_ms: pageMs,
+        hash_ms: hashMs,
         finalUrl,
         isBaseline: false
     };
@@ -151,25 +255,32 @@ async function pageCheck(url, { baselineHash, baselineContent, log, pinnedIP }) 
 // ============================================================================
 
 /**
- * Read the stored content fingerprint for a domain.
+ * Read the stored references for a domain at check time.
  *
  * Kept out of the BullMQ job payload deliberately: a fingerprint carries the
  * page's normalised text, and putting that in every queued job would push the
- * whole monitored fleet's page content through Redis on every cycle.
+ * whole monitored fleet's page content through Redis on every cycle. The hash
+ * rides along for a reason that matters more: a job enqueued before an
+ * operator accepted a defacement but executed after must compare against the
+ * *current* reference, not the pre-acceptance snapshot — otherwise the
+ * acceptance is re-flagged within minutes of being closed.
  */
-async function loadBaselineContent(domainId) {
+async function loadBaselineState(domainId) {
     const { data, error } = await supabaseAdmin
         .from('domains')
-        .select('baseline_content')
+        .select('baseline_content, baseline_hash')
         .eq('id', domainId)
         .maybeSingle();
 
     if (error) {
-        logger.warn({ err: error, domainId }, 'Could not read content baseline — skipping content comparison');
-        return null;
+        logger.warn({ err: error, domainId }, 'Could not read baselines — skipping comparisons');
+        return { baselineContent: null, baselineHash: null };
     }
 
-    return data?.baseline_content || null;
+    return {
+        baselineContent: data?.baseline_content || null,
+        baselineHash: data?.baseline_hash || null,
+    };
 }
 
 async function updateDomainStatus(domainId, status, extra = {}) {
@@ -184,39 +295,94 @@ async function updateDomainStatus(domainId, status, extra = {}) {
         .eq('id', domainId);
 }
 
-async function logIncident(domain, type, severity, details, screenshot) {
-    let screenshotPath = null;
-    let evidenceError = null;
+/**
+ * Persist one row in the check-outcome time series (migration 33) and
+ * observe the probe metrics. Fire-and-forget: monitoring data must never
+ * fail the check itself.
+ *
+ * @param {string} domainId
+ * @param {string} status
+ * @param {{ responseMs?: number, region?: string }} [meta]
+ */
+async function recordCheckResult(domainId, status, { responseMs = null, region = null, phases = {} } = {}) {
+    observability.observe('sentinel_probe_duration_seconds', 'Probe duration per check outcome',
+        { region: region || 'unknown', outcome: status },
+        responseMs != null ? responseMs / 1000 : 0);
+    observability.inc('sentinel_probe_results_total', 'Check outcomes',
+        { region: region || 'unknown', outcome: status });
+    try {
+        const { error } = await supabaseAdmin
+            .from('check_results')
+            .insert({
+                domain_id: domainId,
+                status,
+                response_ms: responseMs,
+                region,
+                checked_at: new Date().toISOString(),
+                // Phase timings (migration 35): the profiling answer lives in
+                // the data, not in a language hunch.
+                http_ms: phases.httpMs ?? null,
+                ssl_ms: phases.sslMs ?? null,
+                page_ms: phases.pageMs ?? null,
+                hash_ms: phases.hashMs ?? null,
+            });
+        if (error) throw error;
+    } catch (err) {
+        logger.warn({ err, domainId, status }, 'Check-result insert failed — stats gap');
+    }
+}
 
-    if (screenshot) {
+async function logIncident(domain, type, severity, details, screenshot) {
+    // Folds into the already-open incident for this (domain, type) when one
+    // exists. `isNew` is true exactly once per incident, including when a
+    // concurrent check wins the race, so callers gate notification on it rather
+    // than alerting on every detection — which is what produced 288 emails for a
+    // day-long outage.
+    const incident = await openOrUpdateIncident({
+        domainId: domain.domainId,
+        workspaceId: domain.workspaceId,
+        type,
+        severity,
+        details
+    });
+
+    // Upload only for a newly opened incident: a repeat keeps the first
+    // screenshot (the evidence the operator was shown), and uploading on every
+    // detection would orphan a fresh PNG in the bucket every five minutes —
+    // referenced by no row, invisible to retention.
+    if (incident.isNew && screenshot) {
         const path = incidentPath(domain.workspaceId, domain.domainId);
         const upload = await uploadScreenshot(BUCKETS.INCIDENTS, path, screenshot);
 
+        let evidenceError = null;
         if (upload.ok) {
-            screenshotPath = upload.path;
+            await supabaseAdmin
+                .from('incident_logs')
+                .update({ screenshot_path: upload.path })
+                .eq('id', incident.id);
         } else {
             // Recorded on the incident so the UI can say the screenshot is
             // unavailable, rather than rendering blank space indistinguishable
             // from "nothing happened". The incident itself still gets written —
             // degraded evidence beats a lost incident.
             evidenceError = upload.error;
+            await supabaseAdmin
+                .from('incident_logs')
+                .update({ details: { ...details, evidence_error: evidenceError } })
+                .eq('id', incident.id);
         }
     }
 
-    // Folds into the already-open incident for this (domain, type) when one
-    // exists. `isNew` is true exactly once per incident, including when a
-    // concurrent check wins the race, so callers gate notification on it rather
-    // than alerting on every detection — which is what produced 288 emails for a
-    // day-long outage.
-    return openOrUpdateIncident({
+    publishWorkspaceEvent(domain.workspaceId, {
+        kind: 'incident',
         domainId: domain.domainId,
-        workspaceId: domain.workspaceId,
+        incidentId: incident.id,
         type,
-        severity,
-        details,
-        screenshotPath,
-        evidenceError
+        status: incident.isNew ? 'open' : 'updated',
+        at: new Date().toISOString()
     });
+
+    return incident;
 }
 
 function sleep(ms) {
@@ -250,6 +416,15 @@ async function notifyRecoveries(recoveries, { domainId, url, workspaceId }, log)
 
         log.info({ type: recovery.type, notified: result.notified, reason: result.reason },
             'Recovery notification processed');
+
+        publishWorkspaceEvent(workspaceId, {
+            kind: 'incident',
+            domainId,
+            incidentId: recovery.incidentId,
+            type: recovery.type,
+            status: 'resolved',
+            at: new Date().toISOString()
+        });
     }
 }
 
@@ -258,7 +433,7 @@ async function notifyRecoveries(recoveries, { domainId, url, workspaceId }, log)
 // ============================================================================
 
 async function checkDomain(jobData, log) {
-    const { domainId, url, workspaceId, baselineHash, consecutiveFailures } = jobData;
+    const { domainId, url, workspaceId, region = 'primary', consecutiveFailures } = jobData;
 
     // Incidents closed during this check. Collected rather than notified inline so
     // recovery mail goes out once, after the check has actually finished.
@@ -280,29 +455,46 @@ async function checkDomain(jobData, log) {
     let sslResult;
     let httpOk = false;
 
+    const httpStarted = Date.now();
     try {
-        httpResult = await httpCheck(url);
-        httpOk = httpResult.statusCode >= 200 && httpResult.statusCode < 400;
-        log.debug({ statusCode: httpResult.statusCode }, 'HTTP check complete');
+        httpResult = await httpCheck(url, { pinnedIP: resolvedIPs?.[0] });
+        // A redirect chain that ended badly (blocked target, too long, no
+        // Location) is a DOWN verdict, not an unvalidated "up".
+        httpOk = httpResult.statusCode >= 200 && httpResult.statusCode < 400 && !httpResult.redirectError;
+        log.debug({ statusCode: httpResult.statusCode, redirectError: httpResult.redirectError || null }, 'HTTP check complete');
     } catch (err) {
         httpResult = { statusCode: 0, error: err.message };
         log.debug({ err }, 'HTTP check failed');
     }
+    // Probe latency from this region's vantage — rides into incident details
+    // so a downtime report answers "how slow was it, and from where".
+    const responseMs = Date.now() - httpStarted;
 
     // SSL check only for HTTPS domains
     const parsed = new URL(url);
+    let sslMs = null;
     if (parsed.protocol === 'https:') {
+        const sslStarted = Date.now();
         try {
-            sslResult = await sslCheck(parsed.hostname);
+            sslResult = await sslCheck(parsed.hostname, resolvedIPs?.[0]);
+            sslMs = Date.now() - sslStarted;
             log.debug({ daysRemaining: sslResult.daysRemaining }, 'SSL check complete');
         } catch (err) {
-            sslResult = { valid: false, error: err.message };
+            // valid: null = no observation. An unreachable site is a downtime
+            // question, not evidence of an expired certificate — conflating
+            // them used to open a critical ssl_expiry (and "recover" any open
+            // ssl_warning) for every network blip.
+            sslResult = { valid: null, error: err.message };
             log.debug({ err }, 'SSL check failed');
+        } finally {
+            sslMs = Date.now() - sslStarted;
         }
     }
 
     // ── Handle SSL warnings ─────────────────────────────────────────────
-    if (sslResult) {
+    // Only a real observation (valid true/false) drives incidents; an errored
+    // check says nothing about the certificate.
+    if (sslResult && sslResult.valid !== null) {
         await supabaseAdmin
             .from('domains')
             .update({ ssl_expiry_at: sslResult.expiresAt })
@@ -347,8 +539,8 @@ async function checkDomain(jobData, log) {
         await sleep(DOUBLE_TAP_DELAY);
 
         try {
-            httpResult = await httpCheck(url);
-            httpOk = httpResult.statusCode >= 200 && httpResult.statusCode < 400;
+            httpResult = await httpCheck(url, { pinnedIP: resolvedIPs?.[0] });
+            httpOk = httpResult.statusCode >= 200 && httpResult.statusCode < 400 && !httpResult.redirectError;
             log.debug({ statusCode: httpResult.statusCode }, 'Retry HTTP check complete');
         } catch (err) {
             httpResult = { statusCode: 0, error: err.message };
@@ -360,15 +552,22 @@ async function checkDomain(jobData, log) {
     if (!httpOk) {
         log.error({ statusCode: httpResult.statusCode, error: httpResult.error }, 'Domain confirmed down');
 
+        // Multi-region: one region seeing down is `suspected` — recorded, not
+        // paged. Confirmed when enough regions agree inside the window.
+        const confirmation = await processConfirmation(domainId, 'downtime', region);
+
         const incident = await logIncident(jobData, 'downtime', 'high', {
             status_code: httpResult.statusCode,
-            error: httpResult.error || 'Non-2xx/3xx response'
+            error: httpResult.error || httpResult.redirectError || 'Non-2xx/3xx response',
+            response_ms: responseMs,
+            region,
+            confirmation_regions: confirmation.regions,
         });
 
-        // Alert only when the incident is newly opened. A domain down for a day
-        // is one outage, not 288 of them. The dispatcher then decides whether the
-        // workspace wants to hear about it right now.
-        if (incident.isNew) {
+        // Alert only when the incident is newly opened AND confirmed. A domain
+        // down for a day is one outage, not 288 of them; a single region's
+        // network fault is not an outage at all.
+        if (incident.isNew && confirmation.confirmed) {
             const dispatched = await notifyIncident({
                 workspaceId,
                 domainId,
@@ -389,6 +588,7 @@ async function checkDomain(jobData, log) {
         await updateDomainStatus(domainId, 'down', {
             consecutive_failures: consecutiveFailures + 1
         });
+        await recordCheckResult(domainId, 'down', { region, responseMs, phases: { httpMs: responseMs, sslMs, pageMs: null, hashMs: null } });
 
         await notifyRecoveries(recoveries, { domainId, url, workspaceId }, log);
 
@@ -409,18 +609,82 @@ async function checkDomain(jobData, log) {
     }
 
     // ── Step 3: Escalate to the page check (visual + content) ───────────
+    // Declared here, outside the try: the capture-failure catch below still
+    // records the check, with null phases (the capture never completed).
+    let pageMs = null;
+    let hashMs = null;
     try {
         // Fetched here rather than carried in the job payload: a fingerprint holds
         // normalised page text, and multiplying that across every queued job would
         // put the whole fleet's page content into Redis on every cycle.
-        const baselineContent = await loadBaselineContent(domainId);
+        const { baselineContent, baselineHash: currentBaselineHash } = await loadBaselineState(domainId);
 
         const result = await pageCheck(url, {
-            baselineHash,
+            baselineHash: currentBaselineHash,
             baselineContent,
-            log,
-            pinnedIP: resolvedIPs?.[0]
+            log
         });
+        pageMs = result.page_ms ?? null;
+        hashMs = result.hash_ms ?? null;
+
+        // Stack fingerprint (migration 36): extracted from data already in
+        // memory — headers + the rendered HTML. Persisted only when changed;
+        // the stack-CVE matcher reads the stored profile.
+        try {
+            const profile = extractStackProfile(result.html, httpResult.headers, null);
+            if (profile && !sameProfile(profile, jobData.stackBaseline)) {
+                const { error: stackErr } = await supabaseAdmin
+                    .from('domains')
+                    .update({ stack_baseline: profile })
+                    .eq('id', domainId);
+                if (stackErr) throw stackErr;
+            }
+
+            // Stack-CVE matching (noise policy: KEV-only incidents). The
+            // matcher reads the hourly advisory cache; a NEW KEV match opens
+            // one incident (the (domain, type) dedup folds repeats), and a
+            // version leaving the profile resolves the open one.
+            const matches = matchAdvisories(
+                profile || jobData.stackBaseline,
+                await getAdvisories()
+            );
+            if (matches.incidents.length > 0) {
+                const match = matches.incidents[0];
+                const incident = await logIncident(jobData, 'vulnerable_stack', 'high', {
+                    cve_id: match.cveId,
+                    title: match.title,
+                    cvss: match.cvss,
+                    product: match.product,
+                    matched_version: match.matchedVersion,
+                    kev: true,
+                });
+                if (incident.isNew) {
+                    log.error({ cve: match.cveId, product: match.product, version: match.matchedVersion }, 'VULNERABLE STACK — known-exploited CVE in the site’s software');
+                    await notifyIncident({
+                        workspaceId,
+                        domainId,
+                        url,
+                        incident: {
+                            id: incident.id,
+                            type: 'vulnerable_stack',
+                            severity: 'high',
+                            status: 'open',
+                            details: { cve_id: match.cveId, title: match.title, product: match.product, matched_version: match.matchedVersion }
+                        }
+                    });
+                } else {
+                    log.info({ cve: match.cveId }, 'Vulnerable stack continues — no repeat alert');
+                }
+            } else {
+                const closed = await resolveOpenIncident({ domainId, type: 'vulnerable_stack' });
+                if (closed.resolved) {
+                    log.info({ domainId }, 'Vulnerable stack resolved — the vulnerable version left the profile');
+                    recoveries.push({ type: 'vulnerable_stack', severity: 'high', incidentId: closed.id });
+                }
+            }
+        } catch (stackErr) {
+            log.warn({ err: stackErr, domainId }, 'Stack fingerprint/matching failed');
+        }
 
         if (result.isBaseline) {
             // Upload baseline screenshot to storage
@@ -447,6 +711,7 @@ async function checkDomain(jobData, log) {
                 .eq('id', domainId);
 
             await updateDomainStatus(domainId, 'healthy');
+            await recordCheckResult(domainId, 'healthy', { region, responseMs, phases: { httpMs: responseMs, sslMs, pageMs, hashMs } });
             await notifyRecoveries(recoveries, { domainId, url, workspaceId }, log);
             return { status: 'baseline_set' };
         }
@@ -464,10 +729,9 @@ async function checkDomain(jobData, log) {
 
             try {
                 const second = await pageCheck(url, {
-                    baselineHash,
+                    baselineHash: currentBaselineHash,
                     baselineContent,
-                    log,
-                    pinnedIP: resolvedIPs?.[0]
+                    log
                 });
                 const confirmed = confirmSignals(result.signals, second.signals);
                 verdict = assess(confirmed);
@@ -502,10 +766,12 @@ async function checkDomain(jobData, log) {
                 score: verdict.score
             }, 'DEFACEMENT DETECTED');
 
+            const confirmation = await processConfirmation(domainId, 'defacement', region);
+
             const incident = await logIncident(jobData, 'defacement', severity, {
                 variance: result.variance,
                 threshold: DEFACEMENT_THRESHOLD,
-                previous_hash: baselineHash,
+                previous_hash: currentBaselineHash,
                 current_hash: result.hash,
                 detected_by: detectedBy,
                 // Named observations, not a verdict — this is what the evidence UI
@@ -513,13 +779,15 @@ async function checkDomain(jobData, log) {
                 signals: verdict.signals,
                 signal_score: verdict.score,
                 signal_threshold: verdict.threshold,
-                final_url: result.finalUrl
+                final_url: result.finalUrl,
+                region,
+                confirmation_regions: confirmation.regions
             }, result.screenshot);
 
             // A defacement stays defaced against the stored baseline on every
             // subsequent check. Alerting each time would page an operator every
             // five minutes about a page they have already been told about.
-            if (incident.isNew) {
+            if (incident.isNew && confirmation.confirmed) {
                 const dispatched = await notifyIncident({
                     workspaceId,
                     domainId,
@@ -547,18 +815,21 @@ async function checkDomain(jobData, log) {
             }
 
             await updateDomainStatus(domainId, 'defaced');
+            await recordCheckResult(domainId, 'defaced', { region, responseMs, phases: { httpMs: responseMs, sslMs, pageMs, hashMs } });
             await notifyRecoveries(recoveries, { domainId, url, workspaceId }, log);
             return { status: 'defaced', variance: result.variance, detectedBy };
         }
 
         log.info({ variance: result.variance, signals: verdict.codes }, 'Domain healthy');
         await updateDomainStatus(domainId, 'healthy');
+        await recordCheckResult(domainId, 'healthy', { region, responseMs, phases: { httpMs: responseMs, sslMs, pageMs, hashMs } });
         await notifyRecoveries(recoveries, { domainId, url, workspaceId }, log);
         return { status: 'healthy', variance: result.variance };
 
     } catch (visualErr) {
         log.error({ err: visualErr }, 'Page check failed — marking healthy (inconclusive)');
         await updateDomainStatus(domainId, 'healthy');
+        await recordCheckResult(domainId, 'visual_error', { region, responseMs, phases: { httpMs: responseMs, sslMs, pageMs, hashMs } });
         await notifyRecoveries(recoveries, { domainId, url, workspaceId }, log);
         return { status: 'visual_error' };
     }
@@ -577,7 +848,7 @@ function startProcessor() {
     }, 'Starting domain-check worker');
 
     const worker = new BullWorker(
-        QUEUE_NAME,
+        queueNameFor(WORKER_REGION),
         async (job) => {
             const log = createJobLogger({
                 jobId: job.id,
@@ -602,6 +873,7 @@ function startProcessor() {
     );
 
     worker.on('failed', (job, err) => {
+        observability.captureException(err, { surface: 'worker-job-failed', jobId: job?.id });
         logger.error({
             jobId: job?.id,
             domainId: job?.data?.domainId,
@@ -622,10 +894,62 @@ function startProcessor() {
 // ENTRY POINT — run scheduler + processor in one process
 // ============================================================================
 
+// ============================================================================
+// PROCESS-LEVEL SAFETY NET + GRACEFUL SHUTDOWN
+// ----------------------------------------------------------------------------
+// Node ≥ 22 makes unhandled rejections fatal. A detector edge case must cost one
+// inconclusive check, not the monitoring fleet. The uncaughtException handler
+// keeps the process alive the same way the API's does — the /health/worker
+// heartbeat is the backstop for a genuinely wedged worker.
+// ============================================================================
+if (require.main === module) {
+    observability.initObservability({ serviceName: 'sentinel-worker' });
+    process.on('unhandledRejection', (reason) => {
+        observability.captureException(reason, { surface: 'worker-unhandled-rejection' });
+        logger.error({ err: reason }, 'Worker: unhandled promise rejection');
+    });
+    process.on('uncaughtException', (err) => {
+        observability.captureException(err, { surface: 'worker-uncaught-exception' });
+        logger.error({ err }, 'Worker: uncaught exception — continuing');
+    });
+}
+
 if (require.main === module) {
     const { startScheduler } = require('./scheduler');
     startScheduler();
-    startProcessor();
+    const worker = startProcessor();
+
+    // Escalation re-fires unacknowledged incidents; retention ages out old
+    // resolved-incident screenshots. Both are worker-owned crons, like the
+    // scheduler itself.
+    const { startEscalationSweep } = require('./escalation');
+    startEscalationSweep();
+    const { startRetentionCron } = require('./retention');
+    startRetentionCron();
+    const { startDnsMonitor } = require('./dns');
+    startDnsMonitor();
+    const { startWhoisMonitor } = require('./whois');
+    startWhoisMonitor();
+    const { startCveFeedCron } = require('./cveFeed');
+    startCveFeedCron();
+    const { startHeartbeatMonitor } = require('./heartbeatMonitor');
+    startHeartbeatMonitor();
+    const { startSelfAlert } = require('./selfAlert');
+    startSelfAlert();
+
+    for (const signal of ['SIGTERM', 'SIGINT']) {
+        process.on(signal, async () => {
+            logger.info({ signal }, 'Worker shutting down');
+            try {
+                await worker.close();          // finish or release current jobs
+                const { closeBrowser } = require('./puppeteer');
+                await closeBrowser();
+            } catch (err) {
+                logger.warn({ err }, 'Worker shutdown cleanup failed');
+            }
+            process.exit(0);
+        });
+    }
 }
 
-module.exports = { startProcessor, checkDomain };
+module.exports = { startProcessor, checkDomain, httpCheck };

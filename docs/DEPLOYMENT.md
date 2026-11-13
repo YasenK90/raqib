@@ -72,7 +72,16 @@ You are handling this yourself; this is the checklist the app actually requires.
 1. **Create the project.** Pick a region near your users (Frankfurt or Bahrain
    for MENA). Save the database password.
 
-2. **Apply migrations, in filename order** — the canonical schema is
+2. **Apply migrations, in filename order** — run the idempotent script
+   (tracks applied files in a `migration_log` table; re-runs are no-ops; each
+   file is one transaction):
+
+   ```bash
+   DATABASE_URL="postgresql://…" ./scripts/apply-migrations.sh          # apply pending
+   ./scripts/apply-migrations.sh --status                               # what's applied/pending
+   ```
+
+   The canonical schema is
    `supabase/migrations/`, **not** `docs/history/db/schema.sql` (that file predates the
    clients→groups rename and has no `profiles` table; applying it produces a
    schema the code cannot run against):
@@ -163,6 +172,36 @@ do is name the domain:
    stops Caddy from starting. Certificates issue and renew without it; the only
    loss is the notices.
 
+### Custom-domain status pages
+
+Workspaces can serve their status page from their own hostname
+(`status.clientname.com`) CNAME'd at `APP_DOMAIN`. Caddy obtains those
+certificates **on demand**, gated by the app's ask endpoint: a hostname gets
+a certificate only if it is a published, DNS-verified status page — anything
+else pointed at this server is declined at the TLS handshake. This gate is
+what stops strangers from burning the Let's Encrypt rate limits of your IP.
+
+The flow a workspace owner follows (also in the Settings editor UI):
+
+1. Set the custom domain in Settings → Status page and save. Sentinel shows
+   a verification token.
+2. Add DNS: either a `CNAME` from `status.clientname.com` →
+   `app.yourdomain.com`, or a TXT record
+   `_sentinel-verify.status.clientname.com` with value
+   `sentinel-verify=<token>`.
+3. Click **Check DNS** (or wait for the workspace to retry). Once verified,
+   the page serves at `https://status.clientname.com/` with its own
+   certificate.
+
+Operator notes:
+
+- Changing the domain in the editor resets verification and rotates the
+  token; re-saving with an unchanged domain keeps verification.
+- The catch-all site block in the `Caddyfile` serves custom domains the same
+  content as the main site; there is nothing to configure per domain.
+- Wildcard DNS (`*.clientname.com` → your VPS) is fine but changes nothing:
+  every hostname still needs to pass the ask endpoint.
+
 ---
 
 ## Step 4 — Fill in `.env`
@@ -181,7 +220,7 @@ do not fight it in `.env`.
 | `ADMIN_EMAILS` | `you@yourdomain.com` | Comma-separated. Grants `/admin` and `/api/admin/*`. Must match the signup email exactly, lowercased |
 | `TAP_SECRET_KEY` | `sk_test_…` then `sk_live_…` | Start in test mode |
 | `TAP_PUBLIC_KEY` | `pk_test_…` | |
-| `TAP_WEBHOOK_SECRET` | `whsec_…` | From the Tap webhook config |
+| `TAP_WEBHOOK_SECRET` | optional | Legacy alternative HMAC key for webhook verification; `TAP_SECRET_KEY` is the documented one |
 | `TAP_CURRENCY` | `USD` (or `AED`/`SAR`) | Must be enabled on your Tap account |
 | `TAP_REDIRECT_URL` | `https://app.yourdomain.com/billing/success` | Where Tap returns the user post-3DS |
 | `WEBHOOK_URL` | `https://app.yourdomain.com/api/billing/webhook` | Replace the ngrok placeholder |
@@ -275,7 +314,12 @@ skipped by design, which is a common "why did checks stop" answer.
 
 1. Tap dashboard → **Webhooks** → add endpoint
    `https://app.yourdomain.com/api/billing/webhook`, subscribed to charge
-   events. Copy the signing secret into `TAP_WEBHOOK_SECRET`.
+   events. Verification uses `TAP_SECRET_KEY` (Tap signs with an HMAC over
+   ordered payload fields — the "hashstring" scheme — keyed with the Secret
+   API Key; `TAP_WEBHOOK_SECRET` is accepted as a legacy alternative key).
+   Annual billing: checkout passes the cycle in the charge reference
+   (`ws::tier::annual`); the webhook extends the period 365 days instead of
+   30 and the renewal cron charges the annual price.
 
 2. The webhook route is deliberately **unauthenticated** — Tap has no session.
    It is protected by re-fetching the charge from the Tap API and verifying the
@@ -306,9 +350,61 @@ bite here:
   message the business number once to open the window; for customer-facing
   alerts, submit a template for approval.
 
+- **Status-page subscriber copies (WhatsApp)** are template-only by
+  construction: business-initiated sends outside the 24h window are rejected
+  otherwise. Register ONE template in Meta Business Manager (e.g.
+  `sentinel_incident_alert`, body with four variables in this order:
+  `{{1}}` page/workspace name, `{{2}}` monitored domain URL, `{{3}}` incident
+  type, `{{4}}` severity), submit it for approval, then set in `.env`:
+
+  ```env
+  WHATSAPP_ALERT_TEMPLATE=sentinel_incident_alert
+  WHATSAPP_ALERT_TEMPLATE_LANGUAGE=en_US
+  ```
+
+  Until both are set, subscriber WhatsApp copies are skipped (logged, not
+  failed) — the workspace's own WhatsApp alerts are unaffected.
+
+**Stack-CVE awareness (migration 36).** The worker fingerprints each
+monitored site's software stack (from data the check already captures —
+response headers + rendered HTML — no extra requests) and matches it against
+the CISA KEV catalog (free JSON, no key). A known-exploited match opens one
+`vulnerable_stack` incident and alerts through the normal channels; high/
+critical matches without known exploitation show in the UI and PDF but never
+page. Env:
+
+```env
+CVE_FEED_ENABLED=true          # kill switch (default on)
+CVE_FEED_CRON=0 5 * * *        # daily KEV poll, Dubai time
+KEV_FEED_URL=                  # override the CISA feed URL (optional)
+NVD_API_URL=                   # override the NVD detail API (optional)
+```
+
 **SMTP.** Used for per-incident emails and the weekly PDF report. Gmail requires
 an App Password with 2FA enabled. Verify from inside the container, where DNS
 and egress actually apply:
+
+### Sending-domain identity (do not skip for production)
+
+Alert email lands in CLIENT inboxes — Gmail and Outlook will junk it unless
+your sending domain proves identity. Set all three DNS records for the domain
+in `SMTP_FROM`:
+
+1. **SPF** — a TXT record authorizing your SMTP host to send for the domain:
+   `v=spf1 a mx include:<your-smtp-provider> ~all` (for a self-hosted VPS,
+   `a` covers it; Gmail/Google Workspace sending needs `include:_spf.google.com`).
+2. **DKIM** — enable signing on your SMTP provider (or `opendkim` on the VPS)
+   and publish the selector's public key as a TXT record.
+3. **DMARC** — start with monitoring: `_dmarc` TXT
+   `v=DMARC1; p=none; rua=mailto:dmarc@yourdomain.com`, then tighten to
+   `p=quarantine` once reports show legitimate mail passing.
+
+Alignment rule: `SMTP_FROM` must be on the SAME domain the SPF/DKIM records
+protect — a `from` address that doesn't match the signing domain is the
+classic reason alert mail vanishes. The incident emails carry RFC 8058
+`List-Unsubscribe` headers on status-page subscriber copies (one-click), and
+every email carries a plain-text part — both are spam-score inputs, so keep
+them intact if you touch the templates.
 
 ```bash
 docker compose exec api node -e "
@@ -431,8 +527,9 @@ docker compose exec api node -e "
 "
 ```
 
-**Pass:** a white-labeled PDF arrives by email. It is English regardless of the
-workspace's notification language — see the known-gaps table below.
+**Pass:** a white-labeled PDF arrives by email. It follows the workspace's
+notification language — Arabic workspaces get an RTL report rendered by
+Chromium with the same font pairing the web app ships.
 
 ### 8.10 Alert language follows the workspace setting
 
@@ -491,14 +588,56 @@ tier. Two things Supabase does **not** cover:
 The `redis_data` volume holds only queue state and rate-limit counters; it is
 safe to lose.
 
+### End-to-end tests against this stack
+
+The E2E suite (`npm run test:e2e` at the repo root) runs against a REAL
+stack — this one, ideally a staging copy. Set `E2E_BASE_URL` (repo variable
+or env) and, for the authenticated specs, `E2E_EMAIL`/`E2E_PASSWORD` of a
+**throwaway account on that stack** — never a production workspace. CI's
+`e2e` job runs automatically once the `E2E_BASE_URL` repo variable exists.
+
+```bash
+E2E_BASE_URL=https://app.yourdomain.com npm run test:e2e
+```
+
+### Adding a second region
+
+Everything the multi-region logic needs already ships; a second region is a
+deployment task, not a code change:
+
+1. **Deploy the stack** on the second VPS (same compose file) with its own
+   Redis. Both hosts point at the SAME Supabase project — the shared database
+   is what carries probe observations between regions (migration 27,
+   `probe_observations`).
+2. **Name the regions on both hosts** in `.env`:
+   `CHECK_REGIONS=primary,fra` (identical list everywhere — the confirmation
+   threshold derives from it).
+3. **Name each host's own region**: the primary host sets
+   `WORKER_REGION=primary`, the second host `WORKER_REGION=fra`. Each worker
+   consumes only its own region's queue (`domain-checks:primary`,
+   `domain-checks:fra`) — a job labeled `fra` must execute from the fra
+   vantage, or the label lies about where the check ran. The scheduler on
+   either host can enqueue for all regions; workers pick up their own.
+4. **Apply migrations on the shared DB** (27 included) before starting the
+   second worker.
+5. **Restart both stacks.** From then on: downtime/defacement/dns_change
+   incidents require `REGIONS_CONFIRM_MIN` distinct regions inside the
+   confirmation window before alerts page anyone; a single region's network
+   fault stays `suspected`. Single-region behavior is byte-identical to the
+   pre-region product.
+
+Verify after the second host is up: both workers log their region at startup,
+`/metrics` on each host carries `sentinel_region_info{region=…}`, and a test
+domain's downtime alert fires only when both regions agree.
+
 ### Known operational gaps
 
 These are real and worth knowing before customers hit them:
 
 | Gap | Consequence |
 |---|---|
-| No screenshot retention policy | Storage grows without bound. Prune old `incidents/` objects periodically. |
-| Weekly PDF report is English-only | Incident emails and WhatsApp captions follow the workspace's notification language; the PDF does not. PDFKit's built-in fonts silently drop Arabic, and rendering it properly needs an embedded TTF plus Arabic shaping and bidi reordering. See the note at the top of `src/alerts/pdfReport.js`. Arabic-preferring customers get an English PDF, not a broken one. |
+| ~~No screenshot retention policy~~ | Closed: the daily retention cron sweeps incident screenshots (90d), resolved incident rows (365d), audit rows (365d), probe observations (30d) and check results (90d). Tune via SCREENSHOT_RETENTION_DAYS / INCIDENT_ROW_RETENTION_DAYS / AUDIT_RETENTION_DAYS / CHECK_RESULT_RETENTION_DAYS in `.env`. |
+| ~~Weekly PDF report is English-only~~ — closed | The report is now an HTML template printed by Chromium (`src/alerts/pdfReport.js`), which shapes and reorders Arabic natively; labels follow `workspace.locale` and fonts are inlined from `fonts/`. |
 | Single host, single region | One VPS is a single point of failure, and checks originate from one network vantage point (occasional false-positive downtime). |
 
 **Worker liveness is covered** — point an uptime monitor at
@@ -525,7 +664,7 @@ other failure is visible in the UI, but a dead worker is not.
 | WhatsApp alerts stop after a day | Meta test token expired | Use a permanent System User token. |
 | WhatsApp returns 400 on send | Outside 24h window, template not approved | Message the business number, or get a template approved. |
 | Email `verify()` hangs | VPS blocks the SMTP port | Use 587, or ask the provider to unblock. |
-| Webhook received but subscription unchanged | Signature verification failing | Confirm `TAP_WEBHOOK_SECRET`; confirm `express.raw()` still precedes `express.json()` for that path in `server.js`. |
+| Webhook received but subscription unchanged | Signature verification failing | Confirm `TAP_SECRET_KEY` matches the Tap account (the hashstring key); confirm `express.raw()` still precedes `express.json()` for that path in `server.js`. |
 | Rate limiter returns 429 unexpectedly | Redis unreachable → in-memory fallback with per-process counters | `docker compose logs api \| grep "in-memory fallback"`; fix Redis. |
 
 ---

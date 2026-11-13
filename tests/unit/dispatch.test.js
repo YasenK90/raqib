@@ -11,7 +11,10 @@ const mockSendRecoveryEmail = jest.fn();
 const mockSendDefacementAlert = jest.fn();
 
 jest.mock('../../src/config/supabase', () => ({
-    supabaseAdmin: { from: (...args) => mockFrom(...args) }
+    supabaseAdmin: {
+        from: (...args) => mockFrom(...args),
+        auth: { admin: { getUserByEmail: jest.fn().mockResolvedValue({ data: { user: { email_confirmed_at: '2026-01-01T00:00:00Z' } }, error: null }) } },
+    }
 }));
 
 jest.mock('../../src/alerts/incidentEmail', () => ({
@@ -42,6 +45,9 @@ function stubReads({ workspace = WORKSPACE, domainPrefs = null, windows = [] } =
     mockFrom.mockImplementation((table) => {
         if (table === 'workspaces') {
             return chain({ maybeSingle: { data: workspace, error: null } });
+        }
+        if (table === 'oncall_schedules') {
+            return chain({ maybeSingle: { data: null, error: null } });
         }
         if (table === 'domains') {
             return chain({ maybeSingle: { data: { alert_prefs: domainPrefs }, error: null } });
@@ -119,9 +125,10 @@ describe('notifyIncident', () => {
         expect(mockSendDefacementAlert).not.toHaveBeenCalled();
         // The incident is still recorded — only the notification was withheld.
         expect(updates[0]).toEqual(expect.objectContaining({
-            notified_at: null,
             suppressed_reason: 'maintenance_window'
         }));
+        // The receipt of any earlier alert is never erased by a later suppression.
+        expect(updates[0].notified_at).toBeUndefined();
     });
 
     it('applies a per-domain override over the workspace preference', async () => {

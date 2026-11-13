@@ -3,8 +3,9 @@
 const cron = require('node-cron');
 const axios = require('axios');
 const { supabaseAdmin } = require('../config/supabase');
-const { getPlan } = require('../config/plans');
+const { getPlan, cyclePrice, CYCLE_DAYS } = require('../config/plans');
 const { logger } = require('../config/logger');
+const { auditChange } = require('../lib/audit');
 
 const log = logger.child({ component: 'billingCron' });
 
@@ -30,6 +31,7 @@ async function expireTrials() {
         }
 
         if (expired && expired.length > 0) {
+            auditChange('workspaces', null, 'UPDATE', { event: 'trial_expired', workspaces: expired.map(w => w.id) }, null, null);
             jobLog.info({ count: expired.length, ids: expired.map(w => w.id) }, 'Trials expired');
         } else {
             jobLog.debug('No trials to expire');
@@ -52,8 +54,8 @@ async function processRenewals() {
 
         const { data: workspaces, error } = await supabaseAdmin
             .from('workspaces')
-            .select('id, email, name, plan_tier, tap_customer_id, cancel_at_period_end, pending_plan_tier, current_period_end')
-            .eq('subscription_status', 'active')
+            .select('id, email, name, plan_tier, tap_customer_id, cancel_at_period_end, pending_plan_tier, current_period_end, billing_cycle, subscription_status')
+            .in('subscription_status', ['active', 'past_due'])
             .lte('current_period_end', now);
 
         if (error) {
@@ -88,6 +90,21 @@ async function handleCancellation(workspace, jobLog) {
     const newTier = workspace.pending_plan_tier || 'starter';
     const plan = getPlan(newTier);
 
+    // The checkout route blocks downgrades below the current domain count, so
+    // landing here with an over-limit workspace means the plan moved some other
+    // way (admin patch, seed). Log loudly — monitoring outlives its plan tier.
+    const { count: domainCount } = await supabaseAdmin
+        .from('domains')
+        .select('id', { count: 'exact', head: true })
+        .eq('workspace_id', workspace.id);
+    if ((domainCount || 0) > plan.max_domains) {
+        jobLog.warn({
+            workspaceId: workspace.id,
+            domains: domainCount,
+            newMax: plan.max_domains
+        }, 'Downgraded below current domain count — excess domains stay monitored');
+    }
+
     const { error } = await supabaseAdmin
         .from('workspaces')
         .update({
@@ -106,7 +123,39 @@ async function handleCancellation(workspace, jobLog) {
         return;
     }
 
+    auditChange('workspaces', workspace.id, 'UPDATE', { event: 'cancellation_applied', plan_tier: newTier }, null, workspace.id);
     jobLog.info({ workspaceId: workspace.id, newTier }, 'Workspace canceled/downgraded');
+}
+
+// Dunning notice — the owner must know their card failed TODAY, with a link
+// that fixes it. The Billing page's Retry-payment button is the fix path.
+async function sendDunningEmail(workspace, jobLog, reason) {
+    try {
+        const nodemailer = require('nodemailer');
+        if (!process.env.SMTP_HOST) {
+            jobLog.warn({ workspaceId: workspace.id }, 'SMTP not configured — dunning email skipped');
+            return;
+        }
+        const transporter = nodemailer.createTransport({
+            host: process.env.SMTP_HOST,
+            port: parseInt(process.env.SMTP_PORT, 10) || 587,
+            secure: false,
+            auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined,
+        });
+        const locale = workspace.locale === 'ar' ? 'ar' : 'en';
+        const body = locale === 'ar'
+            ? `<p>فشل تجديد اشتراك <strong>${workspace.name}</strong> — ${reason}.</p><p>حدّث وسيلة الدفع من صفحة الفوترة ثم اضغط «إعادة محاولة الدفع» لاستعادة النشاط فورًا.</p>`
+            : `<p>The subscription for <strong>${workspace.name}</strong> could not be renewed — ${reason}.</p><p>Update the payment method on the Billing page and press "Retry payment" to restore monitoring immediately.</p>`;
+        await transporter.sendMail({
+            from: process.env.SMTP_FROM || process.env.SMTP_USER,
+            to: workspace.email,
+            subject: locale === 'ar' ? 'إجراء مطلوب: فشل تجديد الاشتراك' : 'Action required: subscription renewal failed',
+            html: `<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto">${body}</div>`,
+        });
+        jobLog.info({ workspaceId: workspace.id }, 'Dunning email sent');
+    } catch (err) {
+        jobLog.warn({ err, workspaceId: workspace.id }, 'Dunning email failed');
+    }
 }
 
 async function handleRenewal(workspace, jobLog) {
@@ -124,18 +173,25 @@ async function handleRenewal(workspace, jobLog) {
     const plan = getPlan(workspace.plan_tier);
     if (!plan || plan.price === 0) return;
 
+    // Cycle-aware: an annual workspace renews at the annual price and the
+    // annual cadence. Legacy rows without billing_cycle default to monthly
+    // via CYCLE_DAYS lookup.
+    const cycle = workspace.billing_cycle === 'annual' ? 'annual' : 'monthly';
+    const renewalPrice = cyclePrice(workspace.plan_tier, cycle);
+    const renewalDays = CYCLE_DAYS[cycle] || 30;
+
     try {
         // Create charge using saved customer
         const { data: charge } = await axios.post(
             'https://api.tap.company/v2/charges',
             {
-                amount: plan.price,
+                amount: renewalPrice,
                 currency: plan.currency,
                 threeDSecure: false,
                 save_card: false,
-                description: `Defacement Monitor — ${plan.label} Plan (Auto-renewal)`,
+                description: `Defacement Monitor — ${plan.label} Plan (Auto-renewal, ${cycle})`,
                 statement_descriptor: 'MONITOR-SAAS',
-                reference: { order: `${workspace.id}::${workspace.plan_tier}` },
+                reference: { order: `${workspace.id}::${workspace.plan_tier}::${cycle}` },
                 receipt: { email: true, sms: true },
                 customer: { id: workspace.tap_customer_id },
                 source: { id: 'src_all' }
@@ -152,7 +208,7 @@ async function handleRenewal(workspace, jobLog) {
         if (charge.status === 'CAPTURED') {
             const now = new Date();
             const periodEnd = new Date(now);
-            periodEnd.setDate(periodEnd.getDate() + 30);
+            periodEnd.setDate(periodEnd.getDate() + renewalDays);
 
             await supabaseAdmin
                 .from('workspaces')
@@ -175,12 +231,16 @@ async function handleRenewal(workspace, jobLog) {
                     plan_tier: workspace.plan_tier,
                     period_start: now.toISOString(),
                     period_end: periodEnd.toISOString(),
-                    paid_at: now.toISOString()
+                    paid_at: now.toISOString(),
+                    receipt_url: charge.receipt?.url || null
                 });
 
+            auditChange('workspaces', workspace.id, 'UPDATE', { event: 'renewal_succeeded', charge_id: charge.id, amount: charge.amount, cycle }, null, workspace.id);
             jobLog.info({ workspaceId: workspace.id, chargeId: charge.id }, 'Renewal successful');
         } else {
-            // Charge not captured — mark past_due
+            // Charge not captured — mark past_due, retry the NEXT daily cycle
+            // (the cron query now includes past_due), and tell the owner: a
+            // silent dunning state previously had no recovery path at all.
             await supabaseAdmin
                 .from('workspaces')
                 .update({ subscription_status: 'past_due' })
@@ -192,7 +252,7 @@ async function handleRenewal(workspace, jobLog) {
                 .insert({
                     workspace_id: workspace.id,
                     tap_charge_id: charge.id,
-                    amount: plan.price,
+                    amount: renewalPrice,
                     currency: plan.currency,
                     status: 'failed',
                     description: `${plan.label} Plan — Renewal failed`,
@@ -201,7 +261,9 @@ async function handleRenewal(workspace, jobLog) {
                     period_end: new Date(workspace.current_period_end).toISOString()
                 });
 
+            auditChange('workspaces', workspace.id, 'UPDATE', { event: 'renewal_failed', charge_id: charge.id, charge_status: charge.status }, null, workspace.id);
             jobLog.warn({ workspaceId: workspace.id, chargeStatus: charge.status }, 'Renewal charge not captured');
+            await sendDunningEmail(workspace, jobLog, `charge status ${charge.status}`);
         }
     } catch (err) {
         // Charge API failed — mark past_due
@@ -211,6 +273,7 @@ async function handleRenewal(workspace, jobLog) {
             .eq('id', workspace.id);
 
         jobLog.error({ err: err.response?.data || err.message, workspaceId: workspace.id }, 'Renewal charge failed');
+        await sendDunningEmail(workspace, jobLog, 'payment processor error');
     }
 }
 

@@ -75,7 +75,7 @@ describe('worker/incidents — openOrUpdateIncident', () => {
 
         const result = await openOrUpdateIncident(INCIDENT);
 
-        expect(result).toEqual({ id: 'inc-1', isNew: false, occurrenceCount: 5 });
+        expect(result).toEqual({ id: 'inc-1', isNew: false, occurrenceCount: 5, severityRaised: false });
         expect(update.update).toHaveBeenCalledWith(expect.objectContaining({
             occurrence_count: 5,
             last_seen_at: expect.any(String)
@@ -227,9 +227,12 @@ describe('worker/incidents — resolveOpenIncident', () => {
 });
 
 describe('worker/incidents — helpers', () => {
-    it('auto-resolves uptime and SSL types only', () => {
+    it('auto-resolves the observable types (uptime, SSL, DNS-revert, domain-expiry, heartbeat)', () => {
         expect([...AUTO_RESOLVING_TYPES].sort())
-            .toEqual(['downtime', 'ssl_expiry', 'ssl_warning']);
+            .toEqual(['dns_change', 'domain_expiry', 'downtime', 'heartbeat_missed', 'ssl_expiry', 'ssl_warning']);
+        // Defacement never auto-resolves: the flagged state keeps differing
+        // from the baseline until a person settles it. dns_change DOES — a
+        // nameserver reverting is observable, like an outage clearing.
         expect(AUTO_RESOLVING_TYPES.has('defacement')).toBe(false);
     });
 

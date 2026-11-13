@@ -13,7 +13,21 @@
 #
 # For a local run with no domain, set APP_DOMAIN=localhost — Caddy issues its own
 # internal certificate and skips ACME entirely.
+#
+# ── Custom status-page domains ──
+# Workspaces can serve their status page from their own hostname
+# (status.clientname.com). Caddy obtains certificates for those on demand, but
+# only after the /api/public/domain-check ask endpoint confirms the hostname is
+# a published, DNS-verified status page — without that gate this server would
+# fetch a certificate for ANY hostname pointed at it, a known on-demand-TLS
+# abuse vector that can burn the ACME rate limits for the whole IP.
 # ══════════════════════════════════════════════════════════════════════════════
+
+# Caddy only consults the ask endpoint when a TLS handshake for an unknown
+# hostname arrives — the primary site block below is unaffected.
+on_demand_tls {
+	ask http://api:3000/api/public/domain-check
+}
 
 # Optional: to receive Let's Encrypt expiry notices, uncomment this block and set
 # a real address. It is deliberately not wired to an environment variable —
@@ -26,6 +40,13 @@
 # }
 
 {$APP_DOMAIN} {
+	# ── Response compression ──
+	# Incident lists, stats and signed-URL payloads are JSON that compresses
+	# 5-10x. Caddy does not compress unless told to, and /api/* goes to Express
+	# directly (not through nginx), so this is the only compression on the API
+	# path.
+	encode zstd gzip
+
 	# ── API routes → Express backend ──
 	handle /api/* {
 		reverse_proxy api:3000
@@ -53,6 +74,38 @@
 	}
 
 	# ── Logging ──
+	log {
+		output stdout
+		format console
+	}
+}
+
+# ── Catch-all for custom status-page domains ──
+# Every hostname other than $APP_DOMAIN lands here (e.g. status.clientname.com
+# CNAME'd at the app). Certificates are issued on demand and ONLY when the ask
+# endpoint above answers 200, i.e. the hostname is a published, verified status
+# page. Everything else is declined at the TLS handshake — this block serves no
+# content of its own beyond what the primary block serves, so an unverified
+# host gets a handshake error rather than a page.
+https:// {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy api:3000
+	}
+
+	handle {
+		reverse_proxy frontend:80
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		-Server
+	}
+
 	log {
 		output stdout
 		format console

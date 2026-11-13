@@ -45,9 +45,12 @@ end
 
 /**
  * Token-bucket rate limiter backed by Redis.
+ *
  * @param {'strict'|'standard'} preset — 'strict' = 5/min (auth/billing), 'standard' = 100/min
+ * @param {string} [scope] — route name; separate buckets stop a NAT'd office's
+ *   five failed logins from also locking out password resets from the same IP
  */
-function rateLimiter(preset = 'standard') {
+function rateLimiter(preset = 'standard', scope = 'shared', { keyBy = null } = {}) {
     const config = {
         strict: { maxTokens: 5, refillRate: 5 / 60 },     // 5 per 60s
         standard: { maxTokens: 100, refillRate: 100 / 60 }    // 100 per 60s
@@ -56,9 +59,13 @@ function rateLimiter(preset = 'standard') {
     const { maxTokens, refillRate } = config[preset] || config.standard;
 
     return async (req, res, next) => {
-        // Key by IP + route prefix for granular limiting
-        const identifier = req.ip || req.connection.remoteAddress || 'unknown';
-        const key = `rl:${preset}:${identifier}`;
+        // Key by IP + preset + route scope for granular limiting; `keyBy`
+        // overrides the identifier once auth has run (e.g. per-API-key on v1,
+        // so NAT'd consumers don't share a bucket).
+        const identifier = keyBy
+            ? (keyBy(req) || req.ip || req.connection.remoteAddress || 'unknown')
+            : (req.ip || req.connection.remoteAddress || 'unknown');
+        const key = `rl:${preset}:${scope}:${identifier}`;
         const now = Date.now();
 
         // Skip Redis entirely when not ready — avoids stalling on connection retries
@@ -77,6 +84,16 @@ function rateLimiter(preset = 'standard') {
             } else {
                 inMemoryFallback.set(key, { count: 1, start: now });
             }
+
+            // Evict stale entries periodically (prevent memory leak) — the Redis
+            // path below does this in its own catch, but this branch can run for
+            // hours while Redis is down.
+            if (inMemoryFallback.size > 10000) {
+                for (const [k, v] of inMemoryFallback) {
+                    if (now - v.start > 60000) inMemoryFallback.delete(k);
+                }
+            }
+
             return next();
         }
 

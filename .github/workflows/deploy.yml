@@ -1,0 +1,74 @@
+name: Deploy
+
+# On a version tag: build both images, push to GHCR tagged with the SHA,
+# then SSH-deploy to the VPS. Rollback = redeploy the previous tag.
+# Required secrets: DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY (and the
+# server must have GHCR pull access via a GHCR_READ_TOKEN in its env).
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-push:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.meta.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: meta
+        run: echo "sha=${GITHUB_SHA::8}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build + push API image
+        run: |
+          docker build -t ghcr.io/${{ github.repository }}/api:${{ steps.meta.outputs.sha }} \
+                       -t ghcr.io/${{ github.repository }}/api:latest .
+          docker push ghcr.io/${{ github.repository }}/api:${{ steps.meta.outputs.sha }}
+          docker push ghcr.io/${{ github.repository }}/api:latest
+
+      - name: Build + push Frontend image
+        run: |
+          docker build -t ghcr.io/${{ github.repository }}/frontend:${{ steps.meta.outputs.sha }} \
+                       -t ghcr.io/${{ github.repository }}/frontend:latest \
+                       --build-arg VITE_APP_DOMAIN=${{ vars.APP_DOMAIN }} ./frontend
+          docker push ghcr.io/${{ github.repository }}/frontend:${{ steps.meta.outputs.sha }}
+          docker push ghcr.io/${{ github.repository }}/frontend:latest
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: build-push
+    # The SSH step runs only when the VPS secrets exist — the pipeline is a
+    # scaffold until then (see the plan: GHCR push + SSH scaffold).
+    environment: production
+    steps:
+      - name: SSH deploy (scaffold — requires DEPLOY_HOST/DEPLOY_USER/DEPLOY_SSH_KEY)
+        if: ${{ vars.DEPLOY_ENABLED == 'true' }}
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          script: |
+            cd /opt/sentinel
+            docker compose pull
+            docker compose up -d
+            sleep 15
+            curl -fsS http://localhost:3000/health || (echo "health gate FAILED" && exit 1)
+            curl -fsS http://localhost:3000/health/worker || true
+
+      - name: Deploy gated off (scaffold only)
+        if: ${{ vars.DEPLOY_ENABLED != 'true' }}
+        run: |
+          echo "Images pushed to GHCR (sha ${{ needs.build-push.outputs.sha }})."
+          echo "Set repo variable DEPLOY_ENABLED=true + DEPLOY_* secrets to enable SSH deploy."

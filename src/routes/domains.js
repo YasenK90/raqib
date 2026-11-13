@@ -12,6 +12,9 @@ const { t } = require('../i18n');
 const redis = require('../config/redis');
 const { BUCKETS, signPath, signPaths } = require('../storage/screenshots');
 const { validateAlertPrefs } = require('../alerts/prefsValidation');
+const { computeUptimeDays } = require('../lib/uptime');
+const { latencyByDay, uptimeFromChecks } = require('../lib/checkStats');
+const { scoreForDomain } = require('../lib/integrityScore');
 
 const log = logger.child({ component: 'domains' });
 const router = express.Router();
@@ -31,6 +34,24 @@ async function signIncidentScreenshots(incidents) {
         ...incident,
         screenshot_url: screenshot_path ? (signed[screenshot_path] || null) : null
     }));
+}
+
+/**
+ * A group named by a create/update must belong to the same workspace as the
+ * domain — the FK and RLS only validate the domain row, so without this a
+ * domain could be linked to another workspace's group. Read through the
+ * caller's RLS-scoped client: a group outside the caller's memberships can
+ * never satisfy this.
+ */
+async function groupInWorkspace(client, groupId, workspaceId) {
+    if (!groupId) return true;
+    const { data } = await client
+        .from('groups')
+        .select('id')
+        .eq('id', groupId)
+        .eq('workspace_id', workspaceId)
+        .maybeSingle();
+    return !!data;
 }
 
 // All domain routes require authentication + workspace + standard rate-limiting
@@ -56,6 +77,8 @@ router.get('/', async (req, res) => {
                 last_checked_at,
                 last_status,
                 ssl_expiry_at,
+                dns_baseline,
+                whois_baseline,
                 baseline_hash,
                 baseline_set_at,
                 consecutive_failures,
@@ -67,9 +90,37 @@ router.get('/', async (req, res) => {
 
         if (error) throw error;
 
+        // Per-domain Integrity Score. One query for the workspace's open
+        // incidents (bounded by open count, small), grouped per domain, then
+        // pure math per row.
+        const domainIds = (data || []).map(d => d.id);
+        const { data: openIncidents } = domainIds.length > 0
+            ? await req.userClient
+                .from('incident_logs')
+                .select('domain_id, type, severity, status')
+                .in('domain_id', domainIds)
+                .neq('status', 'resolved')
+            : { data: [] };
+
+        const incidentsByDomain = {};
+        for (const inc of openIncidents || []) {
+            (incidentsByDomain[inc.domain_id] = incidentsByDomain[inc.domain_id] || []).push(inc);
+        }
+
+        const withIntegrity = (data || []).map(({ dns_baseline, whois_baseline, ...rest }) => ({
+            ...rest,
+            integrity: {
+                score: scoreForDomain(
+                    { ...rest, dns_baseline, whois_baseline },
+                    incidentsByDomain[rest.id] || []
+                ).score,
+                version: 1,
+            },
+        }));
+
         return res.status(200).json({
             success: true,
-            domains: data || [],
+            domains: withIntegrity,
             pagination: {
                 page,
                 limit,
@@ -97,6 +148,8 @@ router.get('/:id', async (req, res) => {
             .from('domains')
             .select(`
                 *,
+                dns_baseline,
+                whois_baseline,
                 group:groups ( id, name, contact_email ),
                 incidents:incident_logs (
                     id, type, severity, status, resolution, occurrence_count,
@@ -118,18 +171,26 @@ router.get('/:id', async (req, res) => {
 
         // Signed on read for both the baseline and each incident — the buckets
         // are private and a signed URL expires, so neither can be stored.
-        const { baseline_screenshot_path, incidents, ...rest } = domain;
+        const { baseline_screenshot_path, dns_baseline, whois_baseline, incidents, ...rest } = domain;
         const [baselineUrl, signedIncidents] = await Promise.all([
             signPath(BUCKETS.BASELINES, baseline_screenshot_path),
             signIncidentScreenshots(incidents)
         ]);
 
+        const integrity = scoreForDomain(
+            { ...domain, dns_baseline, whois_baseline },
+            incidents
+        );
+
         return res.status(200).json({
             success: true,
             domain: {
                 ...rest,
+                dns_baseline,
+                whois_baseline: whois_baseline ? { registrar: whois_baseline.registrar, expiry: whois_baseline.expiry } : null,
                 baseline_screenshot_url: baselineUrl,
-                incidents: signedIncidents
+                incidents: signedIncidents,
+                integrity
             }
         });
     } catch (err) {
@@ -152,6 +213,15 @@ router.post('/', async (req, res) => {
             return res.status(400).json({
                 error: 'UrlRequired',
                 message: t('errors.domains.urlRequired', req.locale)
+            });
+        }
+
+        // Bound before parsing or DNS work: a 100KB "URL" is abuse input, and
+        // validateTargetUrl would otherwise resolve it in earnest.
+        if (typeof url !== 'string' || url.length > 2048) {
+            return res.status(400).json({
+                error: 'InvalidUrl',
+                message: t('errors.domains.invalidUrl', req.locale)
             });
         }
 
@@ -198,6 +268,13 @@ router.post('/', async (req, res) => {
             await validateTargetUrl(url);
         } catch (ssrfErr) {
             return res.status(400).json({ error: `URL blocked by security policy: ${ssrfErr.message}` });
+        }
+
+        if (!(await groupInWorkspace(req.userClient, group_id, workspace.id))) {
+            return res.status(400).json({
+                error: 'GroupNotFound',
+                message: t('errors.groups.notFound', req.locale)
+            });
         }
 
         // Insert domain (RLS ensures workspace_id matches)
@@ -267,6 +344,12 @@ router.patch('/:id', async (req, res) => {
 
         // SSRF validation when URL is being changed
         if (updates.url !== undefined) {
+            if (typeof updates.url !== 'string' || updates.url.length > 2048) {
+                return res.status(400).json({
+                    error: 'InvalidUrl',
+                    message: t('errors.domains.invalidUrl', req.locale)
+                });
+            }
             try {
                 const parsed = new URL(updates.url);
                 if (!['http:', 'https:'].includes(parsed.protocol)) {
@@ -280,6 +363,26 @@ router.patch('/:id', async (req, res) => {
             } catch (err) {
                 return res.status(400).json({ error: `Invalid URL: ${err.message}` });
             }
+
+            // A different URL is a different site: every detector reference —
+            // screenshot hash, content fingerprint, DNS, WHOIS — describes the
+            // old one. Keeping them would open a guaranteed critical
+            // defacement on the next check for a change the operator just made.
+            const { data: currentDomain } = await req.userClient
+                .from('domains')
+                .select('url')
+                .eq('id', id)
+                .maybeSingle();
+            if (currentDomain && currentDomain.url !== updates.url) {
+                updates.baseline_hash = null;
+                updates.baseline_content = null;
+                updates.baseline_screenshot_path = null;
+                updates.dns_baseline = null;
+                updates.whois_baseline = null;
+                updates.stack_baseline = null;
+                updates.last_status = 'pending';
+                updates.consecutive_failures = 0;
+            }
         }
 
         // Type-check and sanitize check_interval
@@ -292,20 +395,45 @@ router.patch('/:id', async (req, res) => {
                 });
             }
             updates.check_interval = interval;
-            const { data: membership } = await supabaseAdmin
-                .from('memberships')
-                .select('workspace:workspaces(plan_tier)')
-                .eq('user_id', req.user.id)
-                .limit(1)
-                .single();
+            // The plan that governs a domain is the plan of the workspace that
+            // owns the domain — not whichever of the caller's memberships this
+            // query happens to return first.
+            const { data: domainRow } = await req.userClient
+                .from('domains')
+                .select('workspace_id, workspace:workspaces(plan_tier)')
+                .eq('id', id)
+                .maybeSingle();
 
-            if (membership?.workspace) {
-                const plan = getPlan(membership.workspace.plan_tier);
+            if (domainRow?.workspace) {
+                const plan = getPlan(domainRow.workspace.plan_tier);
                 if (plan && updates.check_interval < plan.min_check_interval) {
                     return res.status(400).json({
                         error: `Minimum check interval for your plan is ${plan.min_check_interval}s.`
                     });
                 }
+            }
+        }
+
+        // A cross-workspace group_id would write cleanly (the FK never checks
+        // the group's workspace) and corrupt the grouping model. Ungrouping
+        // (null) needs no validation and no extra query.
+        if (updates.group_id !== undefined && updates.group_id !== null) {
+            const { data: domainRow } = await req.userClient
+                .from('domains')
+                .select('workspace_id')
+                .eq('id', id)
+                .maybeSingle();
+            if (!domainRow) {
+                return res.status(404).json({
+                    error: 'DomainNotFound',
+                    message: t('errors.domains.notFound', req.locale)
+                });
+            }
+            if (!(await groupInWorkspace(req.userClient, updates.group_id, domainRow.workspace_id))) {
+                return res.status(400).json({
+                    error: 'GroupNotFound',
+                    message: t('errors.groups.notFound', req.locale)
+                });
             }
         }
 
@@ -340,6 +468,15 @@ router.delete('/:id', async (req, res) => {
     try {
         const { id } = req.params;
 
+        // A malformed id makes PostgREST 500 — say bad request instead.
+        const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+        if (!uuidRegex.test(id)) {
+            return res.status(404).json({
+                error: 'DomainNotFound',
+                message: t('errors.domains.notFound', req.locale)
+            });
+        }
+
         const { error } = await req.userClient
             .from('domains')
             .delete()
@@ -365,7 +502,7 @@ const WORKSPACE_MANUAL_CHECK_LIMIT = 10;      // Max 10 manual checks per worksp
 const WORKSPACE_MANUAL_CHECK_WINDOW_S = 300;  // 5-minute sliding window
 const MAX_QUEUE_SIZE = 500;                   // Hard cap on pending jobs in the queue
 
-router.post('/:id/check', rateLimiter('strict'), async (req, res) => {
+router.post('/:id/check', rateLimiter('strict', 'manual-check'), async (req, res) => {
     try {
         const { id } = req.params;
 
@@ -410,23 +547,13 @@ router.post('/:id/check', rateLimiter('strict'), async (req, res) => {
             });
         }
 
-        // ── Per-domain cooldown — fail closed when Redis is down ────────
-        const cooldownKey = `manual-check:${domain.id}`;
+        // ── SSRF validation before anything stateful ────────────────────
+        // Runs before the cooldown and throttle: a request that is going to be
+        // rejected must not consume the caller's one check.
         try {
-            const exists = await redis.set(cooldownKey, '1', 'EX', MANUAL_CHECK_COOLDOWN_S, 'NX');
-            if (!exists) {
-                const ttl = await redis.ttl(cooldownKey);
-                return res.status(429).json({
-                    error: `Please wait ${ttl}s before triggering another check for this domain.`,
-                    retry_after: ttl
-                });
-            }
-        } catch (redisErr) {
-            log.warn({ err: redisErr }, 'Redis unavailable for cooldown check, failing closed');
-            return res.status(503).json({
-                error: 'ServiceUnavailable',
-                message: t('errors.domains.serviceUnavailable', req.locale)
-            });
+            await validateTargetUrl(domain.url);
+        } catch (ssrfErr) {
+            return res.status(400).json({ error: `URL blocked by security policy: ${ssrfErr.message}` });
         }
 
         // ── Per-workspace throttle — max N manual checks per window ─────
@@ -451,12 +578,28 @@ router.post('/:id/check', rateLimiter('strict'), async (req, res) => {
             });
         }
 
-        // SSRF validation before enqueuing
+        // ── Per-domain cooldown — fail closed when Redis is down ────────
+        const cooldownKey = `manual-check:${domain.id}`;
         try {
-            await validateTargetUrl(domain.url);
-        } catch (ssrfErr) {
-            return res.status(400).json({ error: `URL blocked by security policy: ${ssrfErr.message}` });
+            const exists = await redis.set(cooldownKey, '1', 'EX', MANUAL_CHECK_COOLDOWN_S, 'NX');
+            if (!exists) {
+                const ttl = await redis.ttl(cooldownKey);
+                return res.status(429).json({
+                    error: 'CheckCooldown',
+                    message: t('errors.domains.cooldown', req.locale, { seconds: ttl }),
+                    retry_after: ttl
+                });
+            }
+        } catch (redisErr) {
+            log.warn({ err: redisErr }, 'Redis unavailable for cooldown check, failing closed');
+            return res.status(503).json({
+                error: 'ServiceUnavailable',
+                message: t('errors.domains.serviceUnavailable', req.locale)
+            });
         }
+
+        // ── SSRF validation before enqueuing ────────────────────────────
+        // (Already validated above, before the cooldown/throttle gates.)
 
         // Push high-priority job to BullMQ
         const now = Date.now();
@@ -466,7 +609,6 @@ router.post('/:id/check', rateLimiter('strict'), async (req, res) => {
                 domainId: domain.id,
                 url: domain.url,
                 workspaceId: domain.workspace_id,
-                baselineHash: domain.baseline_hash,
                 consecutiveFailures: domain.consecutive_failures || 0,
                 manual: true
             },
@@ -527,45 +669,44 @@ router.get('/:id/uptime', async (req, res) => {
 
         if (incErr) throw incErr;
 
-        // Build a map of day → total downtime minutes
-        const MINUTES_PER_DAY = 1440;
-        const now = new Date();
-        const downtimeByDay = {};
+        // Check-outcome series first (honest: missing coverage = null), the
+        // incident-derived series as fallback for domains older than their
+        // data. The status page answers from the same math.
+        const { data: checks, error: checkErr } = await req.userClient
+            .from('check_results')
+            .select('status, response_ms, checked_at')
+            .eq('domain_id', id)
+            .gte('checked_at', since.toISOString())
+            .order('checked_at', { ascending: true });
+        if (checkErr) throw checkErr;
 
-        for (const inc of incidents || []) {
-            const start = new Date(inc.created_at);
-            const end = inc.resolved_at ? new Date(inc.resolved_at) : now;
+        const checkDays = uptimeFromChecks(checks || [], 30);
+        const covered = checkDays.some(x => x.uptime != null);
+        const days = covered
+            ? checkDays.map(x => ({ date: x.date, uptime: x.uptime }))
+            : computeUptimeDays(incidents);
 
-            // Walk through each day the incident spans
-            let cursor = new Date(start);
-            while (cursor < end) {
-                const dayKey = cursor.toISOString().slice(0, 10);
-                const dayStart = new Date(dayKey + 'T00:00:00Z');
-                const dayEnd = new Date(dayStart);
-                dayEnd.setUTCDate(dayEnd.getUTCDate() + 1);
+        // 24h phase medians — the profiling answer ("which phase eats the
+        // check budget") comes from the series, not a language hunch.
+        const phaseMedian = (key) => {
+            const vals = (checks || [])
+                .filter(c => new Date(c.checked_at) >= new Date(Date.now() - 24 * 60 * 60 * 1000) && c[key] != null)
+                .map(c => c[key]).sort((a, b) => a - b);
+            return vals.length === 0 ? null : vals[Math.floor(vals.length / 2)];
+        };
 
-                const overlapStart = Math.max(start.getTime(), dayStart.getTime());
-                const overlapEnd = Math.min(end.getTime(), dayEnd.getTime());
-                const minutes = Math.max(0, (overlapEnd - overlapStart) / 60000);
-
-                downtimeByDay[dayKey] = (downtimeByDay[dayKey] || 0) + minutes;
-
-                cursor = dayEnd;
-            }
-        }
-
-        // Generate 30 data points
-        const days = [];
-        for (let i = 29; i >= 0; i--) {
-            const d = new Date();
-            d.setDate(d.getDate() - i);
-            const key = d.toISOString().slice(0, 10);
-            const downMinutes = Math.min(downtimeByDay[key] || 0, MINUTES_PER_DAY);
-            const uptime = Number((((MINUTES_PER_DAY - downMinutes) / MINUTES_PER_DAY) * 100).toFixed(2));
-            days.push({ date: key, uptime, downtime_minutes: Math.round(downMinutes) });
-        }
-
-        return res.status(200).json({ success: true, days });
+        return res.status(200).json({
+            success: true,
+            days,
+            source: covered ? 'checks' : 'incidents',
+            latencyByDay: latencyByDay(checks || [], 30).map(({ date, median }) => ({ date, median })),
+            phases: {
+                httpMs: phaseMedian('http_ms'),
+                sslMs: phaseMedian('ssl_ms'),
+                pageMs: phaseMedian('page_ms'),
+                hashMs: phaseMedian('hash_ms'),
+            },
+        });
     } catch (err) {
         log.error({ err, domainId: req.params.id }, 'Uptime history error');
         return res.status(500).json({

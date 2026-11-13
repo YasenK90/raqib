@@ -25,7 +25,6 @@ jest.mock('../../src/middleware/auth', () => ({
         next();
     }),
     requireRole: () => (req, res, next) => next(),
-    stampSession: jest.fn(),
     computeFingerprint: jest.fn()
 }));
 
@@ -53,14 +52,30 @@ describe('Domains API Integration', () => {
 
             requireAuth.mockImplementationOnce((req, res, next) => {
                 // The list route paginates: .select(...).order(...).range(...)
+                // and then runs an open-incidents query (.in().neq()) for the
+                // Integrity Score — the chain covers both call shapes.
+                const listRow = (row) => ({
+                    ...row,
+                    dns_baseline: null,
+                    whois_baseline: null,
+                });
+                const listData = mockData.map(listRow);
+                const resolved = { data: listData, count: listData.length, error: null };
                 const mockSelect = jest.fn().mockReturnValue({
                     order: jest.fn().mockReturnValue({
-                        range: jest.fn().mockResolvedValue({
-                            data: mockData,
-                            count: mockData.length,
-                            error: null
-                        })
-                    })
+                        range: jest.fn().mockResolvedValue(resolved),
+                        in: jest.fn().mockReturnValue({
+                            neq: jest.fn().mockResolvedValue({ data: [], error: null }),
+                        }),
+                        // The second (open-incidents) query is also a select —
+                        // a fresh from() gets its own chain via the table check
+                        // below; same-table repeats resolve empty.
+                        then: (resolve) => resolve({ data: [], error: null }),
+                    }),
+                    in: jest.fn().mockReturnValue({
+                        neq: jest.fn().mockResolvedValue({ data: [], error: null }),
+                    }),
+                    then: (resolve) => resolve({ data: [], error: null }),
                 });
                 req.userClient = { from: jest.fn().mockReturnValue({ select: mockSelect }) };
                 req.user = { id: 'usr_1' };
@@ -122,7 +137,25 @@ describe('Domains API Integration', () => {
                 });
 
                 req.userClient = {
-                    from: jest.fn(() => ({ select: mockSelectCount, insert: mockInsert }))
+                    from: jest.fn((table) => {
+                        // The create path validates the group belongs to the
+                        // workspace through the caller's own client.
+                        if (table === 'groups') {
+                            return {
+                                select: jest.fn().mockReturnValue({
+                                    eq: jest.fn().mockReturnValue({
+                                        eq: jest.fn().mockReturnValue({
+                                            maybeSingle: jest.fn().mockResolvedValue({
+                                                data: { id: 'grp_1' },
+                                                error: null
+                                            })
+                                        })
+                                    })
+                                })
+                            };
+                        }
+                        return { select: mockSelectCount, insert: mockInsert };
+                    })
                 };
                 next();
             });
@@ -241,10 +274,21 @@ describe('Domains API Integration', () => {
                 next();
             });
 
-            const res = await request(app).delete('/api/domains/123');
+            const res = await request(app).delete('/api/domains/d1dc36aa-4d47-4e21-a1a4-93d1f1473b4c');
             expect(res.status).toBe(200);
             expect(res.body.success).toBe(true);
             expect(res.body.message).toBe('Domain removed.');
+        });
+
+        it('answers 404, not 500, for a malformed id', async () => {
+            requireAuth.mockImplementationOnce((req, res, next) => {
+                req.userClient = { from: jest.fn() };
+                next();
+            });
+
+            const res = await request(app).delete('/api/domains/not-a-uuid');
+            expect(res.status).toBe(404);
+            expect(res.body.error).toBe('DomainNotFound');
         });
     });
 });

@@ -1,5 +1,11 @@
 const request = require('supertest');
 const app = require('../../server');
+jest.mock('../../src/config/redis', () => ({
+    incr: jest.fn().mockResolvedValue(1),
+    expire: jest.fn().mockResolvedValue(1),
+    del: jest.fn().mockResolvedValue(1),
+}));
+
 const { supabaseAdmin, supabaseAuth } = require('../../src/config/supabase');
 
 // Two clients, two roles: routes sign in through `supabaseAuth` (anon key) and
@@ -22,7 +28,14 @@ jest.mock('../../src/config/supabase', () => ({
             signInWithPassword: jest.fn()
         }
     },
-    createUserClient: jest.fn()
+    createUserClient: jest.fn(() => ({
+        auth: {
+            getUser: jest.fn().mockResolvedValue({
+                data: { user: { id: 'usr_1', email: 'owner@acme.example', email_confirmed_at: '2026-10-01T00:00:00Z' } },
+                error: null
+            }),
+        },
+    }))
 }));
 
 // Mock rate limiter so we don't get blocked during tests
@@ -34,6 +47,14 @@ jest.mock('../../src/middleware/rateLimiter', () => ({
 // through memberships, so both routes end at .single() on a membership row that
 // embeds its workspace. This builds that chain for either call shape:
 // signup uses .select().eq().eq().single(), login uses .select().eq().limit().single().
+function mockProfilesQuery() {
+    const chain = {};
+    chain.select = jest.fn(() => chain);
+    chain.eq = jest.fn(() => chain);
+    chain.single = jest.fn().mockResolvedValue({ data: { locale: 'en' }, error: null });
+    return chain;
+}
+
 function mockMembershipQuery(workspace) {
     const single = jest.fn().mockResolvedValue({
         data: { workspace_id: workspace.id, role: 'owner', workspace },
@@ -136,10 +157,22 @@ describe('Auth API Integration', () => {
     });
 
     describe('POST /api/auth/logout', () => {
-        it('clears the session cookie', async () => {
-            const res = await request(app).post('/api/auth/logout');
+        it('revokes the caller\u2019s session server-side', async () => {
+            const signOut = jest.fn().mockResolvedValue({ error: null });
+            supabaseAdmin.auth.admin.signOut = signOut;
+
+            const res = await request(app)
+                .post('/api/auth/logout')
+                .set('Authorization', 'Bearer acc_token');
+
             expect(res.status).toBe(200);
             expect(res.body.success).toBe(true);
+            expect(signOut).toHaveBeenCalledWith('acc_token');
+        });
+
+        it('401s without a token', async () => {
+            const res = await request(app).post('/api/auth/logout');
+            expect(res.status).toBe(401);
         });
     });
 });

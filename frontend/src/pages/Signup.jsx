@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useLocale } from '../contexts/LocaleContext';
 import { AuthShell } from '@/components/ui/auth-shell';
@@ -24,7 +24,7 @@ const GoogleIcon = () => (
 // Logic preserved verbatim from Signup.jsx.legacy.
 
 export const Signup = () => {
-  const [searchParams] = useSearchParams();
+  const [justSignedUp, setJustSignedUp] = useState(false);
   const [workspaceName, setWorkspaceName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -33,9 +33,7 @@ export const Signup = () => {
 
   const { signup, loginWithGoogle } = useAuth();
   const { t } = useLocale();
-  const navigate = useNavigate();
 
-  const redirectTo = searchParams.get('redirect') || '/dashboard';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -46,7 +44,9 @@ export const Signup = () => {
     setIsLoading(true);
     try {
       await signup(email, password, workspaceName);
-      navigate(redirectTo);
+      // Email verification is enforced: no session yet — show the notice
+      // instead of navigating into an authenticated area.
+      setJustSignedUp(true);
     } catch (err) {
       setError(err.message || t('auth.signupFailed'));
     } finally {
@@ -64,6 +64,22 @@ export const Signup = () => {
       setIsLoading(false);
     }
   };
+
+  if (justSignedUp) {
+    return (
+      <AuthShell
+        kicker={t('auth.kicker.enlist')}
+        title={t('auth.verifyEmail.title')}
+        sub={t('auth.verifyEmail.body', { email })}
+      >
+        <div className="space-y-4">
+          <Link to="/login" className="block">
+            <Button size="lg" className="w-full">{t('auth.goToLogin')}</Button>
+          </Link>
+        </div>
+      </AuthShell>
+    );
+  }
 
   return (
     <AuthShell

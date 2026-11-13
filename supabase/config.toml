@@ -63,7 +63,7 @@ enable_signup = true
 double_confirm_changes = true
 # Disabled so seeded/local signups are usable immediately without clicking a
 # confirmation link. The seed also sets email_confirm: true explicitly.
-enable_confirmations = false
+enable_confirmations = true
 
 [auth.external.google]
 enabled = false

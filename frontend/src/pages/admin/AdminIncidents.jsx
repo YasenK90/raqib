@@ -1,8 +1,11 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { api } from '../../lib/api';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { qk, currentWs } from '../../lib/queryClient';
 import { useLocale } from '../../contexts/LocaleContext';
+import { formatDateTime } from '../../lib/format';
 import { PageHeader } from '@/components/ui/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -31,33 +34,24 @@ function typeVariant(type) {
 }
 
 export const AdminIncidents = () => {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const { isAdmin } = useAuth();
-  const [incidents, setIncidents] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [pagination, setPagination] = useState(null);
   const [filters, setFilters] = useState({ page: 1, type: '', severity: '' });
 
-  const fetchIncidents = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
+  const ws = currentWs();
+  const { data, isPending, error } = useQuery({
+    queryKey: qk.adminIncidents(ws, filters),
+    queryFn: () => {
       const params = { page: filters.page, limit: 25 };
       if (filters.type) params.type = filters.type;
       if (filters.severity) params.severity = filters.severity;
-      const data = await api.admin.incidents(params);
-      setIncidents(data.incidents || []);
-      setPagination(data.pagination);
-    } catch (err) {
-      console.error(err);
-      setError(t('admin.loadIncidentsFailed'));
-    } finally {
-      setLoading(false);
-    }
-  }, [filters, t]);
-
-  useEffect(() => { fetchIncidents(); }, [fetchIncidents]);
+      return api.admin.incidents(params);
+    },
+    placeholderData: keepPreviousData,
+  });
+  const loading = isPending;
+  const incidents = data?.incidents || [];
+  const pagination = data?.pagination || null;
 
   if (!isAdmin) {
     return (
@@ -77,7 +71,7 @@ export const AdminIncidents = () => {
       header: t('incidents.timestamp'),
       render: (inc) => (
         <span className="whitespace-nowrap font-mono text-[0.8rem] text-muted-foreground">
-          {new Date(inc.created_at).toLocaleString()}
+          {formatDateTime(inc.created_at, locale)}
         </span>
       ),
     },
@@ -164,7 +158,7 @@ export const AdminIncidents = () => {
           </Select>
         </div>
         <p className="ms-auto font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
-          Showing {incidents.length} of {pagination?.total || 0} incidents
+          {t('common.showingOf', { shown: incidents.length, total: pagination?.total || 0, unit: t('incidents.unit.other') })}
         </p>
       </div>
 
@@ -172,7 +166,7 @@ export const AdminIncidents = () => {
         columns={columns}
         rows={incidents}
         loading={loading}
-        error={error}
+        error={error ? t('admin.loadIncidentsFailed') : null}
         rowKey="id"
         emptyState={{
           icon: AlertTriangle,
@@ -193,7 +187,7 @@ export const AdminIncidents = () => {
             {t('common.previous')}
           </Button>
           <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
-            Page {pagination.page} of {pagination.totalPages}
+            {t('common.pageOf', { page: pagination.page, pages: pagination.totalPages })}
           </span>
           <Button
             variant="secondary"

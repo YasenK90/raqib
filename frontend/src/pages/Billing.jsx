@@ -1,10 +1,13 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, Crown, Minus, Shield, Zap } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../lib/api';
+import { useQuery } from '@tanstack/react-query';
+import { qk, currentWs } from '../lib/queryClient';
 import { useLocale } from '../contexts/LocaleContext';
-import { cn } from '@/lib/utils';
+import { formatDate } from '../lib/format';
+import { cn, isCheckoutUrl } from '@/lib/utils';
 import { PageHeader } from '@/components/ui/page-header';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -71,6 +74,14 @@ const STATUS_BADGE = {
 
 const TIER_ORDER = ['starter', 'professional', 'enterprise'];
 
+// Same vocabulary the Invoices page maps — one status vocabulary everywhere.
+const INVOICE_STATUS_KEYS = {
+  paid: 'invoices.status.paid',
+  pending: 'invoices.status.pending',
+  void: 'invoices.status.void',
+  failed: 'invoices.status.failed',
+};
+
 function tierIndex(tier) {
   return TIER_ORDER.indexOf(tier);
 }
@@ -85,7 +96,7 @@ function formatAmount(amount, currency = 'USD') {
 }
 
 /* ── Plan tier card (lives in DossierGrid) ── */
-function PlanCell({ plan, currentTier, subscriptionStatus, cancelAtPeriodEnd, onAction }) {
+function PlanCell({ plan, currentTier, subscriptionStatus, cancelAtPeriodEnd, billingCycle, onAction }) {
   const { t } = useLocale();
   const tier = plan.tier;
   const idx = tierIndex(tier);
@@ -121,11 +132,11 @@ function PlanCell({ plan, currentTier, subscriptionStatus, cancelAtPeriodEnd, on
 
       <div className="flex items-baseline gap-1">
         <span className="font-mono text-3xl font-medium text-foreground">
-          {plan.price === 0 ? 'Free' : `$${plan.price}`}
+          {plan.price === 0 ? t('billing.free') : `$${billingCycle === 'annual' ? plan.annual_price : plan.price}`}
         </span>
         {plan.price > 0 && (
           <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-button) text-muted-foreground">
-            {t('billing.perMonth')}
+            {billingCycle === 'annual' ? t('billing.perYear') : t('billing.perMonth')}
           </span>
         )}
       </div>
@@ -162,38 +173,33 @@ function PlanCell({ plan, currentTier, subscriptionStatus, cancelAtPeriodEnd, on
 export const Billing = () => {
   const { workspace, refreshProfile } = useAuth();
 
-  const { t } = useLocale();
-  const [plans, setPlans] = useState(null);
-  const [billing, setBilling] = useState(null);
-  const [invoices, setInvoices] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
+  const { t, locale } = useLocale();
   const [modal, setModal] = useState({ open: false, type: null, tier: null });
+  const [billingCycle, setBillingCycle] = useState('monthly');
   const [actionLoading, setActionLoading] = useState(false);
   const [actionError, setActionError] = useState('');
 
   const [cancelLoading, setCancelLoading] = useState(false);
+  const [mutationError, setMutationError] = useState('');
 
-  const fetchBillingData = useCallback(async () => {
-    try {
-      setLoading(true);
+  // Namespaced: load errors come from the hook, cancel/reactivate failures
+  // from mutationError (they outlive the fetch and must not clear on refetch).
+  const ws = currentWs();
+  const { data, isPending, error: loadError, refetch: fetchBillingData } = useQuery({
+    queryKey: qk.billing(ws),
+    queryFn: async () => {
       const [plansRes, currentRes, invoicesRes] = await Promise.all([
         api.billing.plans(),
         api.billing.current(),
         api.billing.invoices({ page: 1, limit: 10 }),
       ]);
-      setPlans(plansRes.plans);
-      setBilling(currentRes.billing);
-      setInvoices(invoicesRes.invoices || []);
-    } catch {
-      setError(t('billing.loadFailed'));
-    } finally {
-      setLoading(false);
-    }
-  }, [t]);
-
-  useEffect(() => { fetchBillingData(); }, [fetchBillingData]);
+      return { plans: plansRes.plans, billing: currentRes.billing, invoices: invoicesRes.invoices || [] };
+    },
+  });
+  const loading = isPending;
+  const plans = data?.plans || null;
+  const billing = data?.billing || null;
+  const invoices = data?.invoices || [];
 
   const handlePlanAction = (tier, type) => {
     setActionError('');
@@ -204,29 +210,36 @@ export const Billing = () => {
     setActionLoading(true);
     setActionError('');
     try {
-      const res = await api.billing.checkout({ target_tier: modal.tier });
+      const res = await api.billing.checkout({ target_tier: modal.tier, billing_cycle: billingCycle });
 
       if (res.checkout_url) {
-        window.location.href = res.checkout_url;
+        if (isCheckoutUrl(res.checkout_url)) {
+          window.location.href = res.checkout_url;
+        } else {
+          toast.error(t('billing.checkoutFailed'));
+        }
         return;
       }
 
       if (res.downgrade_scheduled) {
         setModal({ open: false, type: null, tier: null });
         toast.success(t('billing.downgradeScheduled'), {
-          description: `Your plan changes at the end of the current period.`,
+          description: t('billing.downgradeAtPeriodEnd'),
         });
         await fetchBillingData();
         await refreshProfile();
       }
     } catch (err) {
-      setActionError(err.message || 'Something went wrong. Please try again.');
+      setActionError(err.message || t('billing.somethingWentWrong'));
     } finally {
       setActionLoading(false);
     }
   };
 
+  const [confirmCancel, setConfirmCancel] = useState(false);
+
   const handleCancel = async () => {
+    setConfirmCancel(false);
     setCancelLoading(true);
     try {
       await api.billing.cancel();
@@ -234,7 +247,7 @@ export const Billing = () => {
       await fetchBillingData();
       await refreshProfile();
     } catch (err) {
-      setError(err.message || t('billing.cancelFailed'));
+      setMutationError(err.message || t('billing.cancelFailed'));
     } finally {
       setCancelLoading(false);
     }
@@ -248,7 +261,7 @@ export const Billing = () => {
       await fetchBillingData();
       await refreshProfile();
     } catch (err) {
-      setError(err.message || t('billing.reactivateFailed'));
+      setMutationError(err.message || t('billing.reactivateFailed'));
     } finally {
       setCancelLoading(false);
     }
@@ -273,7 +286,7 @@ export const Billing = () => {
   const status = billing?.subscription_status || workspace?.subscription_status || 'trialing';
   const statusBadge = STATUS_BADGE[status] || STATUS_BADGE.trialing;
   const periodEnd = billing?.current_period_end
-    ? new Date(billing.current_period_end).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
+    ? formatDate(billing.current_period_end, locale, { month: 'long' })
     : null;
   const pendingDowngrade = billing?.pending_plan_tier;
   const cancelAtPeriodEnd = billing?.cancel_at_period_end;
@@ -290,7 +303,7 @@ export const Billing = () => {
       header: t('invoices.date'),
       render: (inv) => (
         <span className="whitespace-nowrap font-mono text-[0.8rem] text-muted-foreground">
-          {new Date(inv.paid_at || inv.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+          {formatDate(inv.paid_at || inv.created_at, locale)}
         </span>
       ),
     },
@@ -314,7 +327,7 @@ export const Billing = () => {
       header: t('common.status'),
       render: (inv) => {
         const map = { paid: 'success', pending: 'warning', void: 'pending', failed: 'down' };
-        return <Badge variant={map[inv.status] || 'pending'}>{inv.status}</Badge>;
+        return <Badge variant={map[inv.status] || 'pending'}>{t(INVOICE_STATUS_KEYS[inv.status] || 'billing.status.current')}</Badge>;
       },
     },
   ];
@@ -327,10 +340,10 @@ export const Billing = () => {
         sub={t('billing.subtitle')}
       />
 
-      {error && (
+      {(loadError || mutationError) && (
         <Alert variant="destructive">
           <AlertTitle>{t('common.error')}</AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription>{mutationError || t('billing.loadFailed')}</AlertDescription>
         </Alert>
       )}
 
@@ -367,21 +380,44 @@ export const Billing = () => {
               </Badge>
             )}
 
+            {status === 'past_due' && (
+              <div className="ms-auto flex items-center gap-2">
+                <span className="text-[0.8rem] text-status-down">{t('billing.pastDueHelp')}</span>
+                <Button
+                  size="sm"
+                  onClick={() => handlePlanAction(currentTier, 'upgrade')}
+                  disabled={actionLoading}
+                >
+                  {t('billing.retryPayment')}
+                </Button>
+              </div>
+            )}
+
             {status === 'active' && currentTier !== 'starter' && (
               <div className="ms-auto">
                 {cancelAtPeriodEnd ? (
                   <Button variant="outline" size="sm" onClick={handleReactivate} disabled={cancelLoading}>
                     {cancelLoading ? t('billing.working') : t('billing.reactivateSubscription')}
                   </Button>
+                ) : confirmCancel ? (
+                  <div className="flex items-center gap-2">
+                    <span className="text-[0.8rem] text-muted-foreground">{t('billing.cancelConfirm')}</span>
+                    <Button variant="ghost" size="sm" onClick={handleCancel} disabled={cancelLoading} className="hover:text-destructive">
+                      {cancelLoading ? t('billing.working') : t('billing.cancelConfirmYes')}
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => setConfirmCancel(false)} disabled={cancelLoading}>
+                      {t('common.cancel')}
+                    </Button>
+                  </div>
                 ) : (
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={handleCancel}
+                    onClick={() => setConfirmCancel(true)}
                     disabled={cancelLoading}
                     className="hover:text-destructive"
                   >
-                    {cancelLoading ? t('billing.working') : t('billing.cancelSubscription')}
+                    {t('billing.cancelSubscription')}
                   </Button>
                 )}
               </div>
@@ -389,6 +425,28 @@ export const Billing = () => {
           </div>
         </CardContent>
       </Card>
+
+      {/* Billing cycle toggle — paid plans only */}
+      <div className="flex items-center gap-2" role="radiogroup" aria-label={t('billing.cycleToggle')}>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={billingCycle === 'monthly'}
+          onClick={() => setBillingCycle('monthly')}
+          className={`rounded-[2px] px-4 py-2 font-mono text-[0.6875rem] uppercase tracking-(--tracking-button) ${billingCycle === 'monthly' ? 'bg-primary text-primary-foreground' : 'border border-border text-muted-foreground'}`}
+        >
+          {t('billing.cycleMonthly')}
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={billingCycle === 'annual'}
+          onClick={() => setBillingCycle('annual')}
+          className={`rounded-[2px] px-4 py-2 font-mono text-[0.6875rem] uppercase tracking-(--tracking-button) ${billingCycle === 'annual' ? 'bg-primary text-primary-foreground' : 'border border-border text-muted-foreground'}`}
+        >
+          {t('billing.cycleAnnual')}
+        </button>
+      </div>
 
       {/* Plan tiers — 3-cell dossier grid */}
       <DossierGrid cols="md:grid-cols-3">
@@ -399,6 +457,7 @@ export const Billing = () => {
             currentTier={currentTier}
             subscriptionStatus={status}
             cancelAtPeriodEnd={cancelAtPeriodEnd}
+            billingCycle={billingCycle}
             onAction={handlePlanAction}
           />
         ))}
@@ -447,7 +506,7 @@ export const Billing = () => {
           <ul className="space-y-2 text-sm">
             <li className="flex items-center gap-2">
               <Check className="h-3.5 w-3.5 text-status-healthy" aria-hidden="true" />
-              <span>Up to {modalPlan?.max_domains} monitored domains</span>
+              <span>{t('billing.upToDomains', { n: modalPlan?.max_domains })}</span>
             </li>
             {modalPlan?.whatsapp_alerts && (
               <li className="flex items-center gap-2">
@@ -463,7 +522,7 @@ export const Billing = () => {
             )}
           </ul>
           <p className="text-sm text-muted-foreground">
-            Your card will be charged immediately. You can cancel anytime.
+            {t('billing.chargedImmediately')}
           </p>
           <DialogFooter>
             <Button
@@ -474,7 +533,7 @@ export const Billing = () => {
               {t('common.cancel')}
             </Button>
             <Button onClick={confirmAction} disabled={actionLoading}>
-              {actionLoading ? 'Working…' : modalPlan ? `Pay $${modalPlan.price}/mo` : 'Confirm'}
+              {actionLoading ? t('billing.working') : modalPlan ? t('billing.payNow', { amount: (modalPlan.price / (billingCycle === 'annual' ? 12 : 1)).toFixed(0), cycle: billingCycle === 'annual' ? '/yr' : '/mo' }) : t('billing.confirm')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -522,7 +581,7 @@ export const Billing = () => {
               {t('common.cancel')}
             </Button>
             <Button variant="destructive" onClick={confirmAction} disabled={actionLoading}>
-              {actionLoading ? 'Working…' : 'Schedule downgrade'}
+              {actionLoading ? t('common.working') : t('billing.scheduleDowngrade')}
             </Button>
           </DialogFooter>
         </DialogContent>

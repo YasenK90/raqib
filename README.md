@@ -19,6 +19,15 @@ windows, quiet hours, severity thresholds and per-domain overrides.
 
 For a full feature inventory and the current gap list, see [CURRENT_STATE.md](CURRENT_STATE.md).
 
+## Public API
+
+The monitoring data is available read-only via workspace API keys
+(`Authorization: Bearer sk_live_…`) at `/api/v1/*` — domains with 30-day
+uptime and integrity scores, incident history, and the OpenAPI spec at
+`/api/v1/openapi.json`. Outbound alert webhooks are HMAC-signed
+(`X-Sentinel-Signature`). See [docs/API.md](docs/API.md) for the full
+reference; the security posture lives in [THREAT_MODEL.md](THREAT_MODEL.md).
+
 ## Tech Stack
 
 - **Runtime**: Node.js ≥ 22
@@ -235,8 +244,7 @@ defacement-monitor/
 
 ## Testing
 
-Backend: `npm test` runs 26 suites (unit, integration, security) — **338 tests, all
-passing**. Redis and Supabase are mocked, so no live services are required.
+Backend: `npm test` runs 34 suites (unit, integration, security) — **406 tests, all passing**. Frontend: `npm test` runs 26 Vitest suites — **112 tests, all passing** — plus a CI verification pass that loads the built app in headless Chromium under the production CSP (`npm run verify:csp`). Redis and Supabase are mocked, so no live services are required.
 
 Frontend: `cd frontend && npm test` runs 14 Vitest suites (**69 tests, all passing**) —
 locale context, catalog parity, bidi/RTL behaviour, font loading, typography policy, the

@@ -12,6 +12,11 @@ const transporter = nodemailer.createTransport({
     host: process.env.SMTP_HOST,
     port: parseInt(process.env.SMTP_PORT, 10) || 587,
     secure: false,
+    // A wedged SMTP server must cost a send attempt, not stall the dispatch
+    // loop that runs on the worker's event loop.
+    connectionTimeout: parseInt(process.env.SMTP_CONNECTION_TIMEOUT_MS, 10) || 10000,
+    greetingTimeout: parseInt(process.env.SMTP_GREETING_TIMEOUT_MS, 10) || 10000,
+    socketTimeout: parseInt(process.env.SMTP_SOCKET_TIMEOUT_MS, 10) || 20000,
     auth: {
         user: process.env.SMTP_USER,
         pass: process.env.SMTP_PASS
@@ -29,6 +34,10 @@ const TYPE_KEYS = {
     defacement: 'alerts.type.defacement',
     ssl_expiry: 'alerts.type.sslExpiry',
     ssl_warning: 'alerts.type.sslWarning',
+    dns_change: 'alerts.type.dnsChange',
+    domain_expiry: 'alerts.type.domainExpiry',
+    whois_change: 'alerts.type.whoisChange',
+    vulnerable_stack: 'alerts.type.vulnerableStack',
 };
 
 const SEVERITY_KEYS = {
@@ -60,7 +69,25 @@ const SEVERITY_COLORS = {
  * @param {Object} domain     — { domainId, url }
  * @param {Object} incident   — { type, severity, details, screenshot_url }
  */
-async function sendIncidentEmail(workspace, domain, incident) {
+/**
+ * @param {Object} workspace  — { id, name, email, locale }
+ * @param {Object} domain     — { domainId, url }
+ * @param {Object} incident   — { type, severity, details }
+ * @param {{ unsubscribeUrl?: string }} [opts] — per-recipient footer link;
+ *   status-page subscriber copies carry it, workspace copies don't
+ */
+/**
+ * A minimal plain-text alternative part. HTML-only mail scores worse with
+ * spam filters and is unreadable in text-only clients.
+ */
+function buildPlainText(subject, detailLine, domainUrl, timestamp) {
+    const lines = [subject];
+    if (detailLine) lines.push(detailLine);
+    lines.push(`${domainUrl} — ${timestamp}`);
+    return lines.join('\n');
+}
+
+async function sendIncidentEmail(workspace, domain, incident, opts = {}) {
     if (!workspace.email) {
         log.warn({ workspaceId: workspace.id }, 'No email on workspace, skipping incident email');
         return;
@@ -84,6 +111,12 @@ async function sendIncidentEmail(workspace, domain, incident) {
         timeZone: 'Asia/Dubai'
     });
     const dashboardUrl = `${FRONTEND_URL}/domains/${domain.domainId}`;
+
+    // An escalation re-send carries its level in details — the operator must
+    // be able to tell a first alert from a third one at a glance.
+    const escalationNote = incident.details?.escalation_level > 0
+        ? tr('alerts.email.escalation', { level: incident.details.escalation_level })
+        : '';
 
     // Build detail line based on incident type
     let detailLine = '';
@@ -127,6 +160,10 @@ async function sendIncidentEmail(workspace, domain, incident) {
             <p style="margin:0 0 24px;color:#64748b;font-size:14px;">
               ${tr('alerts.email.intro')}
             </p>
+            ${escalationNote ? `
+            <p style="margin:0 0 24px;padding:10px 14px;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;color:#b91c1c;font-size:13px;font-weight:600;">
+              ⚠ ${escalationNote}
+            </p>` : ''}
 
             <table width="100%" cellpadding="0" cellspacing="0" dir="${dir}" style="margin-bottom:24px;">
               <tr>
@@ -180,6 +217,7 @@ async function sendIncidentEmail(workspace, domain, incident) {
           <td align="${align}" style="padding:16px 32px;background:#f8fafc;border-top:1px solid #e2e8f0;">
             <p style="margin:0;color:#94a3b8;font-size:11px;">
               ${tr('alerts.email.footer', { workspace: workspace.name })}
+              ${opts.unsubscribeUrl ? `<br><a href="${opts.unsubscribeUrl}" style="color:#94a3b8;">${tr('alerts.email.unsubscribe')}</a>` : ''}
             </p>
           </td>
         </tr>
@@ -190,6 +228,15 @@ async function sendIncidentEmail(workspace, domain, incident) {
 </body>
 </html>`;
 
+    // Deliverability: a plain-text part (HTML-only mail scores worse) and,
+    // when the recipient is a status-page subscriber with a signed link,
+    // RFC 8058 one-click List-Unsubscribe headers — Gmail's bulk-sender
+    // requirements make both effectively mandatory.
+    const headers = opts.unsubscribeUrl ? {
+        'List-Unsubscribe': `<${opts.unsubscribeUrl}>`,
+        'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    } : undefined;
+
     await transporter.sendMail({
         from: SMTP_FROM,
         to: workspace.email,
@@ -199,10 +246,12 @@ async function sendIncidentEmail(workspace, domain, incident) {
             domain: domain.url,
         }),
         html,
+        text: buildPlainText(`${severityLabel} — ${typeLabel}`, detailLine, domain.url, timestamp),
+        headers,
     });
 
     log.info(
-        { to: workspace.email, type: incident.type, domain: domain.url, locale },
+        { to: workspace.email, type: incident.type, domain: domain.url, locale, unsubscribeHeaders: !!headers },
         'Incident email sent'
     );
 }
@@ -225,7 +274,10 @@ async function sendIncidentEmail(workspace, domain, incident) {
  * @param {Object} domain     — { domainId, url }
  * @param {Object} recovery   — { type }
  */
-async function sendRecoveryEmail(workspace, domain, recovery) {
+/**
+ * @param {{ unsubscribeUrl?: string }} [opts] — per-recipient footer link
+ */
+async function sendRecoveryEmail(workspace, domain, recovery, opts = {}) {
     if (!workspace.email) {
         log.warn({ workspaceId: workspace.id }, 'No email on workspace, skipping recovery email');
         return;
@@ -295,6 +347,7 @@ async function sendRecoveryEmail(workspace, domain, recovery) {
           <td align="${align}" style="padding:16px 32px;background:#f8fafc;border-top:1px solid #e2e8f0;">
             <p style="margin:0;color:#94a3b8;font-size:11px;">
               ${tr('alerts.email.footer', { workspace: workspace.name })}
+              ${opts.unsubscribeUrl ? `<br><a href="${opts.unsubscribeUrl}" style="color:#94a3b8;">${tr('alerts.email.unsubscribe')}</a>` : ''}
             </p>
           </td>
         </tr>
@@ -310,6 +363,7 @@ async function sendRecoveryEmail(workspace, domain, recovery) {
         to: workspace.email,
         subject: tr('alerts.email.resolved.subject', { type: typeLabel, domain: domain.url }),
         html,
+        text: buildPlainText(tr('alerts.email.resolved.subject', { type: typeLabel, domain: domain.url }), '', domain.url, timestamp),
     });
 
     log.info(

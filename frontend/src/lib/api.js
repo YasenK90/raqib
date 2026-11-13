@@ -30,6 +30,16 @@ async function fetchApi(endpoint, options = {}) {
         headers,
     });
 
+    // Binary downloads (CSV/PDF exports) come back as a Blob; everything
+    // else is JSON. Both paths fail with the server's message when !ok.
+    if (options.responseType === 'blob') {
+        if (!response.ok) {
+            const data = await response.json().catch(() => ({}));
+            throw new Error(data.message || data.error || 'API request failed');
+        }
+        return response.blob();
+    }
+
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
@@ -106,6 +116,11 @@ export const api = {
             const query = new URLSearchParams(params).toString();
             return fetchApi(`/incidents?${query}`);
         },
+        // Server-rendered CSV (same filters as list, capped server-side).
+        exportCsv: (params) => {
+            const query = new URLSearchParams(params).toString();
+            return fetchApi(`/incidents/export?${query}`, { responseType: 'blob' });
+        },
         acknowledge: (id) => fetchApi(`/incidents/${id}/acknowledge`, { method: 'POST' }),
         // resolution: 'accepted' (page legitimately changed — promotes the flagged
         // state to the new baseline) or 'false_positive' (detector was wrong —
@@ -133,13 +148,53 @@ export const api = {
     notifications: {
         list: () => fetchApi('/notifications'),
         markRead: () => fetchApi('/notifications/read', { method: 'PUT' }),
+        markOneRead: (id) => fetchApi('/notifications/read', { method: 'PUT', body: JSON.stringify({ id }) }),
+    },
+
+    // Public status pages (unauthenticated) + the Settings editor surface
+    publicStatus: (slug) => fetchApi(`/public/status/${encodeURIComponent(slug)}`),
+    auditLogs: (params) => {
+        const query = new URLSearchParams(params).toString();
+        return fetchApi(`/audit-logs?${query}`);
+    },
+    publicStatusByHost: (hostname) => fetchApi(`/public/status/by-host/${encodeURIComponent(hostname)}`),
+    statusPage: {
+        get: () => fetchApi('/status-page'),
+        update: (data) => fetchApi('/status-page', { method: 'PUT', body: JSON.stringify(data) }),
+        verifyDomain: () => fetchApi('/status-page/custom-domain/verify', { method: 'POST' }),
+        deleteSubscriber: (id) => fetchApi(`/status-page/subscribers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+        resendConfirmation: (id) => fetchApi(`/status-page/subscribers/${encodeURIComponent(id)}/resend`, { method: 'POST' }),
+    },
+
+    // Workspace API keys (public API credentials)
+    keys: {
+        list: () => fetchApi('/keys'),
+        create: (data) => fetchApi('/keys', { method: 'POST', body: JSON.stringify(data) }),
+        revoke: (id) => fetchApi(`/keys/${id}`, { method: 'DELETE' }),
+    },
+
+    // On-call schedule (one weekly rotation per workspace)
+    oncall: {
+        get: () => fetchApi('/oncall'),
+        update: (data) => fetchApi('/oncall', { method: 'PUT', body: JSON.stringify(data) }),
+    },
+
+    // Heartbeats (cron monitoring for the customer's own jobs)
+    heartbeats: {
+        list: () => fetchApi('/heartbeats'),
+        create: (data) => fetchApi('/heartbeats', { method: 'POST', body: JSON.stringify(data) }),
+        update: (id, data) => fetchApi(`/heartbeats/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+        remove: (id) => fetchApi(`/heartbeats/${id}`, { method: 'DELETE' }),
     },
 
     // Admin
     admin: {
         stats: () => fetchApi('/admin/stats'),
         workspaces: {
-            list: () => fetchApi('/admin/workspaces'),
+            list: (params = {}) => {
+                const query = new URLSearchParams(params).toString();
+                return fetchApi(`/admin/workspaces${query ? `?${query}` : ''}`);
+            },
             get: (id) => fetchApi(`/admin/workspaces/${id}`),
             update: (id, data) => fetchApi(`/admin/workspaces/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
         },

@@ -1,3 +1,4 @@
+import { useContext } from "react"
 import {
   CircleCheck,
   Info,
@@ -6,17 +7,21 @@ import {
   TriangleAlert,
 } from "lucide-react"
 import { Toaster as Sonner } from "sonner"
+import { ThemeContext } from "@/contexts/ThemeContext"
 
 // DOSSIER RESTYLE (see DO-NOT-REGENERATE.md): rounded-none, mono title,
 // popover surface, left-rule accent per variant via border-l classes.
-// NOTE: this app has no next-themes — dark dossier theme is the only theme,
-// so we hardcode theme="dark" and drop the next-themes dependency.
+// Theme follows ThemeContext — sonner's own surfaces read CSS tokens, but its
+// theme prop drives the toast's built-in contrast class, so it must track.
 const Toaster = ({
   ...props
 }) => {
+  // Tolerant read: a ui primitive must render without the provider (component
+  // tests, edge cases) — pages get the throwing useTheme() instead.
+  const { theme } = useContext(ThemeContext) ?? { theme: 'dark' };
   return (
     <Sonner
-      theme="dark"
+      theme={theme}
       className="toaster group"
       icons={{
         success: <CircleCheck className="h-4 w-4 text-status-healthy" />,

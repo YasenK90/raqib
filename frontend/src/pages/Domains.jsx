@@ -1,8 +1,11 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Plus, Trash2, Globe } from 'lucide-react';
 import { api } from '../lib/api';
+import { useQuery } from '@tanstack/react-query';
+import { queryClient, qk, currentWs } from '../lib/queryClient';
 import { useLocale } from '../contexts/LocaleContext';
+import { formatDateTime } from '../lib/format';
 import { PageHeader } from '@/components/ui/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -50,12 +53,8 @@ function statusBadge(status) {
 }
 
 export const Domains = () => {
-  const { t, plural } = useLocale();
+  const { t, plural, locale } = useLocale();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [domains, setDomains] = useState([]);
-  const [groups, setGroups] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
   // ?add=1 opens the form on arrival, so the onboarding CTAs on the Dashboard
   // land a new user in the add-domain form instead of on a page with another
   // button to find. The param is consumed immediately: it should not survive a
@@ -64,6 +63,11 @@ export const Domains = () => {
   const [newUrl, setNewUrl] = useState('');
   const [newGroupId, setNewGroupId] = useState('');
   const [addError, setAddError] = useState('');
+  // Pending flags: a double-click must not create a domain twice or fire two
+  // DELETEs, and the confirm dialog names the consequence before it happens.
+  const [submitting, setSubmitting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(null);
 
   useEffect(() => {
     if (searchParams.get('add') === '1') {
@@ -73,29 +77,32 @@ export const Domains = () => {
     }
   }, [searchParams, setSearchParams]);
 
-  const fetchData = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
+  // Errors arrive raw from the hook and the catalog key is applied at render —
+  // a language switch re-renders without a re-fetch.
+  const ws = currentWs();
+  const { data, isPending, error, refetch: fetchData } = useQuery({
+    queryKey: qk.domains(ws),
+    queryFn: async () => {
       const [domainsData, groupsData] = await Promise.all([
         api.domains.list(),
         api.groups.list()
       ]);
-      setDomains(domainsData.domains || []);
-      setGroups(groupsData.groups || []);
-    } catch (err) {
-      console.error('Failed to load domains', err);
-      setError(t('domains.loadFailed'));
-    } finally {
-      setLoading(false);
-    }
-  }, [t]);
-
-  useEffect(() => { fetchData(); }, [fetchData]);
+      return { domains: domainsData.domains || [], groups: groupsData.groups || [] };
+    },
+  });
+  const loading = isPending;
+  const setPageData = (updater) => queryClient.setQueryData(
+    qk.domains(ws),
+    (prev) => (typeof updater === 'function' ? updater(prev) : updater)
+  );
+  const domains = data?.domains || [];
+  const groups = data?.groups || [];
 
   const handleAddDomain = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     setAddError('');
+    setSubmitting(true);
     try {
       await api.domains.create({
         url: newUrl,
@@ -107,18 +114,24 @@ export const Domains = () => {
       toast.success(t('domains.enrolled'), { description: newUrl });
       fetchData();
     } catch (err) {
-      setAddError(err.message || 'Failed to add domain');
+      setAddError(err.message || t('domains.addFailed'));
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this domain?')) return;
+  const handleDelete = async () => {
+    if (!confirmDelete || deleting) return;
+    setDeleting(true);
     try {
-      await api.domains.delete(id);
-      setDomains(domains.filter(d => d.id !== id));
+      await api.domains.delete(confirmDelete.id);
+      setPageData(d => ({ ...d, domains: (d?.domains || []).filter(x => x.id !== confirmDelete.id) }));
       toast.success(t('domains.deleted'));
     } catch {
       toast.error(t('domains.deleteFailed'));
+    } finally {
+      setDeleting(false);
+      setConfirmDelete(null);
     }
   };
 
@@ -154,13 +167,13 @@ export const Domains = () => {
       header: t('domains.lastChecked'),
       render: (domain) => (
         <span className="whitespace-nowrap font-mono text-[0.8rem] text-muted-foreground">
-          {domain.last_checked_at ? new Date(domain.last_checked_at).toLocaleString() : t('domains.never')}
+          {domain.last_checked_at ? formatDateTime(domain.last_checked_at, locale) : t('domains.never')}
         </span>
       ),
     },
     {
       key: 'actions',
-      header: 'Actions',
+      header: t('common.actions'),
       className: 'text-end',
       render: (domain) => (
         <div className="flex items-center justify-end gap-2">
@@ -170,7 +183,7 @@ export const Domains = () => {
           <Button
             variant="ghost"
             size="icon"
-            onClick={() => handleDelete(domain.id)}
+            onClick={() => setConfirmDelete(domain)}
             aria-label={t('domains.delete')}
             className="hover:text-destructive"
           >
@@ -207,7 +220,9 @@ export const Domains = () => {
         columns={columns}
         rows={domains}
         loading={loading}
-        error={error}
+        error={error ? t('domains.loadFailed') : null}
+        onRetry={fetchData}
+        onRetryLabel={t('common.retry')}
         rowKey="id"
         emptyState={{
           icon: Globe,
@@ -260,14 +275,35 @@ export const Domains = () => {
               />
             </div>
             <DialogFooter>
-              <Button variant="secondary" type="button" onClick={() => setIsAddOpen(false)}>
+              <Button variant="secondary" type="button" onClick={() => setIsAddOpen(false)} disabled={submitting}>
                 {t('common.cancel')}
               </Button>
-              <Button type="submit">
-                {t('domains.add')}
+              <Button type="submit" disabled={submitting}>
+                {submitting ? t('common.saving') : t('domains.add')}
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete confirmation — names the consequence instead of "are you sure" */}
+      <Dialog open={!!confirmDelete} onOpenChange={(open) => { if (!open) setConfirmDelete(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t('domains.deleteConfirmTitle')}</DialogTitle>
+            <DialogDescription>
+              <span dir="ltr" className="block font-mono text-[0.8rem]">{confirmDelete?.url}</span>
+              {t('domains.deleteConfirmBody')}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="secondary" onClick={() => setConfirmDelete(null)} disabled={deleting}>
+              {t('common.cancel')}
+            </Button>
+            <Button variant="destructive" onClick={handleDelete} disabled={deleting}>
+              {deleting ? t('common.saving') : t('common.delete')}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

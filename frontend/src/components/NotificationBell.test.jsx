@@ -11,12 +11,14 @@ import { NotificationBell } from './NotificationBell';
 
 const list = vi.fn();
 const markRead = vi.fn();
+const markOneRead = vi.fn();
 
 vi.mock('../lib/api', () => ({
   api: {
     notifications: {
       list: (...a) => list(...a),
       markRead: (...a) => markRead(...a),
+      markOneRead: (...a) => markOneRead(...a),
     },
     auth: { updateProfile: vi.fn() },
   },
@@ -49,6 +51,8 @@ beforeEach(() => {
   list.mockReset();
   markRead.mockReset();
   markRead.mockResolvedValue({ success: true });
+  markOneRead.mockReset();
+  markOneRead.mockResolvedValue({ success: true });
 });
 
 afterEach(() => {
@@ -75,7 +79,7 @@ describe('NotificationBell', () => {
     expect(screen.getByRole('button', { name: /^notifications$/i })).toBeInTheDocument();
   });
 
-  it('marks notifications read when the menu is opened', async () => {
+  it('opening the menu does NOT mark everything read (per-item reads)', async () => {
     list.mockResolvedValue({ notifications: [incident], unread_count: 2 });
     const user = userEvent.setup();
     renderBell();
@@ -85,11 +89,24 @@ describe('NotificationBell', () => {
 
     await user.click(trigger);
 
-    await waitFor(() => expect(markRead).toHaveBeenCalledTimes(1));
-    // Optimistic: the dot clears without waiting for the next poll. Asserted on
-    // the dot rather than the trigger's name because Radix aria-hides the page
-    // behind an open menu, so the trigger leaves the accessibility tree.
-    expect(screen.queryByTestId('notification-unread-dot')).not.toBeInTheDocument();
+    // Opening is browsing, not reading — no bulk write fires.
+    expect(markRead).not.toHaveBeenCalled();
+    expect(markOneRead).not.toHaveBeenCalled();
+  });
+
+  it('clicking a notification marks THAT item read and navigates', async () => {
+    list.mockResolvedValue({ notifications: [incident], unread_count: 1 });
+    const user = userEvent.setup();
+    renderBell();
+
+    const trigger = await screen.findByRole('button', { name: /1 unread/i });
+    await user.click(trigger);
+
+    const item = await screen.findByRole('button', { name: /acme\.example|downtime/i });
+    await user.click(item);
+
+    await waitFor(() => expect(markOneRead).toHaveBeenCalledWith(incident.id));
+    expect(markRead).not.toHaveBeenCalled();
   });
 
   it('does not call markRead when there is nothing unread', async () => {

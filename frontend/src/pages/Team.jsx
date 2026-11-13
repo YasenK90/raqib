@@ -1,8 +1,11 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
 import { Check, Clipboard, Mail, Plus, Users } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../lib/api';
+import { useQuery } from '@tanstack/react-query';
+import { queryClient, qk, currentWs } from '../lib/queryClient';
 import { useLocale } from '../contexts/LocaleContext';
+import { formatDate } from '../lib/format';
 import { PageHeader } from '@/components/ui/page-header';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -39,7 +42,8 @@ const ROLE_BADGE = {
 };
 
 /* ── Invite dialog ── */
-function InviteDialog({ open, onClose, workspaceId, userRole, onInvited }) {
+// Named export: behavioural tests render the dialog directly.
+export function InviteDialog({ open, onClose, workspaceId, userRole, onInvited }) {
   const { t } = useLocale();
   const [email, setEmail] = useState('');
   const [role, setRole] = useState('member');
@@ -176,44 +180,43 @@ function InviteDialog({ open, onClose, workspaceId, userRole, onInvited }) {
 /* ── Team page ── */
 export function Team() {
   const { workspace, membership } = useAuth();
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
 
-  const [invitations, setInvitations] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
   const [revoking, setRevoking] = useState(null);
+  const [revokeError, setRevokeError] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
 
   const workspaceId = membership?.workspace_id || workspace?.id;
   const userRole = membership?.role || 'member';
   const canManage = userRole === 'owner' || userRole === 'admin';
 
-  const fetchInvitations = useCallback(async () => {
-    if (!workspaceId || !canManage) {
-      setLoading(false);
-      return;
-    }
-    try {
-      setError('');
+  // Namespaced: the invite form above keeps its own loading/error state.
+  // enabled replaces the fetcher's internal guard: with no workspace (or no
+  // manage rights) the query simply never runs instead of resolving null.
+  const ws = currentWs();
+  const { data: invitesData, isPending, error: loadError, refetch: refetchInvitations } = useQuery({
+    queryKey: qk.team(ws),
+    queryFn: async () => {
       const res = await api.invites.list(workspaceId);
-      setInvitations(res.invitations || []);
-    } catch {
-      setError(t('team.loadFailed'));
-    } finally {
-      setLoading(false);
-    }
-  }, [workspaceId, canManage, t]);
-
-  useEffect(() => { fetchInvitations(); }, [fetchInvitations]);
+      return res.invitations || [];
+    },
+    enabled: Boolean(workspaceId && canManage),
+  });
+  const loading = isPending;
+  const setInvitations = (updater) => queryClient.setQueryData(
+    qk.team(ws),
+    (prev) => (typeof updater === 'function' ? updater(prev) : updater)
+  );
+  const invitations = invitesData || [];
 
   const handleRevoke = async (inviteId) => {
     setRevoking(inviteId);
     try {
       await api.invites.revoke(workspaceId, inviteId);
-      setInvitations(prev => prev.filter(i => i.id !== inviteId));
+      setInvitations(prev => (prev || []).filter(i => i.id !== inviteId));
       toast.success(t('team.revoked'));
     } catch (err) {
-      setError(err.message || t('team.revokeFailed'));
+      setRevokeError(err.message || t('team.revokeFailed'));
     } finally {
       setRevoking(null);
     }
@@ -248,10 +251,10 @@ export function Team() {
         }
       />
 
-      {error && (
+      {(loadError || revokeError) && (
         <Alert variant="destructive">
           <AlertTitle>{t('common.error')}</AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
+          <AlertDescription>{revokeError || t('team.loadFailed')}</AlertDescription>
         </Alert>
       )}
 
@@ -322,7 +325,7 @@ export function Team() {
                           <span dir="ltr" className="inline-block text-start">{invite.email}</span>
                         </p>
                         <p className="font-mono text-[0.6875rem] text-muted-foreground">
-                          Expires {new Date(invite.expires_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                          Expires {formatDate(invite.expires_at, locale)}
                         </p>
                       </div>
                     </div>
@@ -368,7 +371,7 @@ export function Team() {
                     <div className="min-w-0">
                       <p dir="ltr" className="truncate text-start font-mono text-[0.8rem] text-muted-foreground">{invite.email}</p>
                       <p className="font-mono text-[0.6875rem] text-muted-foreground">
-                        Expired {new Date(invite.expires_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                        Expired {formatDate(invite.expires_at, locale)}
                       </p>
                     </div>
                   </div>
@@ -396,7 +399,7 @@ export function Team() {
         onClose={() => setModalOpen(false)}
         workspaceId={workspaceId}
         userRole={userRole}
-        onInvited={fetchInvitations}
+        onInvited={refetchInvitations}
       />
     </div>
   );

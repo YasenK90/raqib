@@ -1,9 +1,13 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2 } from 'lucide-react';
 import { api } from '../lib/api';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { qk, currentWs } from '../lib/queryClient';
 import { incidentSummary } from '../lib/incidentSummary';
 import { useLocale } from '../contexts/LocaleContext';
+import { toast } from 'sonner';
+import { formatDateTime } from '../lib/format';
 import { PageHeader } from '@/components/ui/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -33,11 +37,22 @@ const TYPE_KEY = {
   downtime: 'incidents.type.downtime',
   ssl_expiry: 'incidents.type.sslExpiry',
   ssl_warning: 'incidents.type.sslWarning',
+  dns_change: 'incidents.type.dnsChange',
+  domain_expiry: 'incidents.type.domainExpiry',
+  whois_change: 'incidents.type.whoisChange',
+  vulnerable_stack: 'incidents.type.vulnerableStack',
 };
 const STATE_KEY = {
   open: 'incidents.state.open',
   acknowledged: 'incidents.state.acknowledged',
   resolved: 'incidents.state.resolved',
+};
+const SUPPRESSION_KEY = {
+  maintenance_window: 'incidents.suppressedReason.maintenanceWindow',
+  quiet_hours: 'incidents.suppressedReason.quietHours',
+  below_severity_threshold: 'incidents.suppressedReason.belowSeverity',
+  channel_disabled: 'incidents.suppressedReason.channelDisabled',
+  no_channel_configured: 'incidents.suppressedReason.noChannel',
 };
 const RESOLUTION_KEY = {
   recovered: 'incidents.resolution.recovered',
@@ -56,41 +71,60 @@ function severityVariant(sev) {
   return map[sev] || 'pending';
 }
 
+
+
 function typeVariant(type) {
-  const map = { defacement: 'down', downtime: 'warning', ssl_expiry: 'warning', ssl_warning: 'info' };
+  const map = { defacement: 'down', downtime: 'warning', ssl_expiry: 'warning', ssl_warning: 'info', vulnerable_stack: 'down' };
   return map[type] || 'pending';
 }
 
 export const Incidents = () => {
-  const { t, plural } = useLocale();
-  const [incidents, setIncidents] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const { t, plural, locale } = useLocale();
   const [filters, setFilters] = useState({ type: '', severity: '', status: '', page: 1 });
-  const [pagination, setPagination] = useState(null);
+  const [exporting, setExporting] = useState(false);
 
-  const fetchIncidents = useCallback(async () => {
+  // keepPreviousData: filter/page changes keep the current table on screen.
+  // The key carries workspace + filters; t is deliberately absent (data is
+  // not localized, rendered strings recompute on locale change anyway).
+  const ws = currentWs();
+  const { data, isPending, error } = useQuery({
+    queryKey: qk.incidents(ws, filters),
+    queryFn: () => api.incidents.list({
+      page: filters.page,
+      limit: 20,
+      ...(filters.type && { type: filters.type }),
+      ...(filters.severity && { severity: filters.severity }),
+      ...(filters.status && { status: filters.status })
+    }),
+    placeholderData: keepPreviousData,
+  });
+  const loading = isPending;
+  const incidents = data?.incidents || [];
+  const pagination = data?.pagination || null;
+
+  // Server-rendered CSV export (same filters as the list, capped
+  // server-side at INCIDENT_EXPORT_MAX_ROWS) — one source of truth for the
+  // columns, so the file matches what the API knows, not what the page shows.
+  const handleExportCsv = async () => {
+    setExporting(true);
     try {
-      setLoading(true);
-      setError(null);
-      const data = await api.incidents.list({
-        page: filters.page,
-        limit: 20,
+      const blob = await api.incidents.exportCsv({
         ...(filters.type && { type: filters.type }),
         ...(filters.severity && { severity: filters.severity }),
-        ...(filters.status && { status: filters.status })
+        ...(filters.status && { status: filters.status }),
       });
-      setIncidents(data.incidents || []);
-      setPagination(data.pagination);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `incidents-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
     } catch {
-      console.error('Failed to load incidents');
-      setError(t('incidents.loadFailed'));
+      toast.error(t('incidents.exportCsvFailed'));
     } finally {
-      setLoading(false);
+      setExporting(false);
     }
-  }, [filters, t]);
-
-  useEffect(() => { fetchIncidents(); }, [fetchIncidents]);
+  };
 
   const columns = [
     {
@@ -98,7 +132,7 @@ export const Incidents = () => {
       header: t('incidents.timestamp'),
       render: (inc) => (
         <span className="whitespace-nowrap font-mono text-[0.8rem] text-muted-foreground">
-          {new Date(inc.created_at).toLocaleString()}
+          {formatDateTime(inc.created_at, locale)}
         </span>
       ),
     },
@@ -123,6 +157,32 @@ export const Incidents = () => {
       key: 'severity',
       header: t('incidents.severity'),
       render: (inc) => <Badge variant={severityVariant(inc.severity)}>{t(SEVERITY_KEY[inc.severity] ?? 'incidents.severity')}</Badge>,
+    },
+    {
+      key: 'delivery',
+      // Hidden on phones: 7 columns is a scroll-fest at 375px; delivery is
+      // the least-critical one (the state column carries the action signal).
+      className: 'hidden md:table-cell',
+      header: t('incidents.delivery'),
+      render: (inc) => {
+        // What the dispatcher actually did, per the receipt it recorded:
+        // delivered (when), suppressed (why), or no attempt yet.
+        if (inc.notified_at) {
+          return (
+            <span className="whitespace-nowrap font-mono text-[0.75rem] text-status-healthy" title={t('incidents.deliveredAt', { when: formatDateTime(inc.notified_at, locale) })}>
+              {t('incidents.delivered')}
+            </span>
+          );
+        }
+        if (inc.suppressed_reason) {
+          return (
+            <Badge variant="pending" title={t(SUPPRESSION_KEY[inc.suppressed_reason] ?? 'incidents.suppressed')}>
+              {t(SUPPRESSION_KEY[inc.suppressed_reason] ?? 'incidents.suppressed')}
+            </Badge>
+          );
+        }
+        return <span className="font-mono text-[0.75rem] text-muted-foreground">—</span>;
+      },
     },
     {
       key: 'status',
@@ -164,12 +224,17 @@ export const Incidents = () => {
         kicker={t('incidents.kicker')}
         title={t('incidents.title')}
         sub={t('incidents.subtitle')}
+        action={(
+          <Button variant="secondary" size="sm" onClick={handleExportCsv} disabled={exporting || loading}>
+            {exporting ? t('common.working') : t('incidents.exportCsv')}
+          </Button>
+        )}
       />
 
       {/* Filters */}
       <div className="flex flex-wrap items-end gap-4">
         <div className="space-y-2">
-          <Label htmlFor="filter-type">Type</Label>
+          <Label htmlFor="filter-type">{t('common.type')}</Label>
           <Select
             value={filters.type || 'all'}
             onValueChange={(v) => setFilters({ ...filters, type: v === 'all' ? '' : v, page: 1 })}
@@ -183,6 +248,10 @@ export const Incidents = () => {
               <SelectItem value="downtime">{t('incidents.type.downtime')}</SelectItem>
               <SelectItem value="ssl_expiry">{t('incidents.type.sslExpiry')}</SelectItem>
               <SelectItem value="ssl_warning">{t('incidents.type.sslWarning')}</SelectItem>
+              <SelectItem value="dns_change">{t('incidents.type.dnsChange')}</SelectItem>
+              <SelectItem value="domain_expiry">{t('incidents.type.domainExpiry')}</SelectItem>
+              <SelectItem value="whois_change">{t('incidents.type.whoisChange')}</SelectItem>
+              <SelectItem value="vulnerable_stack">{t('incidents.type.vulnerableStack')}</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -231,7 +300,7 @@ export const Incidents = () => {
         columns={columns}
         rows={incidents}
         loading={loading}
-        error={error}
+        error={error ? t('incidents.loadFailed') : null}
         rowKey="id"
         emptyState={{
           icon: CheckCircle2,

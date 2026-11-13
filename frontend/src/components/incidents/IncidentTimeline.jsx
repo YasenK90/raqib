@@ -1,5 +1,6 @@
 import React from 'react';
 import { useLocale } from '../../contexts/LocaleContext';
+import { formatDateTime } from '../../lib/format';
 import { Kicker } from '@/components/ui/kicker';
 
 // The lifecycle state, as a sequence rather than a set of badges.
@@ -34,10 +35,10 @@ function Entry({ label, value, note }) {
 }
 
 export function IncidentTimeline({ incident }) {
-    const { t } = useLocale();
+    const { t, locale } = useLocale();
     if (!incident) return null;
 
-    const format = (iso) => (iso ? new Date(iso).toLocaleString() : null);
+    const format = (iso) => (iso ? formatDateTime(iso, locale) : null);
 
     // Only worth showing once it differs from detection — otherwise it is noise
     // repeating the line above it.

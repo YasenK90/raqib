@@ -1,13 +1,17 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useState } from 'react';
 import { Building2 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { api } from '../../lib/api';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { qk, currentWs } from '../../lib/queryClient';
 import { useLocale } from '../../contexts/LocaleContext';
+import { formatDate } from '../../lib/format';
 import { PageHeader } from '@/components/ui/page-header';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { DataTable } from '@/components/ui/data-table';
+import { PaginationFooter } from '@/components/ui/pagination-footer';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -27,30 +31,27 @@ function statusVariant(status) {
 }
 
 export const AdminWorkspaces = () => {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const { isAdmin } = useAuth();
-  const [workspaces, setWorkspaces] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [editData, setEditData] = useState({});
   const [saving, setSaving] = useState(false);
+  // The admin list is paginated server-side now — an unbounded one used to
+  // pull every workspace and every domain row to count in JS.
+  const [page, setPage] = useState(1);
 
-  const fetchWorkspaces = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const data = await api.admin.workspaces.list();
-      setWorkspaces(data.workspaces || []);
-    } catch (err) {
-      console.error(err);
-      setError(t('admin.loadWorkspacesFailed'));
-    } finally {
-      setLoading(false);
-    }
-  }, [t]);
-
-  useEffect(() => { fetchWorkspaces(); }, [fetchWorkspaces]);
+  const ws = currentWs();
+  const { data, isPending, error, refetch: refetchWorkspaces } = useQuery({
+    queryKey: qk.adminWorkspaces(ws, page),
+    queryFn: () => api.admin.workspaces.list({ page }),
+    placeholderData: keepPreviousData,
+  });
+  const loading = isPending;
+  const workspaces = data?.workspaces || [];
+  const pagination = {
+    pages: data?.pagination?.totalPages || 1,
+    total: data?.pagination?.total || 0,
+  };
 
   const startEditing = (workspace) => {
     setEditingId(workspace.id);
@@ -66,10 +67,10 @@ export const AdminWorkspaces = () => {
     try {
       await api.admin.workspaces.update(id, editData);
       setEditingId(null);
-      toast.success('Workspace updated');
-      fetchWorkspaces();
+      toast.success(t('admin.workspaceUpdated'));
+      refetchWorkspaces();
     } catch (err) {
-      toast.error('Failed to update workspace', { description: err.message });
+      toast.error(t('admin.workspaceUpdateFailed'), { description: err.message });
     } finally {
       setSaving(false);
     }
@@ -131,7 +132,7 @@ export const AdminWorkspaces = () => {
             type="number"
             className="h-8 w-[80px]"
             value={editData.max_domains}
-            onChange={(e) => setEditData({ ...editData, max_domains: parseInt(e.target.value) })}
+            onChange={(e) => setEditData({ ...editData, max_domains: Math.max(1, parseInt(e.target.value) || 1) })}
             min={1}
           />
         ) : (
@@ -170,7 +171,7 @@ export const AdminWorkspaces = () => {
       header: t('admin.registered'),
       render: (workspace) => (
         <span className="whitespace-nowrap font-mono text-[0.8rem] text-muted-foreground">
-          {new Date(workspace.created_at).toLocaleDateString()}
+          {formatDate(workspace.created_at, locale)}
         </span>
       ),
     },
@@ -209,13 +210,25 @@ export const AdminWorkspaces = () => {
         columns={columns}
         rows={workspaces}
         loading={loading}
-        error={error}
+        error={error ? t('admin.loadWorkspacesFailed') : null}
+        onRetry={() => refetchWorkspaces()}
+        onRetryLabel={t('common.retry')}
         rowKey="id"
         emptyState={{
           icon: Building2,
           title: t('admin.emptyWorkspaces'),
           message: t('admin.emptyWorkspacesMessage'),
         }}
+      />
+
+      <PaginationFooter
+        page={page}
+        pages={pagination.pages}
+        onPage={(next) => setPage(Math.min(Math.max(1, next), pagination.pages))}
+        pageOf={t('common.pageOf', { page, pages: pagination.pages })}
+        ariaPageLabel={(p) => t('invoices.page', { n: p })}
+      ariaPrevious={t('common.previousPage')}
+      ariaNext={t('common.nextPage')}
       />
     </div>
   );

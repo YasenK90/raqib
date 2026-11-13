@@ -9,6 +9,8 @@ const { t } = require('../i18n');
 const { BUCKETS, signPaths } = require('../storage/screenshots');
 const { resolveOpenIncident } = require('../worker/incidents');
 const { approveCurrentState } = require('../worker/baseline');
+const { observeNameservers } = require('../worker/dns');
+const { observeWhois } = require('../worker/whois');
 
 const log = logger.child({ component: 'incidents' });
 const router = express.Router();
@@ -58,7 +60,7 @@ router.get('/', async (req, res) => {
         const offset = (page - 1) * limit;
 
         // Whitelist filter values to prevent injection via query params
-        const VALID_TYPES = ['downtime', 'defacement', 'ssl_expiry', 'ssl_warning'];
+        const VALID_TYPES = ['downtime', 'defacement', 'ssl_expiry', 'ssl_warning', 'dns_change', 'domain_expiry', 'whois_change', 'vulnerable_stack'];
         const VALID_SEVERITIES = ['low', 'medium', 'high', 'critical'];
         const VALID_STATUSES = ['open', 'acknowledged', 'resolved'];
 
@@ -75,6 +77,8 @@ router.get('/', async (req, res) => {
                 details,
                 screenshot_path,
                 resolved_at,
+                notified_at,
+                suppressed_reason,
                 acknowledged_at,
                 created_at,
                 domain:domains ( id, url )
@@ -85,6 +89,14 @@ router.get('/', async (req, res) => {
         if (severity && VALID_SEVERITIES.includes(severity)) query = query.eq('severity', severity);
         if (status && VALID_STATUSES.includes(status)) query = query.eq('status', status);
         if (domain_id && UUID_RE.test(domain_id)) query = query.eq('domain_id', domain_id);
+
+        // Scope to the caller's active workspace when the header is present.
+        // RLS already guarantees membership; this keeps a multi-workspace user's
+        // list from silently mixing workspaces like every other collection does.
+        const workspaceId = req.headers['x-workspace-id'];
+        if (workspaceId && UUID_RE.test(workspaceId)) {
+            query = query.eq('workspace_id', workspaceId);
+        }
 
         query = query
             .order('created_at', { ascending: false })
@@ -118,35 +130,51 @@ router.get('/', async (req, res) => {
 // ============================================================================
 router.get('/stats', async (req, res) => {
     try {
-        // Total domains
-        const { count: totalDomains } = await req.userClient
-            .from('domains')
-            .select('id', { count: 'exact', head: true });
+        const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+        const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+        const fourteenDaysAgo = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
 
-        // Active domains
-        const { count: activeDomains } = await req.userClient
-            .from('domains')
-            .select('id', { count: 'exact', head: true })
-            .eq('is_active', true);
-
-        // Domains by status
-        const { data: domainStatuses } = await req.userClient
-            .from('domains')
-            .select('last_status');
-
-        const statusCounts = {
-            healthy: 0,
-            down: 0,
-            defaced: 0,
-            ssl_warning: 0,
-            pending: 0
+        const domainCount = (filter) => {
+            let q = req.userClient.from('domains').select('id', { count: 'exact', head: true });
+            return filter ? q.eq(filter.field, filter.value) : q;
+        };
+        const incidentCount = (filter) => {
+            let q = req.userClient.from('incident_logs').select('id', { count: 'exact', head: true });
+            return filter ? q.gte('created_at', filter) : q;
         };
 
-        (domainStatuses || []).forEach(d => {
-            if (statusCounts[d.last_status] !== undefined) {
-                statusCounts[d.last_status]++;
-            }
-        });
+        // The independent figures run concurrently. Status counts are head-counts
+        // over the known enum instead of pulling every domain row to count in JS;
+        // the two breakdowns stay single range queries (30/14 days, workspace-
+        // scoped) and are only touched client-side for their known keys.
+        const [
+            totalDomains, activeDomains, recentIncidents, totalIncidents,
+            healthy, down, defaced, sslWarnings, pending,
+            incidentsByType, incidentsForChart
+        ] = await Promise.all([
+            domainCount(null),
+            domainCount({ field: 'is_active', value: true }),
+            incidentCount(oneDayAgo),
+            incidentCount(null),
+            domainCount({ field: 'last_status', value: 'healthy' }),
+            domainCount({ field: 'last_status', value: 'down' }),
+            domainCount({ field: 'last_status', value: 'defaced' }),
+            domainCount({ field: 'last_status', value: 'ssl_warning' }),
+            domainCount({ field: 'last_status', value: 'pending' }),
+            req.userClient.from('incident_logs').select('type').gte('created_at', thirtyDaysAgo),
+            req.userClient.from('incident_logs').select('created_at').gte('created_at', fourteenDaysAgo)
+        ]).then(results => results.map(r => {
+            if (r.error) throw r.error;
+            return r.count !== undefined ? r.count : r.data;
+        }));
+
+        const statusCounts = {
+            healthy: healthy || 0,
+            down: down || 0,
+            defaced: defaced || 0,
+            ssl_warning: sslWarnings || 0,
+            pending: pending || 0
+        };
 
         // Calculate uptime percentage
         const monitoredDomains = activeDomains || 0;
@@ -155,50 +183,22 @@ router.get('/stats', async (req, res) => {
             ? Math.round((healthyCount / monitoredDomains) * 10000) / 100
             : 100;
 
-        // Recent incidents (last 24h)
-        const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-        const { count: recentIncidents } = await req.userClient
-            .from('incident_logs')
-            .select('id', { count: 'exact', head: true })
-            .gte('created_at', oneDayAgo);
-
-        // Incident breakdown by type (last 30 days)
-        const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-        const { data: incidentsByType } = await req.userClient
-            .from('incident_logs')
-            .select('type')
-            .gte('created_at', thirtyDaysAgo);
-
         const incidentBreakdown = {
             downtime: 0,
             defacement: 0,
             ssl_expiry: 0,
-            ssl_warning: 0
+            ssl_warning: 0,
+            dns_change: 0,
+            domain_expiry: 0,
+            whois_change: 0
         };
-
         (incidentsByType || []).forEach(i => {
             if (incidentBreakdown[i.type] !== undefined) {
                 incidentBreakdown[i.type]++;
             }
         });
 
-        // Total incidents all time
-        const { count: totalIncidents } = await req.userClient
-            .from('incident_logs')
-            .select('id', { count: 'exact', head: true });
-
-        // SSL warnings (domains with SSL expiring)
-        const { count: sslWarnings } = await req.userClient
-            .from('domains')
-            .select('id', { count: 'exact', head: true })
-            .eq('last_status', 'ssl_warning');
-
         // Activity by day (last 14 days) for dashboard chart
-        const fourteenDaysAgo = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString();
-        const { data: incidentsForChart } = await req.userClient
-            .from('incident_logs')
-            .select('created_at')
-            .gte('created_at', fourteenDaysAgo);
         const countByDay = {};
         for (let i = 0; i < 14; i++) {
             const d = new Date();
@@ -238,6 +238,104 @@ router.get('/stats', async (req, res) => {
 });
 
 // ============================================================================
+// GET /api/incidents/export — CSV download of the workspace's incidents
+// ----------------------------------------------------------------------------
+// Machine-readable export: headers, timestamps (ISO 8601) and values stay
+// English/ASCII by the same decision as the weekly PDF and the webhook replies
+// — spreadsheets and importers consume this, not people reading prose. A BOM is
+// prepended so Excel opens the UTF-8 Arabic domain URLs correctly.
+// Bounded: an unbounded export is a memory problem waiting for a big workspace.
+// ============================================================================
+const CSV_MAX_ROWS = parseInt(process.env.INCIDENT_EXPORT_MAX_ROWS, 10) || 10000;
+const CSV_COLUMNS = [
+    'id', 'created_at', 'type', 'severity', 'status', 'resolution',
+    'domain_url', 'occurrence_count', 'last_seen_at', 'resolved_at',
+    'variance', 'status_code', 'final_url'
+];
+
+function csvEscape(value) {
+    if (value === null || value === undefined) return '';
+    const str = String(value);
+    // Quote anything a spreadsheet could misread; double embedded quotes.
+    if (/[",\n\r]/.test(str)) return `"${str.replace(/"/g, '""')}"`;
+    return str;
+}
+
+router.get('/export', async (req, res) => {
+    try {
+        const VALID_TYPES = ['downtime', 'defacement', 'ssl_expiry', 'ssl_warning', 'dns_change', 'domain_expiry', 'whois_change'];
+        const VALID_SEVERITIES = ['low', 'medium', 'high', 'critical'];
+        const VALID_STATUSES = ['open', 'acknowledged', 'resolved'];
+
+        let query = req.userClient
+            .from('incident_logs')
+            .select(`
+                id,
+                type,
+                severity,
+                status,
+                resolution,
+                occurrence_count,
+                last_seen_at,
+                resolved_at,
+                created_at,
+                details,
+                domain:domains ( url )
+            `)
+            .order('created_at', { ascending: true })
+            .limit(CSV_MAX_ROWS);
+
+        if (VALID_TYPES.includes(req.query.type)) query = query.eq('type', req.query.type);
+        if (VALID_SEVERITIES.includes(req.query.severity)) query = query.eq('severity', req.query.severity);
+        if (VALID_STATUSES.includes(req.query.status)) query = query.eq('status', req.query.status);
+
+        const workspaceId = req.headers['x-workspace-id'];
+        if (workspaceId && UUID_RE.test(workspaceId)) {
+            query = query.eq('workspace_id', workspaceId);
+        }
+
+        const { data, error } = await query;
+        if (error) throw error;
+
+        const lines = [CSV_COLUMNS.join(',')];
+        for (const inc of data || []) {
+            lines.push([
+                inc.id,
+                inc.created_at,
+                inc.type,
+                inc.severity,
+                inc.status,
+                inc.resolution,
+                inc.domain?.url,
+                inc.occurrence_count,
+                inc.last_seen_at,
+                inc.resolved_at,
+                inc.details?.variance,
+                inc.details?.status_code,
+                inc.details?.final_url
+            ].map(csvEscape).join(','));
+        }
+
+        // Truncation is reported inside the file — a silently short export is
+        // indistinguishable from a complete one.
+        if ((data || []).length === CSV_MAX_ROWS) {
+            lines.push(`# truncated at ${CSV_MAX_ROWS} rows; narrow the filters and export again`);
+        }
+
+        const filename = `incidents-${new Date().toISOString().slice(0, 10)}.csv`;
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+        return res.status(200).send('\uFEFF' + lines.join('\r\n'));
+    } catch (err) {
+        log.error({ err }, 'CSV export error');
+        return res.status(500).json({
+            error: 'IncidentExportFailed',
+            message: t('errors.incidents.exportFailed', req.locale)
+        });
+    }
+});
+
+// ============================================================================
 // LIFECYCLE TRANSITIONS
 // ----------------------------------------------------------------------------
 // Both routes take `requireWorkspace` individually rather than on the router, so
@@ -250,6 +348,32 @@ router.get('/stats', async (req, res) => {
 // ============================================================================
 
 const MANUAL_RESOLUTIONS = ['accepted', 'false_positive'];
+
+// Re-baselineable incident types: the record verifiably changed, so accepting
+// means "observe the current truth and make it the reference" — no
+// false_positive exists for either. Shape of the observation must match the
+// column the monitor compares against.
+const MANUAL_BASELINES = {
+    dns_change: {
+        column: 'dns_baseline',
+        async observe(url) {
+            return { nameservers: await observeNameservers(new URL(url).hostname), observedAt: new Date().toISOString() };
+        },
+    },
+    whois_change: {
+        column: 'whois_baseline',
+        async observe(url) {
+            const observed = await observeWhois(new URL(url).hostname);
+            if (!observed) throw new Error('WHOIS record unavailable');
+            return {
+                registrar: observed.registrar,
+                statuses: observed.statuses,
+                expiry: observed.expiresAt,
+                observedAt: new Date().toISOString(),
+            };
+        },
+    },
+};
 
 /** Fetch an incident, scoped to the caller's workspace. */
 async function findIncident(id, workspaceId) {
@@ -367,7 +491,7 @@ router.post('/:id/resolve', requireWorkspace, requireRole('owner', 'admin'), asy
             });
         }
 
-        if (incident.type !== 'defacement') {
+        if (!['defacement', ...Object.keys(MANUAL_BASELINES)].includes(incident.type)) {
             return res.status(409).json({
                 error: 'IncidentNotManuallyResolvable',
                 message: t('errors.incidents.notManuallyResolvable', req.locale)
@@ -378,6 +502,64 @@ router.post('/:id/resolve', requireWorkspace, requireRole('owner', 'admin'), asy
             return res.status(409).json({
                 error: 'IncidentAlreadyResolved',
                 message: t('errors.incidents.alreadyResolved', req.locale)
+            });
+        }
+
+        // Re-baselineable incidents accept only: the record verifiably
+        // changed, so "false positive" is not a thing to record. Accepting
+        // means the change is legitimate — re-observe and re-baseline.
+        const baselineKind = MANUAL_BASELINES[incident.type];
+        if (baselineKind) {
+            if (resolution !== 'accepted') {
+                return res.status(400).json({
+                    error: 'InvalidResolution',
+                    message: t('errors.incidents.invalidResolution', req.locale)
+                });
+            }
+
+            const { data: domain } = await supabaseAdmin
+                .from('domains')
+                .select('id, url, workspace_id')
+                .eq('id', incident.domain_id)
+                .eq('workspace_id', req.workspace.id)
+                .maybeSingle();
+
+            if (!domain) {
+                return res.status(404).json({
+                    error: 'DomainNotFound',
+                    message: t('errors.domains.notFound', req.locale)
+                });
+            }
+
+            const observation = await baselineKind.observe(domain.url);
+            const { error: baselineErr } = await supabaseAdmin
+                .from('domains')
+                .update({ [baselineKind.column]: observation })
+                .eq('id', domain.id);
+            if (baselineErr) throw baselineErr;
+
+            const closed = await resolveOpenIncident({
+                domainId: incident.domain_id,
+                type: incident.type,
+                resolution: 'accepted',
+                force: true
+            });
+
+            if (!closed.resolved) {
+                return res.status(409).json({
+                    error: 'IncidentAlreadyResolved',
+                    message: t('errors.incidents.alreadyResolved', req.locale)
+                });
+            }
+
+            log.info({ incidentId: id, domainId: domain.id, type: incident.type, userId: req.user.id },
+                'Change accepted — baseline renewed');
+
+            return res.status(200).json({
+                success: true,
+                resolution,
+                baseline_reset: true,
+                incident: { id, status: 'resolved' }
             });
         }
 

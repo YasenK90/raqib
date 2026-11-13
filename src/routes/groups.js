@@ -1,10 +1,14 @@
 'use strict';
 
 const express = require('express');
-const { requireAuth, requireWorkspace } = require('../middleware/auth');
+const { supabaseAdmin } = require('../config/supabase');
+const { requireAuth, requireWorkspace, requireRole } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
+const { getPlan } = require('../config/plans');
+const { generateReport, sendReport } = require('../alerts/pdfReport');
 const { logger } = require('../config/logger');
 const { t } = require('../i18n');
+const { isUUID } = require('../lib/validate');
 
 const log = logger.child({ component: 'groups' });
 const router = express.Router();
@@ -148,6 +152,14 @@ router.post('/', async (req, res) => {
 router.patch('/:id', async (req, res) => {
     try {
         const { id } = req.params;
+        // A malformed id would reach PostgREST and surface as a 500; reject
+        // it as a 404 (no enumeration — the id space is unguessable anyway).
+        if (!isUUID(id)) {
+            return res.status(404).json({
+                error: 'NotFound',
+                message: t('errors.groups.notFound', req.locale)
+            });
+        }
         const allowedFields = ['name', 'contact_email', 'contact_phone', 'notes'];
         const updates = {};
 
@@ -226,11 +238,139 @@ router.patch('/:id', async (req, res) => {
 });
 
 // ============================================================================
+// POST /api/groups/:id/report — white-labeled client report (owner/admin)
+// ----------------------------------------------------------------------------
+// The agency version of the weekly report: one client (group), the workspace's
+// language, "Prepared for {client}" branding, delivered to the group's contact
+// address. Gated on the plan's pdf_reports flag — it is a paid feature the
+// weekly report already carries.
+// ============================================================================
+router.post('/:id/report', rateLimiter('strict', 'group-report'), requireRole('owner', 'admin'), async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+            return res.status(404).json({
+                error: 'GroupNotFound',
+                message: t('errors.groups.notFound', req.locale)
+            });
+        }
+
+        const plan = getPlan(req.workspace.plan_tier);
+        if (!plan?.pdf_reports) {
+            return res.status(403).json({
+                error: 'PlanFeatureUnavailable',
+                message: t('errors.groups.reportPlanGated', req.locale)
+            });
+        }
+
+        const { data: group, error: groupErr } = await supabaseAdmin
+            .from('groups')
+            .select('id, name, contact_email')
+            .eq('id', id)
+            .eq('workspace_id', req.workspace.id)
+            .maybeSingle();
+
+        if (groupErr || !group) {
+            return res.status(404).json({
+                error: 'GroupNotFound',
+                message: t('errors.groups.notFound', req.locale)
+            });
+        }
+
+        if (!group.contact_email) {
+            return res.status(400).json({
+                error: 'NoContactEmail',
+                message: t('errors.groups.noContactEmail', req.locale)
+            });
+        }
+
+        const endDate = new Date();
+        const startDate = new Date(endDate);
+        startDate.setDate(startDate.getDate() - 30);
+
+        const { data: domains, error: domainsErr } = await supabaseAdmin
+            .from('domains')
+            .select(`
+                id, url, last_status, is_active,
+                incidents:incident_logs (
+                    id, type, severity, details, created_at
+                )
+            `)
+            .eq('group_id', group.id)
+            .gte('incident_logs.created_at', startDate.toISOString())
+            .order('url');
+
+        if (domainsErr) throw domainsErr;
+
+        if (!domains || domains.length === 0) {
+            return res.status(400).json({
+                error: 'NoDomainsInGroup',
+                message: t('errors.groups.noDomainsReport', req.locale)
+            });
+        }
+
+        const pdfBuffer = await generateReport(
+            { name: req.workspace.name, locale: req.workspace.locale },
+            domains,
+            startDate,
+            endDate,
+            group.name
+        );
+
+        // The cover email is localized like every other alert — one client
+        // address, one language, per the workspace's notification setting.
+        const locale = req.workspace.locale === 'ar' ? 'ar' : 'en';
+        const tr = (key, params) => t(key, locale, params);
+        const fmtDate = (d) => new Date(d).toLocaleDateString(
+            locale === 'ar' ? 'ar-AE-u-ca-gregory-nu-latn' : 'en-AE',
+            { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'Asia/Dubai' }
+        );
+
+        await sendReport(
+            { id: req.workspace.id, email: group.contact_email, name: group.name, locale: req.workspace.locale },
+            pdfBuffer,
+            startDate,
+            endDate,
+            {
+                subject: tr('alerts.pdf.clientEmail.subject', { name: group.name }),
+                heading: tr('alerts.pdf.clientEmail.heading'),
+                body: tr('alerts.pdf.clientEmail.body', {
+                    name: group.name,
+                    start: fmtDate(startDate),
+                    end: fmtDate(endDate),
+                }),
+            }
+        );
+
+        log.info({ groupId: group.id, workspaceId: req.workspace.id, to: group.contact_email },
+            'Client report generated and sent');
+
+        return res.status(202).json({
+            success: true,
+            message: t('messages.groups.reportSent', req.locale, { name: group.name, email: group.contact_email })
+        });
+    } catch (err) {
+        log.error({ err, groupId: req.params.id }, 'Client report error');
+        return res.status(500).json({
+            error: 'GroupReportFailed',
+            message: t('errors.groups.reportFailed', req.locale)
+        });
+    }
+});
+
+// ============================================================================
 // DELETE /api/groups/:id — Delete a group (its domains become ungrouped)
 // ============================================================================
 router.delete('/:id', async (req, res) => {
     try {
         const { id } = req.params;
+        if (!isUUID(id)) {
+            return res.status(404).json({
+                error: 'NotFound',
+                message: t('errors.groups.notFound', req.locale)
+            });
+        }
 
         const { error } = await req.userClient
             .from('groups')

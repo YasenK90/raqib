@@ -73,6 +73,59 @@
   --radius: 0.125rem;                    /* 2px — effectively sharp */
 }
 
+/* ═══════════════════════════════════════════════════════
+   LIGHT REGISTER — "paper & steel"
+   ═══════════════════════════════════════════════════════
+   The same dossier in daylight: warm paper surfaces instead of navy depths,
+   navy ink instead of pale steel. The gold survives — darkened ~20 points so
+   it keeps WCAG contrast on white (the dark-theme gold reads as washed-out
+   yellow on paper) — and every signal colour is deepened one step for the
+   same reason. Only values change: fonts, tracking and the 2px radius are
+   inherited, so the register stays unmistakably the same product. */
+
+:root[data-theme="light"] {
+  /* ── Structure ─────────────────────────────────────── */
+  --background: 40 33% 96%;              /* warm paper #F7F4EE */
+  --foreground: 210 45% 14%;             /* navy ink */
+  --card: 0 0% 100%;                     /* white */
+  --card-foreground: 210 45% 14%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 210 45% 14%;
+  --primary: 35 67% 55%;                 /* gold, darkened #D3943A */
+  --primary-foreground: 209 85% 11%;     /* navy-950 on gold — 4.9:1 */
+  --secondary: 210 30% 92%;              /* light steel fill */
+  --secondary-foreground: 210 45% 14%;
+  --muted: 210 25% 93%;
+  --muted-foreground: 210 18% 38%;
+  --accent: 210 40% 90%;
+  --accent-foreground: 210 45% 14%;
+  --destructive: 15 90% 45%;             /* orange, darkened for white */
+  --destructive-foreground: 0 0% 100%;
+  --border: 210 22% 84%;
+  --input: 210 22% 84%;
+  --ring: 35 70% 45%;
+
+  /* ── Signal: one step deeper than the dark register ── */
+  --status-healthy: #059669;
+  --status-down: #E23D00;
+  --status-warning: #B45309;
+  --status-pending: #64748B;
+  --status-info: #3B6FA0;
+
+  /* ── Charts ────────────────────────────────────────── */
+  --chart-1: #D3943A;
+  --chart-2: #3B6FA0;
+  --chart-3: #B45309;
+  --chart-4: #E23D00;
+  --chart-5: #059669;
+
+  /* ── Washes & glow ─────────────────────────────────── */
+  --gold-dim: rgba(196, 138, 48, .45);
+  --gold-wash: rgba(196, 138, 48, .08);
+  --steel-wash: rgba(44, 78, 128, .06);
+  --royal-fill: 219 60% 94%;
+}
+
 @theme inline {
   --color-background: hsl(var(--background));
   --color-foreground: hsl(var(--foreground));

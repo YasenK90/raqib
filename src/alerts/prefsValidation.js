@@ -35,6 +35,7 @@ function validateAlertPrefs(value) {
         return { ok: false, error: `Unknown alert preference: ${unknown.join(', ')}` };
     }
 
+    /** @type {Record<string, any>} */
     const clean = {};
 
     for (const channel of CHANNELS) {
@@ -88,6 +89,10 @@ function validateAlertPrefs(value) {
 
 /**
  * Ask Intl, rather than carrying a list that goes stale.
+ */
+/**
+ * @param {string} timezone
+ * @returns {boolean}
  */
 function isValidTimezone(timezone) {
     if (typeof timezone !== 'string' || timezone.length === 0) return false;

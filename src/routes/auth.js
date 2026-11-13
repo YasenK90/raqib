@@ -1,8 +1,10 @@
 'use strict';
 
 const express = require('express');
+const crypto = require('crypto');
 const { supabaseAdmin, supabaseAuth } = require('../config/supabase');
-const { requireAuth, stampSession } = require('../middleware/auth');
+const redis = require('../config/redis');
+const { requireAuth, requireWorkspace, requireRole } = require('../middleware/auth');
 const { rateLimiter } = require('../middleware/rateLimiter');
 const { logger } = require('../config/logger');
 const { t, SUPPORTED_LOCALES } = require('../i18n');
@@ -10,6 +12,27 @@ const { validateAlertPrefs } = require('../alerts/prefsValidation');
 
 const log = logger.child({ component: 'auth' });
 const router = express.Router();
+
+// Fail-local lockout counter: same shape as the rate limiter's Redis-down
+// fallback — per-process, bounded, only used when Redis is unreachable.
+const lockoutFallback = (() => {
+    const hits = new Map();
+    return {
+        incr(key) {
+            const now = Date.now();
+            const entry = hits.get(key);
+            const count = entry && now - entry.at < 15 * 60 * 1000 ? entry.count + 1 : 1;
+            hits.set(key, { count, at: now });
+            if (hits.size > 10000) {
+                const cutoff = now - 15 * 60 * 1000;
+                for (const [k, v] of hits) {
+                    if (v.at < cutoff) hits.delete(k);
+                }
+            }
+            return count;
+        },
+    };
+})();
 
 // Rate limiting is applied per-route below (not blanket): the sensitive
 // credential endpoints (signup/login/forgot-password/refresh) get `strict`
@@ -20,7 +43,7 @@ const router = express.Router();
 // ============================================================================
 // POST /api/auth/signup — Register a new user (workspace auto-provisioned by DB trigger)
 // ============================================================================
-router.post('/signup', rateLimiter('strict'), async (req, res) => {
+router.post('/signup', rateLimiter('strict', 'signup'), async (req, res) => {
     try {
         const { email, password, workspace_name } = req.body;
 
@@ -28,6 +51,15 @@ router.post('/signup', rateLimiter('strict'), async (req, res) => {
             return res.status(400).json({
                 error: 'Bad Request',
                 message: t('errors.auth.credentialsRequired', req.locale)
+            });
+        }
+
+        // workspace_name becomes the auto-provisioned workspace's name — bound
+        // it before it reaches the database.
+        if (typeof workspace_name !== 'string' || !workspace_name.trim() || workspace_name.trim().length > 100) {
+            return res.status(400).json({
+                error: 'Bad Request',
+                message: t('errors.auth.workspaceNameInvalid', req.locale)
             });
         }
 
@@ -41,9 +73,14 @@ router.post('/signup', rateLimiter('strict'), async (req, res) => {
         // 1. Create the auth user in Supabase
         //    The DB trigger (handle_new_user) auto-creates a workspace + owner membership
         const { data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
-            email,
+            // Normalised the same way forgot-password does, so a Mixed-Case
+            // signup and a lowercase reset lookup always describe one account.
+            email: email.trim().toLowerCase(),
             password,
-            email_confirm: true,
+            // Unconfirmed: Supabase sends the verification link. The workspace
+            // email is the alert recipient, so it must be proven before the
+            // email channel will use it (see dispatch.js).
+            email_confirm: false,
             user_metadata: { full_name: workspace_name }
         });
 
@@ -73,17 +110,8 @@ router.post('/signup', rateLimiter('strict'), async (req, res) => {
 
         const workspace = membership.workspace;
 
-        // 3. Sign in to get tokens
-        const { data: signInData, error: signInError } = await supabaseAuth.auth.signInWithPassword({
-            email,
-            password
-        });
-
-        if (signInError) throw signInError;
-
-        // 4. Stamp session with tokens + fingerprint
-        stampSession(req, signInData.session.access_token, signInData.session.refresh_token);
-
+        // No auto-signin: the account is unconfirmed, and Supabase has sent
+        // the verification link. The user signs in after confirming.
         const adminEmails = (process.env.ADMIN_EMAILS || '')
             .split(',')
             .map(e => e.trim().toLowerCase())
@@ -92,6 +120,7 @@ router.post('/signup', rateLimiter('strict'), async (req, res) => {
 
         return res.status(201).json({
             success: true,
+            requires_email_verification: true,
             user: {
                 id: authData.user.id,
                 email: authData.user.email
@@ -103,9 +132,7 @@ router.post('/signup', rateLimiter('strict'), async (req, res) => {
                 subscription_status: workspace.subscription_status,
                 max_domains: workspace.max_domains
             },
-            is_admin: isAdmin,
-            access_token: signInData.session.access_token,
-            refresh_token: signInData.session.refresh_token
+            is_admin: isAdmin
         });
     } catch (err) {
         log.error({ err }, 'Signup error');
@@ -119,7 +146,7 @@ router.post('/signup', rateLimiter('strict'), async (req, res) => {
 // ============================================================================
 // POST /api/auth/login — Authenticate and create session
 // ============================================================================
-router.post('/login', rateLimiter('strict'), async (req, res) => {
+router.post('/login', rateLimiter('strict', 'login'), async (req, res) => {
     try {
         const { email, password } = req.body;
 
@@ -136,14 +163,45 @@ router.post('/login', rateLimiter('strict'), async (req, res) => {
         });
 
         if (error) {
+            // Lockout: per-email+IP counter in Redis — distributed credential
+            // stuffing from rotating IPs is unbudgeted by the IP limiter alone.
+            // Redis down degrades to an in-process counter (fail-local, the
+            // same discipline as the rate limiter) instead of silently
+            // disabling the lockout.
+            const lockKey = `login-fail:${email.trim().toLowerCase()}:${req.ip || 'unknown'}`;
+            let failures;
+            try {
+                failures = await redis.incr(lockKey);
+                if (failures === 1) await redis.expire(lockKey, 900);
+            } catch {
+                failures = lockoutFallback.incr(lockKey);
+            }
+            if (failures >= 5) {
+                log.warn({ email: email.trim().toLowerCase(), ip: req.ip, failures }, 'Login lockout engaged');
+                // Columns match the schema (migration 30: record_id nullable).
+                // Pre-auth events carry the email + IP in new_data — changed_by
+                // is a UUID column and the actor is unknown here.
+                supabaseAdmin.from('audit_logs').insert({
+                    table_name: 'auth',
+                    record_id: null,
+                    operation: 'INSERT',
+                    new_data: { event: 'login_lockout', email: email.trim().toLowerCase(), ip: req.ip || 'unknown', failures },
+                    changed_by: null,
+                    workspace_id: null
+                }).catch((auditErr) => log.warn({ err: auditErr }, 'Lockout audit write failed'));
+                return res.status(429).json({
+                    error: 'Too Many Attempts',
+                    message: t('errors.auth.lockedOut', req.locale),
+                    retry_after: 900
+                });
+            }
             return res.status(401).json({
                 error: 'Unauthorized',
                 message: t('errors.auth.invalidCredentials', req.locale)
             });
         }
 
-        // Stamp session
-        stampSession(req, data.session.access_token, data.session.refresh_token);
+        await redis.del(`login-fail:${email.trim().toLowerCase()}:${req.ip || 'unknown'}`).catch(() => {});
 
         // Fetch workspace via membership
         const { data: membership } = await supabaseAdmin
@@ -167,8 +225,7 @@ router.post('/login', rateLimiter('strict'), async (req, res) => {
             },
             workspace: membership?.workspace || null,
             is_admin: isAdmin,
-            access_token: data.session.access_token,
-            refresh_token: data.session.refresh_token
+            access_token: data.session.access_token
         });
     } catch (err) {
         log.error({ err }, 'Login error');
@@ -180,17 +237,29 @@ router.post('/login', rateLimiter('strict'), async (req, res) => {
 });
 
 // ============================================================================
-// POST /api/auth/logout — Destroy session
+// POST /api/auth/logout — Revoke the caller's session server-side.
+// requireAuth so the route has the access token; supabaseAdmin.signOut
+// revokes the associated refresh token, so a stolen token dies here too
+// (the SPA calls this before its own supabase.auth.signOut()).
 // ============================================================================
-router.post('/logout', rateLimiter('standard'), (req, res) => {
-    req.session = null;
-    return res.status(200).json({ success: true, message: t('messages.auth.loggedOut', req.locale) });
+router.post('/logout', rateLimiter('standard'), requireAuth, async (req, res) => {
+    try {
+        const { error } = await supabaseAdmin.auth.admin.signOut(req.accessToken);
+        if (error) log.warn({ err: error }, 'Logout revoke failed (token may already be dead)');
+        return res.status(200).json({ success: true, message: t('messages.auth.loggedOut', req.locale) });
+    } catch (err) {
+        log.error({ err }, 'Logout error');
+        return res.status(500).json({
+            error: 'LogoutFailed',
+            message: t('errors.auth.logoutFailed', req.locale)
+        });
+    }
 });
 
 // ============================================================================
 // POST /api/auth/forgot-password — Send password reset email (Supabase)
 // ============================================================================
-router.post('/forgot-password', rateLimiter('strict'), async (req, res) => {
+router.post('/forgot-password', rateLimiter('strict', 'forgot-password'), async (req, res) => {
     try {
         const { email } = req.body;
         if (!email || typeof email !== 'string') {
@@ -205,9 +274,11 @@ router.post('/forgot-password', rateLimiter('strict'), async (req, res) => {
         });
         if (error) {
             log.error({ err: error }, 'Forgot password error');
+            // Supabase's raw message can name the auth service or SMTP relay —
+            // keep it in the log, give the client the mapped string.
             return res.status(400).json({
                 error: 'Request Failed',
-                message: error.message
+                message: t('errors.auth.resetFailed', req.locale)
             });
         }
         return res.status(200).json({
@@ -219,48 +290,6 @@ router.post('/forgot-password', rateLimiter('strict'), async (req, res) => {
         return res.status(500).json({
             error: 'PasswordResetFailed',
             message: t('errors.auth.resetFailed', req.locale)
-        });
-    }
-});
-
-// ============================================================================
-// POST /api/auth/refresh — Refresh access token using stored refresh token
-// ============================================================================
-router.post('/refresh', rateLimiter('strict'), async (req, res) => {
-    try {
-        const refreshToken = req.session?.refreshToken;
-
-        if (!refreshToken) {
-            return res.status(401).json({
-                error: 'Unauthorized',
-                message: t('errors.auth.noRefreshToken', req.locale)
-            });
-        }
-
-        const { data, error } = await supabaseAuth.auth.refreshSession({
-            refresh_token: refreshToken
-        });
-
-        if (error || !data.session) {
-            req.session = null;
-            return res.status(401).json({
-                error: 'Token Expired',
-                message: t('errors.auth.refreshFailed', req.locale)
-            });
-        }
-
-        // Re-stamp session with new tokens
-        stampSession(req, data.session.access_token, data.session.refresh_token);
-
-        return res.status(200).json({
-            success: true,
-            expiresAt: data.session.expires_at
-        });
-    } catch (err) {
-        log.error({ err }, 'Refresh error');
-        return res.status(500).json({
-            error: 'TokenRefreshFailed',
-            message: t('errors.auth.refreshFailed', req.locale)
         });
     }
 });
@@ -349,15 +378,63 @@ router.get('/workspaces', rateLimiter('standard'), requireAuth, async (req, res)
 });
 
 // ============================================================================
-// PATCH /api/auth/workspace — Update current user's workspace (name, whatsapp_number, locale)
+// PATCH /api/auth/workspace — Update the X-Workspace-Id workspace (name, whatsapp_number, locale)
+// Owner/admin only. Scoped by the workspace header: a user with several
+// memberships must never have "first membership wins" pick which one is edited.
 // ============================================================================
-router.patch('/workspace', requireAuth, async (req, res) => {
+router.patch('/workspace', rateLimiter('standard'), requireAuth, requireWorkspace, requireRole('owner', 'admin'), async (req, res) => {
     try {
-        const allowed = ['name', 'whatsapp_number', 'locale'];
+        const allowed = ['name', 'whatsapp_number', 'locale', 'slack_webhook_url', 'telegram_chat_id', 'webhook_url'];
         const updates = {};
         for (const field of allowed) {
             if (req.body[field] !== undefined) {
                 updates[field] = typeof req.body[field] === 'string' ? req.body[field].trim() : req.body[field];
+            }
+        }
+
+        // Slack's incoming-webhook URL is the channel credential — bound its
+        // shape so a mistyped pasted value cannot sit in the column looking
+        // configured. Telegram chat ids are numeric strings (negative for
+        // groups), stored as text.
+        if (updates.slack_webhook_url !== undefined && updates.slack_webhook_url !== null && updates.slack_webhook_url !== ''
+            && !/^https:\/\/hooks\.slack\.com\//.test(updates.slack_webhook_url)) {
+            return res.status(400).json({
+                error: 'InvalidSlackWebhook',
+                message: t('errors.auth.invalidSlackWebhook', req.locale)
+            });
+        }
+        if (updates.telegram_chat_id !== undefined && updates.telegram_chat_id !== null && updates.telegram_chat_id !== ''
+            && !/^-?\d{1,20}$/.test(String(updates.telegram_chat_id))) {
+            return res.status(400).json({
+                error: 'InvalidTelegramChat',
+                message: t('errors.auth.invalidTelegramChat', req.locale)
+            });
+        }
+        // Webhook URLs are POSTed incident payloads containing workspace data —
+        // https only, so the workspace's incident stream cannot leak in
+        // plaintext to a mistyped destination.
+        if (updates.webhook_url !== undefined && updates.webhook_url !== null && updates.webhook_url !== ''
+            && !/^https:\/\/./.test(updates.webhook_url)) {
+            return res.status(400).json({
+                error: 'InvalidWebhookUrl',
+                message: t('errors.auth.invalidWebhookUrl', req.locale)
+            });
+        }
+        // Signing: setting or changing the URL rotates the webhook secret —
+        // the receiver verifies X-Sentinel-Signature against it (see
+        // src/alerts/webhook.js). Clearing the URL clears the secret. An
+        // unchanged URL never rotates (the editor sends the field on every
+        // save — mirroring the custom_domain_token discipline).
+        if (updates.webhook_url !== undefined) {
+            const { data: existing } = await supabaseAdmin
+                .from('workspaces')
+                .select('webhook_url')
+                .eq('id', req.workspace.id)
+                .maybeSingle();
+            if ((existing?.webhook_url || null) !== (updates.webhook_url || null)) {
+                updates.webhook_secret = updates.webhook_url
+                    ? crypto.randomBytes(32).toString('hex')
+                    : null;
             }
         }
         // locale drives notification rendering, so an unsupported value would
@@ -387,26 +464,10 @@ router.patch('/workspace', requireAuth, async (req, res) => {
             });
         }
 
-        // Get workspace via membership (must be owner or admin)
-        const { data: membership, error: memberErr } = await supabaseAdmin
-            .from('memberships')
-            .select('workspace_id, role')
-            .eq('user_id', req.user.id)
-            .in('role', ['owner', 'admin'])
-            .limit(1)
-            .single();
-
-        if (memberErr || !membership) {
-            return res.status(403).json({
-                error: 'CannotUpdateWorkspace',
-                message: t('errors.auth.cannotUpdateWorkspace', req.locale)
-            });
-        }
-
         const { data: workspace, error } = await supabaseAdmin
             .from('workspaces')
             .update(updates)
-            .eq('id', membership.workspace_id)
+            .eq('id', req.workspace.id)
             .select()
             .single();
 
@@ -416,6 +477,15 @@ router.patch('/workspace', requireAuth, async (req, res) => {
                 error: 'WorkspaceNotFound',
                 message: t('errors.admin.workspaceNotFound', req.locale)
             });
+        }
+        // The signing secret surfaces exactly once — when it was just set or
+        // rotated. The GET never returns it.
+        const rotatedSecret = updates.webhook_secret && workspace.webhook_secret === updates.webhook_secret
+            ? updates.webhook_secret
+            : undefined;
+        if (rotatedSecret) {
+            delete workspace.webhook_secret;
+            workspace.webhook_secret_rotated = rotatedSecret;
         }
         return res.status(200).json({ success: true, workspace });
     } catch (err) {
@@ -430,7 +500,7 @@ router.patch('/workspace', requireAuth, async (req, res) => {
 // ============================================================================
 // PATCH /api/auth/profile — Update the caller's own preferences
 // ============================================================================
-router.patch('/profile', requireAuth, async (req, res) => {
+router.patch('/profile', rateLimiter('standard'), requireAuth, async (req, res) => {
     try {
         const { locale } = req.body;
 

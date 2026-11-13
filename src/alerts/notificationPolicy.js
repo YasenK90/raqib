@@ -27,6 +27,9 @@
 const DEFAULT_PREFS = Object.freeze({
     email: true,
     whatsapp: true,
+    slack: true,
+    telegram: true,
+    webhook: true,
     min_severity: 'low',
     quiet_hours: null
 });
@@ -40,7 +43,9 @@ const SUPPRESSION = Object.freeze({
 });
 
 const SEVERITY_ORDER = ['low', 'medium', 'high', 'critical'];
-const CHANNELS = ['email', 'whatsapp'];
+// Order matters for tests and docs only — the policy filters booleans, and
+// dispatch's reachability check decides what is actually sendable.
+const CHANNELS = ['email', 'whatsapp', 'slack', 'telegram', 'webhook'];
 
 const DEFAULT_TIMEZONE = process.env.ALERT_TIMEZONE || 'Asia/Dubai';
 
@@ -51,9 +56,13 @@ const DEFAULT_TIMEZONE = process.env.ALERT_TIMEZONE || 'Asia/Dubai';
 
 const WEEKDAY_TO_ISO = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 };
 
+/** @typedef {{minutes: number, weekday: number|null}} LocalParts */
+
 /**
  * Minutes since local midnight, plus the local ISO weekday, in `timeZone`.
- * @returns {{minutes: number, weekday: number}}
+ * @param {Date} date
+ * @param {string} [timeZone]
+ * @returns {LocalParts}
  */
 function localParts(date, timeZone) {
     const parts = new Intl.DateTimeFormat('en-GB', {
@@ -64,15 +73,25 @@ function localParts(date, timeZone) {
         minute: '2-digit'
     }).formatToParts(date);
 
+    /** @param {string} type @returns {string|undefined} */
     const get = (type) => parts.find(p => p.type === type)?.value;
 
+    const hour = get('hour');
+    const minute = get('minute');
+    const weekdayShort = get('weekday');
     return {
-        minutes: parseInt(get('hour'), 10) * 60 + parseInt(get('minute'), 10),
-        weekday: WEEKDAY_TO_ISO[get('weekday')] ?? null
+        // The formatter is configured for h23 hour + 2-digit minute — both
+        // parts are always present for a real Date.
+        minutes: parseInt(/** @type {string} */ (hour), 10) * 60 + parseInt(/** @type {string} */ (minute), 10),
+        weekday: weekdayShort ? WEEKDAY_TO_ISO[/** @type {keyof typeof WEEKDAY_TO_ISO} */ (weekdayShort)] ?? null : null
     };
 }
 
 /** `"HH:MM"` or `"HH:MM:SS"` to minutes since midnight. */
+/**
+ * @param {string|undefined} value
+ * @returns {number|null}
+ */
 function toMinutes(value) {
     if (typeof value !== 'string') return null;
     const [h, m] = value.split(':');
@@ -86,6 +105,12 @@ function toMinutes(value) {
  * Is `minutes` inside `[start, end)`, where a start after the end means the range
  * crosses midnight?
  */
+/**
+ * @param {number} minutes
+ * @param {number|null} start
+ * @param {number|null} end
+ * @returns {boolean}
+ */
 function inRange(minutes, start, end) {
     if (start === null || end === null) return false;
     if (start === end) return false;
@@ -96,8 +121,10 @@ function inRange(minutes, start, end) {
 
 // ── Maintenance windows ─────────────────────────────────────────────────────
 
+/** @typedef {{ is_active?: boolean, recurrence?: string, starts_at?: string, ends_at?: string, start_time?: string, end_time?: string, timezone?: string, days_of_week?: number[] }} MaintenanceWindow */
+
 /**
- * @param {Object} window — a row from `maintenance_windows`
+ * @param {MaintenanceWindow|null} window — a row from `maintenance_windows`
  * @param {Date} now
  * @returns {boolean}
  */
@@ -117,6 +144,9 @@ function isInMaintenanceWindow(window, now) {
     if (start === null || end === null) return false;
 
     const { minutes, weekday } = localParts(now, window.timezone);
+    // An unresolvable weekday (malformed locale data) means the weekly window
+    // simply does not match today — suppress nothing.
+    if (weekday == null) return false;
     if (!inRange(minutes, start, end)) return false;
 
     if (window.recurrence !== 'weekly') return true;
@@ -134,12 +164,24 @@ function isInMaintenanceWindow(window, now) {
     return days.includes(effectiveWeekday);
 }
 
+/**
+ * @param {MaintenanceWindow[]} windows
+ * @param {Date} now
+ * @returns {MaintenanceWindow|null}
+ */
 function activeWindow(windows, now) {
     return (windows || []).find(w => isInMaintenanceWindow(w, now)) || null;
 }
 
 // ── Quiet hours ─────────────────────────────────────────────────────────────
 
+/** @typedef {{ start?: string, end?: string, timezone?: string, override_critical?: boolean }} QuietHours */
+
+/**
+ * @param {QuietHours|null} quietHours
+ * @param {Date} now
+ * @returns {boolean}
+ */
 function isInQuietHours(quietHours, now) {
     if (!quietHours) return false;
     const start = toMinutes(quietHours.start);
@@ -158,6 +200,11 @@ function isInQuietHours(quietHours, now) {
  * Shallow on purpose: every field is a scalar or the single `quiet_hours` object,
  * and a deep merge would let a domain inherit half a quiet-hours definition —
  * a start time with no end — which is worse than inheriting none of it.
+ */
+/**
+ * @param {Object|null} workspacePrefs
+ * @param {Object|null} domainPrefs
+ * @returns {Object}
  */
 function mergePrefs(workspacePrefs, domainPrefs) {
     return {
@@ -178,8 +225,17 @@ function mergePrefs(workspacePrefs, domainPrefs) {
  * @param {'opened'|'resolved'} [args.event='opened']
  * @returns {{notify: boolean, reason: string, channels: string[], window?: Object}}
  */
+/**
+ * @param {Object} args
+ * @param {{ type: string, severity: string, status: string }} args.incident
+ * @param {Object|null} args.prefs — already merged, from mergePrefs()
+ * @param {MaintenanceWindow[]} args.windows — candidate maintenance windows
+ * @param {Date} args.now
+ * @param {'opened'|'resolved'} [args.event='opened']
+ * @returns {{notify: boolean, reason: string, channels: string[], window?: MaintenanceWindow}}
+ */
 function shouldNotify({ incident, prefs, windows, now, event = 'opened' }) {
-    const merged = prefs || DEFAULT_PREFS;
+    const merged = /** @type {Record<string, any>} */ (prefs || DEFAULT_PREFS);
     const channels = CHANNELS.filter(channel => merged[channel] !== false);
 
     // A window outranks everything. The operator has said they are changing this
