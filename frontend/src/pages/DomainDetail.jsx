@@ -14,6 +14,7 @@ import { queryClient, qk, currentWs } from '../lib/queryClient';
 import { incidentSummary, detectedBy } from '../lib/incidentSummary';
 import { SignalList } from '../components/incidents/SignalList';
 import { BaselineChangeEvidence } from '../components/incidents/BaselineChangeEvidence';
+import { VulnerableStackEvidence } from '../components/incidents/VulnerableStackEvidence';
 import { IncidentEvidence } from '../components/incidents/IncidentEvidence';
 import { IncidentTimeline } from '../components/incidents/IncidentTimeline';
 import { useLocale } from '../contexts/LocaleContext';
@@ -273,6 +274,16 @@ export const DomainDetail = () => {
   const baseline = data?.baseline || null;
   const uptimeDays = data?.uptimeDays || [];
   const latencyByDay = data?.latencyByDay || [];
+  const stackCves = (data?.incidents || [])
+    .filter(i => i.type === 'vulnerable_stack' && i.status !== 'resolved')
+    .map(i => ({
+      cveId: i.details?.cve_id || '',
+      title: i.details?.title || null,
+      cvss: i.details?.cvss ?? null,
+      product: i.details?.product || '',
+      matchedVersion: i.details?.matched_version ?? null,
+      kev: i.details?.kev ?? false,
+    }));
   const phases = data?.phases || null;
 
   // Live updates: an incident event for this domain triggers a refresh —
@@ -598,6 +609,56 @@ export const DomainDetail = () => {
                 </CardContent>
               </Card>
 
+              {/* Stack security — what the fingerprint saw and which known-
+                  exploited CVEs match. Non-KEV advisories render in the same
+                  list without the KEV badge (visible, never pages). */}
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-3">
+                    {t('domains.stackTitle')}
+                    {stackCves.length > 0 && (
+                      <Badge variant={stackCves.some(c => c.kev) ? 'down' : 'warning'} className="ms-auto">
+                        {stackCves.length}
+                      </Badge>
+                    )}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {!domain.stack_baseline && (
+                    <p className="text-sm text-muted-foreground">{t('domains.stackNoProfile')}</p>
+                  )}
+                  {domain.stack_baseline && (
+                    <div className="font-mono text-[0.8rem] text-muted-foreground" dir="ltr">
+                      {[
+                        domain.stack_baseline.cms,
+                        domain.stack_baseline.cmsVersion,
+                        domain.stack_baseline.server,
+                        domain.stack_baseline.poweredBy,
+                      ].filter(Boolean).join(' · ') || '—'}
+                      {domain.stack_baseline.plugins?.length > 0 && (
+                        <p className="mt-1">
+                          {domain.stack_baseline.plugins.map(p => `${p.slug}${p.version ? ` ${p.version}` : ''}`).join(', ')}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  {stackCves.length === 0 && domain.stack_baseline && (
+                    <p className="text-sm text-status-healthy">{t('domains.stackClean')}</p>
+                  )}
+                  {stackCves.map((c) => (
+                    <div key={c.cveId} className="border border-border bg-card px-3 py-2">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <span className="font-mono text-[0.8rem] font-semibold text-foreground" dir="ltr">{c.cveId}</span>
+                        {c.kev && <span className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-status-down">{t('domains.stackKev')}</span>}
+                      </div>
+                      <p className="mt-1 text-[0.8rem] text-muted-foreground" dir="ltr">
+                        {c.product}{c.matchedVersion ? ` ${c.matchedVersion}` : ''}{c.cvss != null ? ` · CVSS ${c.cvss}` : ''}
+                      </p>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+
               <Card>
                 <CardHeader>
                   <div className="flex items-center gap-2">
@@ -733,6 +794,12 @@ export const DomainDetail = () => {
                         {/* Registration-level evidence: nameservers, registrar,
                             expiry — whatever the new detectors recorded. */}
                         <BaselineChangeEvidence incident={incident} />
+
+                        {/* Stack-CVE evidence: the KEV match, its product and
+                            the version the fingerprint saw. */}
+                        {incident.type === 'vulnerable_stack' && (
+                          <VulnerableStackEvidence incident={incident} className="pt-1" />
+                        )}
 
                         <IncidentEvidence
                           incident={incident}

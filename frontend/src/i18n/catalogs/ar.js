@@ -327,6 +327,13 @@ export default {
   // more concretely for a non-specialist.
   'domains.baseline': 'خط الأساس',
   'domains.sslCertificate': 'شهادة SSL',
+  'domains.stackTitle': 'أمان البنية البرمجية',
+  'domains.stackNoProfile': 'لا توجد بصمة برمجية بعد — ستكتمل بعد الفحص القادم.',
+  'domains.stackClean': 'لا توجد ثغرات مستغَلة معروفة في البنية المكتشفة.',
+  'domains.stackKev': 'مستغَلة فعليًا',
+  'incidents.stackEvidence.product': 'المكوّن',
+  'incidents.stackEvidence.kev': 'في فهرس الثغرات المستغَلة المعروفة',
+  'incidents.stackEvidence.hint': 'حدِّث المكوّن إلى إصدار مُصلَح — ستُغلَق الحادثة في الفحص القادم.',
   'domains.incidentHistory': 'سجل الحوادث',
   'domains.settings': 'إعدادات النطاق',
   'domains.placeholder.url': 'https://example.com',

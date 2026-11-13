@@ -169,6 +169,23 @@ function buildReportHtml({ workspace, domains, startDate, endDate, preparedFor =
                 : '')
             : `<li class="none">${escapeHtml(tr('alerts.pdf.noIncidents'))}</li>`;
 
+        // Stack security: the fingerprinted software + any open vulnerable-
+        // stack incidents (KEV). The profile is already on the domain row.
+        const stack = domain.stack_baseline;
+        const stackCves = incidents.filter(i => i.type === 'vulnerable_stack' && i.status !== 'resolved');
+        const stackLines = stackCves.map((i) => {
+            const cve = escapeHtml(i.details?.cve_id || '');
+            const product = escapeHtml(String(i.details?.product || ''));
+            const kev = `<span class="inc-type">${escapeHtml(tr('alerts.pdf.kevFlag'))}</span>`;
+            return `<li><bdo dir="ltr">${cve}</bdo> — <bdo dir="ltr">${product}</bdo> ${kev}</li>`;
+        }).join('')
+            || (stack
+                ? `<li class="none">${escapeHtml(tr('alerts.pdf.stackClean'))}</li>`
+                : `<li class="none">${escapeHtml(tr('alerts.pdf.stackNoProfile'))}</li>`);
+        const stackSummary = stack
+            ? [stack.cms, stack.cmsVersion].filter(Boolean).join(' ') || escapeHtml(tr('alerts.pdf.stackUnknown'))
+            : '';
+
         return `
       <section class="domain">
         <div class="domain-head">
@@ -177,6 +194,8 @@ function buildReportHtml({ workspace, domains, startDate, endDate, preparedFor =
           <span class="status ${statusClass}">${escapeHtml(statusText[status] || status)}</span>
         </div>
         <ul>${incidentLines}</ul>
+        ${stack ? `<p class="stack-line"><span class="k">${escapeHtml(tr('alerts.pdf.stackLabel'))}</span> <bdo dir="ltr">${escapeHtml(stackSummary)}</bdo></p>
+        <ul class="stack-cves">${stackLines}</ul>` : ''}
       </section>`;
     }).join('');
 
@@ -210,6 +229,9 @@ h3 { font-size: 13px; margin: 0 0 10px; font-weight: 600; border-bottom: 1px sol
 .integrity { font-family: 'Report Sans', 'Report Arabic', Arial, sans-serif; font-size: 11px; font-weight: 600; color: var(--gold); margin-inline-start: 8px; }
 .status.ok { color: #047857; } .status.bad { color: #c2410c; } .status.warn { color: #b45309; }
 .domain ul { margin: 6px 0 0; padding-inline-start: 18px; color: var(--muted); font-size: 11px; }
+    .domain .stack-line { margin: 8px 0 2px; font-size: 11px; color: var(--muted); }
+    .domain ul.stack-cves { list-style: none; margin: 2px 0 0; padding-inline-start: 0; }
+    .domain .stack-cves .inc-type { color: #b91c1c; }
 .domain li { margin-bottom: 2px; } .domain li.none { color: #047857; } .domain li.more { font-style: italic; }
 .inc-type { color: var(--ink); font-weight: 600; }
 footer { margin-top: 26px; text-align: center; color: #94a3b8; font-size: 9px; border-top: 1px solid var(--line); padding-top: 10px; }
@@ -358,6 +380,7 @@ async function generateWeeklyReports() {
                 const { data: domains, error: domainErr } = await supabaseAdmin
                     .from('domains')
                     .select(`
+            id, url, last_status, last_checked_at, stack_baseline,
                         id, url, last_status, is_active, last_checked_at,
                         ssl_expiry_at, dns_baseline, whois_baseline,
                         incidents:incident_logs (
