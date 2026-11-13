@@ -14,6 +14,7 @@ const { capturePage } = require('./puppeteer');
 const { computeHash, compareHashes } = require('../native/index');
 const { decodePngToRgba } = require('./image');
 const { processConfirmation } = require('./regions');
+const { extractStackProfile, sameProfile } = require('./stackFingerprint');
 const { publishWorkspaceEvent } = require('../lib/eventBus');
 const observability = require('../config/observability');
 const { fingerprint, compare: compareContent } = require('./content');
@@ -189,7 +190,7 @@ async function pageCheck(url, { baselineHash, baselineContent, log }) {
     // Phase timings: the profile answer to "which phase eats the check
     // budget" lives in the series, not in a hunch about the language.
     const captureStarted = Date.now();
-    const { screenshot, dom, finalUrl } = await capturePage(url);
+    const { screenshot, dom, finalUrl, html } = await capturePage(url);
     const pageMs = Date.now() - captureStarted;
 
     // Puppeteer returns PNG bytes; the hasher wants pixels. Hash the decoded
@@ -209,6 +210,7 @@ async function pageCheck(url, { baselineHash, baselineContent, log }) {
             isDefaced: false,
             signals: [],
             screenshot,
+            html,
             page_ms: pageMs,
             hash_ms: hashMs,
             finalUrl,
@@ -238,6 +240,7 @@ async function pageCheck(url, { baselineHash, baselineContent, log }) {
         isDefaced: comparison.isDefaced,
         signals,
         screenshot,
+        html,
         page_ms: pageMs,
         hash_ms: hashMs,
         finalUrl,
@@ -621,6 +624,22 @@ async function checkDomain(jobData, log) {
         });
         pageMs = result.page_ms ?? null;
         hashMs = result.hash_ms ?? null;
+
+        // Stack fingerprint (migration 36): extracted from data already in
+        // memory — headers + the rendered HTML. Persisted only when changed;
+        // the stack-CVE matcher reads the stored profile.
+        try {
+            const profile = extractStackProfile(result.html, httpResult.headers, null);
+            if (profile && !sameProfile(profile, jobData.stackBaseline)) {
+                const { error: stackErr } = await supabaseAdmin
+                    .from('domains')
+                    .update({ stack_baseline: profile })
+                    .eq('id', domainId);
+                if (stackErr) throw stackErr;
+            }
+        } catch (stackErr) {
+            log.warn({ err: stackErr, domainId }, 'Stack fingerprint update failed');
+        }
 
         if (result.isBaseline) {
             // Upload baseline screenshot to storage

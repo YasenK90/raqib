@@ -379,6 +379,7 @@ router.patch('/:id', async (req, res) => {
                 updates.baseline_screenshot_path = null;
                 updates.dns_baseline = null;
                 updates.whois_baseline = null;
+                updates.stack_baseline = null;
                 updates.last_status = 'pending';
                 updates.consecutive_failures = 0;
             }

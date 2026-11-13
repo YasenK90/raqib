@@ -31,7 +31,7 @@ async function enqueueDueChecks() {
         // checked-first ordering means the tail is exactly who is next due.
         const { data: domains, error } = await supabaseAdmin
             .from('domains')
-            .select('id, url, workspace_id, last_checked_at, consecutive_failures, check_interval, workspace:workspaces!inner(subscription_status)')
+            .select('id, url, workspace_id, last_checked_at, consecutive_failures, check_interval, stack_baseline, workspace:workspaces!inner(subscription_status)')
             .eq('is_active', true)
             .in('workspace.subscription_status', ['trialing', 'active'])
             .order('last_checked_at', { ascending: true, nullsFirst: true })
@@ -75,6 +75,7 @@ async function enqueueDueChecks() {
                 // Baselines are read fresh at check time — a queued job must
                 // compare against the reference as it is when it RUNS.
                 consecutiveFailures: d.consecutive_failures || 0,
+                stackBaseline: d.stack_baseline || null,
                 cycleId: log.bindings().cycleId
             },
             opts: {
