@@ -685,11 +685,26 @@ router.get('/:id/uptime', async (req, res) => {
             ? checkDays.map(x => ({ date: x.date, uptime: x.uptime }))
             : computeUptimeDays(incidents);
 
+        // 24h phase medians — the profiling answer ("which phase eats the
+        // check budget") comes from the series, not a language hunch.
+        const phaseMedian = (key) => {
+            const vals = (checks || [])
+                .filter(c => new Date(c.checked_at) >= new Date(Date.now() - 24 * 60 * 60 * 1000) && c[key] != null)
+                .map(c => c[key]).sort((a, b) => a - b);
+            return vals.length === 0 ? null : vals[Math.floor(vals.length / 2)];
+        };
+
         return res.status(200).json({
             success: true,
             days,
             source: covered ? 'checks' : 'incidents',
             latencyByDay: latencyByDay(checks || [], 30).map(({ date, median }) => ({ date, median })),
+            phases: {
+                httpMs: phaseMedian('http_ms'),
+                sslMs: phaseMedian('ssl_ms'),
+                pageMs: phaseMedian('page_ms'),
+                hashMs: phaseMedian('hash_ms'),
+            },
         });
     } catch (err) {
         log.error({ err, domainId: req.params.id }, 'Uptime history error');

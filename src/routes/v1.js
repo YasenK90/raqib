@@ -126,6 +126,22 @@ router.get('/domains/:id', async (req, res) => {
         const uptime30d = covered ? averageUptime(checkDays) : uptimeAverage(days);
         const latency = latencyByDay(checks || [], 30);
 
+        // Phase breakdown over the last 24h — the profiling answer ("which
+        // phase eats the budget") comes from the series, not a hunch.
+        const phaseMedian = (key) => {
+            const vals = (checks || [])
+                .filter(c => new Date(c.checked_at) >= new Date(Date.now() - 24 * 60 * 60 * 1000) && c[key] != null)
+                .map(c => c[key]).sort((a, b) => a - b);
+            if (vals.length === 0) return null;
+            return vals[Math.floor(vals.length / 2)];
+        };
+        const phases = {
+            httpMs: phaseMedian('http_ms'),
+            sslMs: phaseMedian('ssl_ms'),
+            pageMs: phaseMedian('page_ms'),
+            hashMs: phaseMedian('hash_ms'),
+        };
+
         return res.status(200).json({
             data: {
                 id: domain.id,
@@ -139,6 +155,7 @@ router.get('/domains/:id', async (req, res) => {
                 uptimeByDay: days.map(({ date, uptime }) => ({ date, uptime })),
                 responseTimeMs: medianResponseMs((checks || []).filter(c => new Date(c.checked_at) >= new Date(Date.now() - 24 * 60 * 60 * 1000))),
                 latencyByDay: latency.map(({ date, median }) => ({ date, median })),
+                phases,
                 integrity: {
                     score: scoreForDomain(domain, allInc).score,
                     version: 1,
@@ -228,6 +245,17 @@ router.get('/openapi.json', (_req, res) => {
                         uptime30d: { type: 'number', nullable: true, example: 99.8, description: 'Check-derived where series coverage exists; incident-derived fallback' },
                         responseTimeMs: { type: 'integer', nullable: true, example: 180, description: 'Median healthy-check response time over the last 24h' },
                         latencyByDay: { type: 'array', items: { $ref: '#/components/schemas/LatencyDay' } },
+                        phases: {
+                            type: 'object',
+                            nullable: true,
+                            description: '24h median per pipeline phase (http/ssl/page/hash) — where the check budget goes',
+                            properties: {
+                                httpMs: { type: 'integer', nullable: true },
+                                sslMs: { type: 'integer', nullable: true },
+                                pageMs: { type: 'integer', nullable: true },
+                                hashMs: { type: 'integer', nullable: true },
+                            },
+                        },
                         integrity: { type: 'object', properties: { score: { type: 'integer' }, version: { type: 'integer' } } },
                     },
                 },

@@ -72,7 +72,16 @@ You are handling this yourself; this is the checklist the app actually requires.
 1. **Create the project.** Pick a region near your users (Frankfurt or Bahrain
    for MENA). Save the database password.
 
-2. **Apply migrations, in filename order** — the canonical schema is
+2. **Apply migrations, in filename order** — run the idempotent script
+   (tracks applied files in a `migration_log` table; re-runs are no-ops; each
+   file is one transaction):
+
+   ```bash
+   DATABASE_URL="postgresql://…" ./scripts/apply-migrations.sh          # apply pending
+   ./scripts/apply-migrations.sh --status                               # what's applied/pending
+   ```
+
+   The canonical schema is
    `supabase/migrations/`, **not** `docs/history/db/schema.sql` (that file predates the
    clients→groups rename and has no `profiles` table; applying it produces a
    schema the code cannot run against):

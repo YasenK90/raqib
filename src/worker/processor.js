@@ -186,12 +186,18 @@ function sslCheck(hostname, pinnedIP) {
  */
 async function pageCheck(url, { baselineHash, baselineContent, log }) {
     log.debug('Capturing page');
+    // Phase timings: the profile answer to "which phase eats the check
+    // budget" lives in the series, not in a hunch about the language.
+    const captureStarted = Date.now();
     const { screenshot, dom, finalUrl } = await capturePage(url);
+    const pageMs = Date.now() - captureStarted;
 
     // Puppeteer returns PNG bytes; the hasher wants pixels. Hash the decoded
     // dimensions — the clip height follows the page, not the viewport.
+    const hashStarted = Date.now();
     const { rgba, width, height } = await decodePngToRgba(screenshot);
     const currentHash = computeHash(rgba, width, height);
+    const hashMs = Date.now() - hashStarted;
     const currentContent = dom ? fingerprint(dom, { finalUrl }) : null;
 
     if (!baselineHash) {
@@ -203,6 +209,10 @@ async function pageCheck(url, { baselineHash, baselineContent, log }) {
             isDefaced: false,
             signals: [],
             screenshot,
+        page_ms: pageMs,
+        hash_ms: hashMs,
+            page_ms: pageMs,
+            hash_ms: hashMs,
             finalUrl,
             isBaseline: true
         };
@@ -230,6 +240,8 @@ async function pageCheck(url, { baselineHash, baselineContent, log }) {
         isDefaced: comparison.isDefaced,
         signals,
         screenshot,
+        page_ms: pageMs,
+        hash_ms: hashMs,
         finalUrl,
         isBaseline: false
     };
@@ -289,7 +301,7 @@ async function updateDomainStatus(domainId, status, extra = {}) {
  * @param {string} status
  * @param {{ responseMs?: number, region?: string }} [meta]
  */
-async function recordCheckResult(domainId, status, { responseMs = null, region = null } = {}) {
+async function recordCheckResult(domainId, status, { responseMs = null, region = null, phases = {} } = {}) {
     observability.observe('sentinel_probe_duration_seconds', 'Probe duration per check outcome',
         { region: region || 'unknown', outcome: status },
         responseMs != null ? responseMs / 1000 : 0);
@@ -298,7 +310,19 @@ async function recordCheckResult(domainId, status, { responseMs = null, region =
     try {
         const { error } = await supabaseAdmin
             .from('check_results')
-            .insert({ domain_id: domainId, status, response_ms: responseMs, region, checked_at: new Date().toISOString() });
+            .insert({
+                domain_id: domainId,
+                status,
+                response_ms: responseMs,
+                region,
+                checked_at: new Date().toISOString(),
+                // Phase timings (migration 35): the profiling answer lives in
+                // the data, not in a language hunch.
+                http_ms: phases.httpMs ?? null,
+                ssl_ms: phases.sslMs ?? null,
+                page_ms: phases.pageMs ?? null,
+                hash_ms: phases.hashMs ?? null,
+            });
         if (error) throw error;
     } catch (err) {
         logger.warn({ err, domainId, status }, 'Check-result insert failed — stats gap');
@@ -445,9 +469,12 @@ async function checkDomain(jobData, log) {
 
     // SSL check only for HTTPS domains
     const parsed = new URL(url);
+    let sslMs = null;
     if (parsed.protocol === 'https:') {
+        const sslStarted = Date.now();
         try {
             sslResult = await sslCheck(parsed.hostname, resolvedIPs?.[0]);
+            sslMs = Date.now() - sslStarted;
             log.debug({ daysRemaining: sslResult.daysRemaining }, 'SSL check complete');
         } catch (err) {
             // valid: null = no observation. An unreachable site is a downtime
@@ -456,6 +483,8 @@ async function checkDomain(jobData, log) {
             // ssl_warning) for every network blip.
             sslResult = { valid: null, error: err.message };
             log.debug({ err }, 'SSL check failed');
+        } finally {
+            sslMs = Date.now() - sslStarted;
         }
     }
 
@@ -556,7 +585,7 @@ async function checkDomain(jobData, log) {
         await updateDomainStatus(domainId, 'down', {
             consecutive_failures: consecutiveFailures + 1
         });
-        await recordCheckResult(domainId, 'down', { region, responseMs });
+        await recordCheckResult(domainId, 'down', { region, responseMs, phases: { httpMs: responseMs, sslMs, pageMs: null, hashMs: null } });
 
         await notifyRecoveries(recoveries, { domainId, url, workspaceId }, log);
 
@@ -577,6 +606,10 @@ async function checkDomain(jobData, log) {
     }
 
     // ── Step 3: Escalate to the page check (visual + content) ───────────
+    // Declared here, outside the try: the capture-failure catch below still
+    // records the check, with null phases (the capture never completed).
+    let pageMs = null;
+    let hashMs = null;
     try {
         // Fetched here rather than carried in the job payload: a fingerprint holds
         // normalised page text, and multiplying that across every queued job would
@@ -588,6 +621,8 @@ async function checkDomain(jobData, log) {
             baselineContent,
             log
         });
+        pageMs = result.page_ms ?? null;
+        hashMs = result.hash_ms ?? null;
 
         if (result.isBaseline) {
             // Upload baseline screenshot to storage
@@ -614,7 +649,7 @@ async function checkDomain(jobData, log) {
                 .eq('id', domainId);
 
             await updateDomainStatus(domainId, 'healthy');
-            await recordCheckResult(domainId, 'healthy', { region, responseMs });
+            await recordCheckResult(domainId, 'healthy', { region, responseMs, phases: { httpMs: responseMs, sslMs, pageMs, hashMs } });
             await notifyRecoveries(recoveries, { domainId, url, workspaceId }, log);
             return { status: 'baseline_set' };
         }
@@ -718,21 +753,21 @@ async function checkDomain(jobData, log) {
             }
 
             await updateDomainStatus(domainId, 'defaced');
-            await recordCheckResult(domainId, 'defaced', { region, responseMs });
+            await recordCheckResult(domainId, 'defaced', { region, responseMs, phases: { httpMs: responseMs, sslMs, pageMs, hashMs } });
             await notifyRecoveries(recoveries, { domainId, url, workspaceId }, log);
             return { status: 'defaced', variance: result.variance, detectedBy };
         }
 
         log.info({ variance: result.variance, signals: verdict.codes }, 'Domain healthy');
         await updateDomainStatus(domainId, 'healthy');
-        await recordCheckResult(domainId, 'healthy', { region, responseMs });
+        await recordCheckResult(domainId, 'healthy', { region, responseMs, phases: { httpMs: responseMs, sslMs, pageMs, hashMs } });
         await notifyRecoveries(recoveries, { domainId, url, workspaceId }, log);
         return { status: 'healthy', variance: result.variance };
 
     } catch (visualErr) {
         log.error({ err: visualErr }, 'Page check failed — marking healthy (inconclusive)');
         await updateDomainStatus(domainId, 'healthy');
-        await recordCheckResult(domainId, 'visual_error', { region, responseMs });
+        await recordCheckResult(domainId, 'visual_error', { region, responseMs, phases: { httpMs: responseMs, sslMs, pageMs, hashMs } });
         await notifyRecoveries(recoveries, { domainId, url, workspaceId }, log);
         return { status: 'visual_error' };
     }

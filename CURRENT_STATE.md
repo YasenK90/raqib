@@ -1405,3 +1405,65 @@ uses the same status vocabulary as the Invoices page. Incidents' delivery
 column hides below md. Deferred with reason: per-item notification read state
 (notifications use a workspace-level read watermark — per-row read_at needs a
 column + API changes; the bell-level behavior is correct today).
+
+### Phases 1-4 — performance stats + core missing items (2026-11-12)
+
+**Phase 1 — the check-outcome time series** (`352ad82`). Migration 33 adds
+`check_results` (one row per terminal check outcome, region + response_ms)
+with a 90-day retention sweep; the worker records on every path and the probe
+path finally carries prom metrics. `src/lib/checkStats.js` (typecheck-clean)
+computes daily latency medians/p95 and — the honesty upgrade — uptime from
+checks where **missing coverage is null, not 100%**: a worker outage no
+longer renders as a perfect day. The public payload (both surfaces), v1
+domain detail (OpenAPI schemas extended), the uptime route and DomainDetail
+(Response-time chart) all expose the stats; status pages show the 24h median
+beside the uptime bars. Also fixed: the SSRF-block path wrote a nonexistent
+`error` column, silently failing that status write.
+
+**Phase 2 — per-item notification reads** (`f42a416`). Migration 34
+notification_reads (per user × incident, own-row RLS). The bell no longer
+marks everything read on open: unread items carry the primary dot, clicking
+marks that one and navigates, mark-all keeps the watermark. Retires the
+twice-deferred item.
+
+**Phase 3 — audit coverage + T-2** (`97b212c`). `auditChange` (fire-and-
+forget) covers every previously-unaudited state change: admin plan flips,
+billing checkout/cancel/reactivate/webhook activation, cron trial expiry/
+cancellation/renewal. T-2 closed: httpCheck follows redirects manually (≤5
+hops, each re-resolved through the SSRF blocklist and pinned); blocked
+targets, over-long chains and bare 3xx are DOWN verdicts. Stale doc rows
+corrected.
+
+**Phase 4 — email deliverability** (`6afe679`). RFC 8058 one-click
+List-Unsubscribe headers on subscriber copies, plain-text parts on every
+email, and the SPF/DKIM/DMARC sending-identity runbook.
+
+### Rust evaluation verdict + the three follow-throughs (2026-11-13)
+
+The Rust-rewrite question was evaluated and REJECTED on the evidence: the
+workload is I/O-bound orchestration with the heavy work outsourced to
+Chromium, the scheduler ceiling (144k checks/day/region) sits comfortably
+inside Node's envelope, and the real costs (BullMQ/Supabase/Puppeteer
+ecosystem re-implementation, 541 tests to port, months of zero feature
+progress at zero-customer stage) dwarf the benefit. The narrow win — PNG
+decode + perceptual hash — already sits behind the `src/native/index.js`
+seam, ready for a napi-rs addon IF profiling ever demands it. Three
+follow-throughs shipped:
+
+1. **Phase timings in the series.** Migration 35 adds http_ms/ssl_ms/page_ms/
+   hash_ms to check_results; pageCheck measures capture and decode+hash
+   internally, the worker measures SSL, and the phases persist on every
+   outcome. v1 /domains/:id returns 24h phase medians (`phases`), and
+   DomainDetail's Response-time card renders the breakdown — "which phase
+   eats the check budget" is now a data question.
+2. **Deploy/merge readiness.** scripts/apply-migrations.sh — idempotent
+   (migration_log table), one transaction per file, stops on failure,
+   --status mode; DEPLOYMENT.md points at it. PR #5 verified MERGEABLE with
+   24 commits; the only red is the account-level Actions block.
+3. **checkJs expands to the policy core.** notificationPolicy.js and
+   prefsValidation.js join the typecheck (12 files, still advisory, zero
+   errors) — types/vendor.d.ts stubs the untyped vendors so tsc doesn't
+   wander into nodemailer's JS. The mail-transport files (~105 implicit-any
+   params) are the documented next step. checkJs caught one real guard on
+   entry: an unresolvable weekday in a weekly maintenance window now
+   suppresses nothing instead of crashing the policy.

@@ -259,6 +259,7 @@ export const DomainDetail = () => {
         baseline: baselineRes?.baseline || null,
         uptimeDays: uptimeRes?.days || [],
         latencyByDay: uptimeRes?.latencyByDay || [],
+        phases: uptimeRes?.phases || null,
       };
     },
   });
@@ -271,6 +272,7 @@ export const DomainDetail = () => {
   const baseline = data?.baseline || null;
   const uptimeDays = data?.uptimeDays || [];
   const latencyByDay = data?.latencyByDay || [];
+  const phases = data?.phases || null;
 
   // Live updates: an incident event for this domain triggers a refresh —
   // polling stays as the fallback, the stream only makes updates sooner.
@@ -470,6 +472,15 @@ export const DomainDetail = () => {
                 </CardTitle>
               </CardHeader>
               <CardContent>
+                {phases && (
+                  <div className="mb-3 flex flex-wrap gap-x-5 gap-y-1 font-mono text-[0.75rem] text-muted-foreground">
+                    {[['http', phases.httpMs], ['ssl', phases.sslMs], ['page', phases.pageMs], ['hash', phases.hashMs]].map(([label, v]) => (
+                      <span key={label}>
+                        {label}: <span className="text-foreground">{v != null ? `${v} ms` : '—'}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
                 {latencyByDay.some(d => d.median != null) ? (
                   <Suspense fallback={<Skeleton className="h-[200px] w-full" />}>
                     <ResponseTimeChart data={latencyByDay} />

@@ -9,6 +9,7 @@
         "resolveJsonModule": true
     },
     "include": [
+        "types/vendor.d.ts",
         "src/lib/integrityScore.js",
         "src/lib/uptime.js",
         "src/lib/validate.js",
@@ -19,7 +20,9 @@
         "src/config/observability.js",
         "src/config/plans.js",
         "src/config/redis.js",
-        "src/config/supabase.js"
+        "src/config/supabase.js",
+        "src/alerts/notificationPolicy.js",
+        "src/alerts/prefsValidation.js"
     ],
     "exclude": [
         "node_modules",
