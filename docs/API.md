@@ -27,7 +27,7 @@ several. Keys belong to exactly one workspace; the subscription must be
 |---|---|
 | `GET /api/v1/domains?page=&limit=` | Monitored domains with status, 30-day uptime, integrity score |
 | `GET /api/v1/domains/:id` | One domain: uptime series (per-day), integrity score + version |
-| `GET /api/v1/incidents?type=&severity=&status=&page=&limit=` | Incident history, newest first |
+| `GET /api/v1/incidents?type=&severity=&status=&page=&limit=` | Incident history, newest first. `type` includes `vulnerable_stack` — the site's fingerprinted software matched a CISA known-exploited vulnerability (details carry the CVE id, matched component and version) |
 | `GET /api/v1/openapi.json` | The OpenAPI 3.0.3 spec for this surface |
 
 Pagination: `page` (1..10,000), `limit` (1..100, default 50) with

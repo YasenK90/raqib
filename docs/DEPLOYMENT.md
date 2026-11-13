@@ -365,6 +365,21 @@ bite here:
   Until both are set, subscriber WhatsApp copies are skipped (logged, not
   failed) — the workspace's own WhatsApp alerts are unaffected.
 
+**Stack-CVE awareness (migration 36).** The worker fingerprints each
+monitored site's software stack (from data the check already captures —
+response headers + rendered HTML — no extra requests) and matches it against
+the CISA KEV catalog (free JSON, no key). A known-exploited match opens one
+`vulnerable_stack` incident and alerts through the normal channels; high/
+critical matches without known exploitation show in the UI and PDF but never
+page. Env:
+
+```env
+CVE_FEED_ENABLED=true          # kill switch (default on)
+CVE_FEED_CRON=0 5 * * *        # daily KEV poll, Dubai time
+KEV_FEED_URL=                  # override the CISA feed URL (optional)
+NVD_API_URL=                   # override the NVD detail API (optional)
+```
+
 **SMTP.** Used for per-incident emails and the weekly PDF report. Gmail requires
 an App Password with 2FA enabled. Verify from inside the container, where DNS
 and egress actually apply:

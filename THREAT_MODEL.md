@@ -95,7 +95,18 @@ certificates.
   outgoing webhooks are documented unsigned; Sentry signs without a replay
   window — Sentinel carries both. Secret rotates on URL change, shown once.
 
-### 3.5 Worker — the hostile-input process
+### 3.4b Detection surface — stack-CVE awareness
+
+The fingerprinter reads the site's own rendered HTML and response headers —
+passive data the check already had, so no new request pattern and no new
+SSRF surface. CVE matching runs against the CISA KEV catalog; the feed is a
+daily JSON download from CISA (a trusted source), parsed defensively and
+upserted by cve_id. Version ranges come from NVD's detail API — the same
+trust tier. A malicious feed response could at worst fabricate an advisory
+match (a false alarm to agencies) — it cannot exfiltrate or modify tenant
+data. KEV-only incidents keep the false-alarm rate near zero.
+
+## 3.5 Worker — the hostile-input process
 - SSRF: target URLs resolve through the blocklisted resolver (v4/v6 RFC1918,
   loopback, link-local, CGNAT, TEST-NET, metadata), HTTP/TLS pinned to
   pre-resolved IPs, Puppeteer request-intercepts navigation and sub-resources.

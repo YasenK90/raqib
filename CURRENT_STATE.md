@@ -1478,3 +1478,33 @@ text part, and two dead imports — fixed in `47f8203`, and the ritual now runs
 with explicit exit checks. Backend + Frontend + Docker all **success** — the
 first fully green CI run on `feat/roadmap-completion` (E2E correctly skips
 without an E2E_BASE_URL variable).
+
+### Stack-CVE awareness (2026-11-13) — the post's thesis, built
+
+The plan from the CSaaS-market post: fingerprint each monitored site's
+software stack, match it against the CISA KEV catalog, and alert the agency
+when a client's site runs something actively exploited. Three commits:
+
+1. **`f75ac42` — fingerprinting.** Migration 36 adds `domains.stack_baseline`
+   (versioned JSONB), the global `advisories` table and widens the incident
+   vocabulary with `vulnerable_stack`. `src/worker/stackFingerprint.js`
+   extracts the profile from data the check pipeline already captures —
+   response headers + rendered HTML, zero extra requests. Unrecognisable
+   sites have no profile (distinguishable from checked-and-clean).
+2. **`481304e` — feed + matcher + incident.** `stackMatch.js` (pure) encodes
+   the noise policy: KEV match = incident (even version-less, honest
+   `matchedVersion: null`); non-KEV high/critical = advisory tier; below high
+   ignored. `cveFeed.js` polls KEV daily, enriches fresh entries with NVD
+   version ranges (paced to the unauthenticated tier), idempotent upserts,
+   de-list demotion, hourly in-memory cache for the per-check matcher.
+   Incident wiring follows the dns_change template: open on new KEV match,
+   resolve into a recovery when the version leaves the profile. The FULL
+   vocabulary fan-out landed (25 touchpoints per the audit checklist), with
+   the drift repair riding along: heartbeat_missed joined
+   AUTO_RESOLVING_TYPES (the audit's live leak — its resolve call returned
+   resolved:false without the set membership).
+3. **`0110ec9` — agency surfaces.** DomainDetail's Stack-security card (the
+   fingerprint + open KEV matches + the advisory tier), a
+   VulnerableStackEvidence view (CVE links to the KEV catalog, matched
+   component/version, fix hint), and a per-domain stack section in the
+   client PDF report (en/ar).
