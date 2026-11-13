@@ -1467,3 +1467,14 @@ follow-throughs shipped:
    params) are the documented next step. checkJs caught one real guard on
    entry: an unresolvable weekday in a weekly maintenance window now
    suppresses nothing instead of crashing the policy.
+
+### CI green (2026-11-13)
+
+The Actions billing block lifted; the first real CI run on the branch caught
+four lint errors the local ritual had masked (validation commands piped lint
+through `tail -1`, hiding eslint's exit code): duplicate page_ms/hash_ms keys
+from a double-applied patch, incident-scope names in the recovery email's
+text part, and two dead imports — fixed in `47f8203`, and the ritual now runs
+with explicit exit checks. Backend + Frontend + Docker all **success** — the
+first fully green CI run on `feat/roadmap-completion` (E2E correctly skips
+without an E2E_BASE_URL variable).
