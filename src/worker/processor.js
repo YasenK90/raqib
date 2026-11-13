@@ -22,7 +22,7 @@ const { notifyIncident } = require('../alerts/dispatch');
 const { BUCKETS, incidentPath, baselinePath, uploadScreenshot } = require('../storage/screenshots');
 const { openOrUpdateIncident, resolveOpenIncident } = require('./incidents');
 const { createJobLogger, logger } = require('../config/logger');
-const { createRedisConnection, QUEUE_NAME, queueNameFor } = require('./queue');
+const { createRedisConnection, queueNameFor } = require('./queue');
 const { WORKER_REGION } = require('./regions');
 
 // ── Configuration ───────────────────────────────────────────────────────────
@@ -71,7 +71,7 @@ function httpCheck(url, { pinnedIP, timeoutMs } = {}) {
                 settled = true;
                 fn(value);
             };
-            const timer = setTimeout(() => {
+            setTimeout(() => {
                 if (req) req.destroy(new Error('HTTP check timed out'));
                 settle(reject, new Error('HTTP check timed out'));
             }, Math.max(1000, deadline - Date.now()));
@@ -209,8 +209,6 @@ async function pageCheck(url, { baselineHash, baselineContent, log }) {
             isDefaced: false,
             signals: [],
             screenshot,
-        page_ms: pageMs,
-        hash_ms: hashMs,
             page_ms: pageMs,
             hash_ms: hashMs,
             finalUrl,

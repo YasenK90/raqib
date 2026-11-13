@@ -2,7 +2,7 @@
 
 const cron = require('node-cron');
 const { supabaseAdmin } = require('../config/supabase');
-const { domainCheckQueue, queueFor } = require('./queue');
+const { queueFor } = require('./queue');
 const { logger, createCycleLogger } = require('../config/logger');
 const { startHeartbeat, recordCycle } = require('./heartbeat');
 

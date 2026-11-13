@@ -362,7 +362,7 @@ async function sendRecoveryEmail(workspace, domain, recovery, opts = {}) {
         to: workspace.email,
         subject: tr('alerts.email.resolved.subject', { type: typeLabel, domain: domain.url }),
         html,
-        text: buildPlainText(`${severityLabel} — ${typeLabel}`, detailLine, domain.url, timestamp),
+        text: buildPlainText(tr('alerts.email.resolved.subject', { type: typeLabel, domain: domain.url }), '', domain.url, timestamp),
     });
 
     log.info(

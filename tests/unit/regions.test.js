@@ -18,7 +18,7 @@ const dbFailure = { current: false };
 
 jest.mock('../../src/config/supabase', () => ({
     supabaseAdmin: {
-        from: jest.fn((table) => {
+        from: jest.fn((_table) => {
             // Honest-enough select: eq filters narrow the seeded rows so a
             // (domain, type) read cannot see another pair's observations.
             const state = { filters: {} };

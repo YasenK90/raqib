@@ -11,9 +11,6 @@
 // too-long stop, the bare-3xx stop, and honest 200s.
 // ============================================================================
 
-const http = require('http');
-const https = require('https');
-
 const mockGet = jest.fn();
 
 jest.mock('http', () => ({ get: (...a) => mockGet(...a) }));
