@@ -227,9 +227,9 @@ describe('worker/incidents — resolveOpenIncident', () => {
 });
 
 describe('worker/incidents — helpers', () => {
-    it('auto-resolves uptime, SSL, DNS-revert and domain-expiry types only', () => {
+    it('auto-resolves the observable types (uptime, SSL, DNS-revert, domain-expiry, heartbeat)', () => {
         expect([...AUTO_RESOLVING_TYPES].sort())
-            .toEqual(['dns_change', 'domain_expiry', 'downtime', 'ssl_expiry', 'ssl_warning']);
+            .toEqual(['dns_change', 'domain_expiry', 'downtime', 'heartbeat_missed', 'ssl_expiry', 'ssl_warning']);
         // Defacement never auto-resolves: the flagged state keeps differing
         // from the baseline until a person settles it. dns_change DOES — a
         // nameserver reverting is observable, like an outage clearing.

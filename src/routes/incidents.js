@@ -60,7 +60,7 @@ router.get('/', async (req, res) => {
         const offset = (page - 1) * limit;
 
         // Whitelist filter values to prevent injection via query params
-        const VALID_TYPES = ['downtime', 'defacement', 'ssl_expiry', 'ssl_warning', 'dns_change', 'domain_expiry', 'whois_change'];
+        const VALID_TYPES = ['downtime', 'defacement', 'ssl_expiry', 'ssl_warning', 'dns_change', 'domain_expiry', 'whois_change', 'vulnerable_stack'];
         const VALID_SEVERITIES = ['low', 'medium', 'high', 'critical'];
         const VALID_STATUSES = ['open', 'acknowledged', 'resolved'];
 

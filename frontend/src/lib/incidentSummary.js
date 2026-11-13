@@ -41,6 +41,9 @@ export function incidentSummary(incident, t) {
         case 'whois_change':
             return t('incidents.whoisChangeSummary');
 
+        case 'vulnerable_stack':
+            return t('incidents.vulnerableStackSummary');
+
         case 'defacement': {
             const detectedBy = details.detected_by;
             const visual = !Array.isArray(detectedBy) || detectedBy.includes('visual_hash');

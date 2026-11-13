@@ -248,6 +248,7 @@ module.exports = {
     'alerts.type.dnsChange': 'تغيير في DNS',
     'alerts.type.domainExpiry': 'انتهاء صلاحية النطاق',
     'alerts.type.whoisChange': 'تغيير في التسجيل',
+    'alerts.type.vulnerableStack': 'برمجية مع ثغرة معروفة',
 
     'alerts.severity.critical': 'حرج',
     'alerts.severity.high': 'مرتفع',

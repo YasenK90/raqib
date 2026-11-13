@@ -29,7 +29,7 @@ const log = logger.child({ component: 'incident-lifecycle' });
 // stored baseline, so a "passing" visual check only happens once somebody has
 // already reset the baseline. Auto-resolving on it would report an automatic
 // recovery that in fact always trails a human action.
-const AUTO_RESOLVING_TYPES = new Set(['downtime', 'ssl_warning', 'ssl_expiry', 'dns_change', 'domain_expiry']);
+const AUTO_RESOLVING_TYPES = new Set(['downtime', 'ssl_warning', 'ssl_expiry', 'dns_change', 'domain_expiry', 'heartbeat_missed']);
 
 const SEVERITY_ORDER = ['low', 'medium', 'high', 'critical'];
 

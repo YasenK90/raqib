@@ -252,6 +252,7 @@ module.exports = {
     'alerts.type.dnsChange': 'DNS change',
     'alerts.type.domainExpiry': 'Domain expired',
     'alerts.type.whoisChange': 'Registration change',
+    'alerts.type.vulnerableStack': 'Vulnerable software',
 
     'alerts.severity.critical': 'Critical',
     'alerts.severity.high': 'High',

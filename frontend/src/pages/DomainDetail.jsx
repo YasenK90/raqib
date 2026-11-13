@@ -52,18 +52,19 @@ function severityStatus(severity) {
   return map[severity] || 'info';
 }
 
-function typeLabel(type) {
-  const map = {
-    downtime: 'Downtime',
-    defacement: 'Defacement',
-    ssl_expiry: 'SSL Expired',
-    ssl_warning: 'SSL Warning',
-    dns_change: 'DNS Change',
-    domain_expiry: 'Domain Expired',
-    whois_change: 'Registration Change',
-  };
-  return map[type] || type.replace(/_/g, ' ');
-}
+// Catalog keys resolved by the caller with t() — the map previously baked
+// English in (the hardcoded-strings finding).
+const TYPE_LABEL_KEY = {
+  downtime: 'incidents.type.downtime',
+  defacement: 'incidents.type.defacement',
+  ssl_expiry: 'incidents.type.sslExpiry',
+  ssl_warning: 'incidents.type.sslWarning',
+  dns_change: 'incidents.type.dnsChange',
+  domain_expiry: 'incidents.type.domainExpiry',
+  whois_change: 'incidents.type.whoisChange',
+  heartbeat_missed: 'incidents.type.heartbeatMissed',
+  vulnerable_stack: 'incidents.type.vulnerableStack',
+};
 
 const INCIDENT_STATE_KEY = {
   open: 'incidents.state.open',
@@ -694,7 +695,7 @@ export const DomainDetail = () => {
                       <div className="min-w-0 flex-1 space-y-2">
                         <div className="flex flex-wrap items-center gap-2">
                           <Badge variant={severityBadge(incident.severity)}>
-                            {typeLabel(incident.type)}
+                            {t(TYPE_LABEL_KEY[incident.type] || 'incidents.type.' + incident.type)}
                           </Badge>
                           <Badge variant={incidentStateVariant(incident.status)}>
                             {t(INCIDENT_STATE_KEY[incident.status] ?? 'incidents.state.open')}

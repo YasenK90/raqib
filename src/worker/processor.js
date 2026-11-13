@@ -15,6 +15,8 @@ const { computeHash, compareHashes } = require('../native/index');
 const { decodePngToRgba } = require('./image');
 const { processConfirmation } = require('./regions');
 const { extractStackProfile, sameProfile } = require('./stackFingerprint');
+const { getAdvisories } = require('./cveFeed');
+const { matchAdvisories } = require('../lib/stackMatch');
 const { publishWorkspaceEvent } = require('../lib/eventBus');
 const observability = require('../config/observability');
 const { fingerprint, compare: compareContent } = require('./content');
@@ -637,8 +639,51 @@ async function checkDomain(jobData, log) {
                     .eq('id', domainId);
                 if (stackErr) throw stackErr;
             }
+
+            // Stack-CVE matching (noise policy: KEV-only incidents). The
+            // matcher reads the hourly advisory cache; a NEW KEV match opens
+            // one incident (the (domain, type) dedup folds repeats), and a
+            // version leaving the profile resolves the open one.
+            const matches = matchAdvisories(
+                profile || jobData.stackBaseline,
+                await getAdvisories()
+            );
+            if (matches.incidents.length > 0) {
+                const match = matches.incidents[0];
+                const incident = await logIncident(jobData, 'vulnerable_stack', 'high', {
+                    cve_id: match.cveId,
+                    title: match.title,
+                    cvss: match.cvss,
+                    product: match.product,
+                    matched_version: match.matchedVersion,
+                    kev: true,
+                });
+                if (incident.isNew) {
+                    log.error({ cve: match.cveId, product: match.product, version: match.matchedVersion }, 'VULNERABLE STACK — known-exploited CVE in the site’s software');
+                    await notifyIncident({
+                        workspaceId,
+                        domainId,
+                        url,
+                        incident: {
+                            id: incident.id,
+                            type: 'vulnerable_stack',
+                            severity: 'high',
+                            status: 'open',
+                            details: { cve_id: match.cveId, title: match.title, product: match.product, matched_version: match.matchedVersion }
+                        }
+                    });
+                } else {
+                    log.info({ cve: match.cveId }, 'Vulnerable stack continues — no repeat alert');
+                }
+            } else {
+                const closed = await resolveOpenIncident({ domainId, type: 'vulnerable_stack' });
+                if (closed.resolved) {
+                    log.info({ domainId }, 'Vulnerable stack resolved — the vulnerable version left the profile');
+                    recoveries.push({ type: 'vulnerable_stack', severity: 'high', incidentId: closed.id });
+                }
+            }
         } catch (stackErr) {
-            log.warn({ err: stackErr, domainId }, 'Stack fingerprint update failed');
+            log.warn({ err: stackErr, domainId }, 'Stack fingerprint/matching failed');
         }
 
         if (result.isBaseline) {
@@ -885,6 +930,8 @@ if (require.main === module) {
     startDnsMonitor();
     const { startWhoisMonitor } = require('./whois');
     startWhoisMonitor();
+    const { startCveFeedCron } = require('./cveFeed');
+    startCveFeedCron();
     const { startHeartbeatMonitor } = require('./heartbeatMonitor');
     startHeartbeatMonitor();
     const { startSelfAlert } = require('./selfAlert');

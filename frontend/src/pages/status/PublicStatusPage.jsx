@@ -57,6 +57,7 @@ const TYPE_KEY = {
     dns_change: 'incidents.type.dnsChange',
     domain_expiry: 'incidents.type.domainExpiry',
     whois_change: 'incidents.type.whoisChange',
+  vulnerable_stack: 'incidents.type.vulnerableStack',
 };
 
 // `byHost` renders the page resolved by the current hostname instead of a

@@ -147,7 +147,7 @@ describe('runEscalationSweep', () => {
         // ssl_warning is a medium-severity heads-up; paging an operator
         // repeatedly about a certificate 13 days out is noise.
         expect(ESCALATION_TYPES).toEqual([
-            'downtime', 'defacement', 'ssl_expiry', 'dns_change', 'domain_expiry', 'whois_change'
+            'downtime', 'defacement', 'ssl_expiry', 'dns_change', 'domain_expiry', 'whois_change', 'vulnerable_stack'
         ]);
         expect(ESCALATION_TYPES).not.toContain('ssl_warning');
     });

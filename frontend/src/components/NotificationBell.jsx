@@ -29,6 +29,7 @@ const TYPE_CONFIG = {
   dns_change:  { variant: 'warning', labelKey: 'incidents.type.dnsChange',  dot: 'warning' },
   domain_expiry: { variant: 'warning', labelKey: 'incidents.type.domainExpiry', dot: 'warning' },
   whois_change:  { variant: 'down',    labelKey: 'incidents.type.whoisChange',   dot: 'down' },
+  vulnerable_stack: { variant: 'down', labelKey: 'incidents.type.vulnerableStack', dot: 'down' },
 };
 
 

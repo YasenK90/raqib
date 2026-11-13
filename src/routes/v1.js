@@ -175,7 +175,7 @@ router.get('/incidents', async (req, res) => {
         const limit = Math.max(1, Math.min(100, parseInt(req.query.limit, 10) || 50));
         const offset = (pageNum - 1) * limit;
 
-        const VALID_TYPES = ['downtime', 'defacement', 'ssl_expiry', 'ssl_warning', 'dns_change', 'domain_expiry', 'whois_change'];
+        const VALID_TYPES = ['downtime', 'defacement', 'ssl_expiry', 'ssl_warning', 'dns_change', 'domain_expiry', 'whois_change', 'vulnerable_stack'];
         const VALID_STATUSES = ['open', 'acknowledged', 'resolved'];
 
         let query = supabaseAdmin

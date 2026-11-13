@@ -33,7 +33,7 @@ const log = logger.child({ component: 'escalation' });
 // Everything else that alerts — including the DNS/WHOIS/registration detectors,
 // whose acceptance is exactly the acknowledgement this sweep waits for — is in.
 const ESCALATION_TYPES = [
-    'downtime', 'defacement', 'ssl_expiry', 'dns_change', 'domain_expiry', 'whois_change'
+    'downtime', 'defacement', 'ssl_expiry', 'dns_change', 'domain_expiry', 'whois_change', 'vulnerable_stack'
 ];
 const AFTER_MINUTES = parseInt(process.env.ESCALATION_AFTER_MINUTES, 10) || 30;
 const MAX_LEVELS = parseInt(process.env.ESCALATION_MAX_LEVELS, 10) || 3;

@@ -353,7 +353,7 @@ router.get('/incidents', async (req, res) => {
         const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 25));
         const offset = (page - 1) * limit;
 
-        const VALID_TYPES = ['downtime', 'defacement', 'ssl_expiry', 'ssl_warning', 'dns_change', 'domain_expiry', 'whois_change'];
+        const VALID_TYPES = ['downtime', 'defacement', 'ssl_expiry', 'ssl_warning', 'dns_change', 'domain_expiry', 'whois_change', 'vulnerable_stack'];
         const VALID_SEVERITIES = ['low', 'medium', 'high', 'critical'];
         const type = VALID_TYPES.includes(req.query.type) ? req.query.type : null;
         const severity = VALID_SEVERITIES.includes(req.query.severity) ? req.query.severity : null;

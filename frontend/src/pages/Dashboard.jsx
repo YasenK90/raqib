@@ -35,6 +35,7 @@ function incidentSeverity(type, status) {
     defacement: 'down',
     ssl_expiry: 'warning',
     ssl_warning: 'warning',
+    vulnerable_stack: 'down',
   };
   return map[type] || 'info';
 }

@@ -26,6 +26,7 @@ const TYPE_KEYS = {
     dns_change: 'alerts.type.dnsChange',
     domain_expiry: 'alerts.type.domainExpiry',
     whois_change: 'alerts.type.whoisChange',
+    vulnerable_stack: 'alerts.type.vulnerableStack',
 };
 
 const SEVERITY_KEYS = {

@@ -40,6 +40,7 @@ const TYPE_KEY = {
   dns_change: 'incidents.type.dnsChange',
   domain_expiry: 'incidents.type.domainExpiry',
   whois_change: 'incidents.type.whoisChange',
+  vulnerable_stack: 'incidents.type.vulnerableStack',
 };
 const STATE_KEY = {
   open: 'incidents.state.open',
@@ -73,7 +74,7 @@ function severityVariant(sev) {
 
 
 function typeVariant(type) {
-  const map = { defacement: 'down', downtime: 'warning', ssl_expiry: 'warning', ssl_warning: 'info' };
+  const map = { defacement: 'down', downtime: 'warning', ssl_expiry: 'warning', ssl_warning: 'info', vulnerable_stack: 'down' };
   return map[type] || 'pending';
 }
 
@@ -250,6 +251,7 @@ export const Incidents = () => {
               <SelectItem value="dns_change">{t('incidents.type.dnsChange')}</SelectItem>
               <SelectItem value="domain_expiry">{t('incidents.type.domainExpiry')}</SelectItem>
               <SelectItem value="whois_change">{t('incidents.type.whoisChange')}</SelectItem>
+              <SelectItem value="vulnerable_stack">{t('incidents.type.vulnerableStack')}</SelectItem>
             </SelectContent>
           </Select>
         </div>
