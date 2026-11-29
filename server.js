@@ -5,7 +5,7 @@ require('dotenv').config();
 
 // Sentry before anything else so earlier requires are covered.
 const observability = require('./src/config/observability');
-observability.initObservability({ serviceName: 'sentinel-api' });
+observability.initObservability({ serviceName: 'raqib-api' });
 
 const crypto = require('crypto');
 const express = require('express');
@@ -91,11 +91,11 @@ app.use((req, res, next) => {
         const seconds = Number(process.hrtime.bigint() - start) / 1e9;
         const route = req.route?.path || req.baseUrl || req.path;
         observability.observe(
-            'sentinel_http_request_duration_seconds',
+            'raqib_http_request_duration_seconds',
             'HTTP duration', { method: req.method, route }, seconds
         );
         observability.inc(
-            'sentinel_http_requests_total', 'HTTP requests',
+            'raqib_http_requests_total', 'HTTP requests',
             { method: req.method, route, status: res.statusCode }
         );
     });

@@ -118,7 +118,7 @@ async function recordOutcome(incidentId, { notified, reason }) {
 
 /** Alert-outcome counter (Prometheus) — no-op when metrics are off. */
 function countAlert(channel, outcome) {
-    observability.inc('sentinel_alerts_total', 'Alert dispatch outcomes', { channel, outcome });
+    observability.inc('raqib_alerts_total', 'Alert dispatch outcomes', { channel, outcome });
 }
 
 /**

@@ -1,4 +1,4 @@
-# Frontend Redesign Plan — Sentinel
+# Frontend Redesign Plan — Raqib
 
 > Created: 2026-03-26
 > Skill used: mblode/agent-skills@ui-design (Product UI track)

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { ThemeProvider, useTheme } from './ThemeContext';
 
 // Theme is a device preference with a pre-paint boot script in index.html.
-// What the provider owns: persistence to localStorage under 'sentinel:theme',
+// What the provider owns: persistence to localStorage under 'raqib:theme',
 // the data-theme attribute (light only — dark is the :root default), and the
 // color-scheme/theme-color metas the boot script also touches.
 
@@ -53,11 +53,11 @@ describe('ThemeContext', () => {
         expect(document.documentElement.dataset.theme).toBe('light');
         expect(document.querySelector('meta[name="color-scheme"]')?.content).toBe('light');
         expect(document.querySelector('meta[name="theme-color"]')?.content).toBe('#F7F4EE');
-        expect(window.localStorage.getItem('sentinel:theme')).toBe('light');
+        expect(window.localStorage.getItem('raqib:theme')).toBe('light');
     });
 
     it('starts light when storage already says light — the boot-script contract', () => {
-        window.localStorage.setItem('sentinel:theme', 'light');
+        window.localStorage.setItem('raqib:theme', 'light');
         render(<ThemeProvider><Probe /></ThemeProvider>);
         expect(screen.getByTestId('current').textContent).toBe('light');
         expect(document.documentElement.dataset.theme).toBe('light');
@@ -74,7 +74,7 @@ describe('ThemeContext', () => {
         expect(screen.getByTestId('current').textContent).toBe('dark');
         expect(document.documentElement.dataset.theme).toBeUndefined();
         expect(document.querySelector('meta[name="color-scheme"]')?.content).toBe('dark');
-        expect(window.localStorage.getItem('sentinel:theme')).toBe('dark');
+        expect(window.localStorage.getItem('raqib:theme')).toBe('dark');
     });
 
     it('survives unavailable localStorage', () => {

@@ -4,7 +4,7 @@
 // Outbound webhook signing
 // ----------------------------------------------------------------------------
 // The envelope POST is a workspace-data payload to a customer-controlled URL —
-// the receiver must be able to authenticate it. Scheme: `X-Sentinel-Signature:
+// the receiver must be able to authenticate it. Scheme: `X-Raqib-Signature:
 // t=<unix-ts>,v1=<hex>` with v1 = HMAC-SHA256(secret, "<t>.<rawBody>") —
 // Sentry's scheme plus a timestamp window (Better Stack ships unsigned
 // webhooks entirely). Pinned here: the shape, the keying, tamper rejection,

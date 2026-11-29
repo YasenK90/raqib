@@ -2,9 +2,9 @@
 -- 31: Outbound webhook signing secret
 -- ----------------------------------------------------------------------------
 -- The outbound webhook channel POSTed an unsigned JSON envelope: a receiver
--- could not authenticate that an incident event came from Sentinel. (Better
+-- could not authenticate that an incident event came from Raqib. (Better
 -- Stack's outgoing webhooks are documented as unsigned; Sentry signs with an
--- HMAC over the raw body — Sentinel ships the Sentry-grade scheme plus a
+-- HMAC over the raw body — Raqib ships the Sentry-grade scheme plus a
 -- timestamp window for replay protection.)
 --
 -- A per-workspace secret is generated when webhook_url is set and rotated

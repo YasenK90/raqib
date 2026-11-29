@@ -1,6 +1,6 @@
-# Local Deployment Guide — Defacement Monitor
+# Local Deployment Guide — Raqib
 
-This guide provides step-by-step instructions for deploying the Defacement Monitor project locally for testing and development.
+This guide provides step-by-step instructions for deploying the Raqib project locally for testing and development.
 
 ## Table of Contents
 
@@ -42,7 +42,7 @@ This approach uses Docker Compose to run all services (Redis, API, Worker, Front
 ### Step 1: Clone and Navigate to Project
 
 ```bash
-cd /home/ashenf4ll/Documents/Projects/defacement-monitor
+cd /home/ashenf4ll/Documents/Projects/raqib
 ```
 
 ### Step 2: Install Dependencies
@@ -154,11 +154,11 @@ docker compose ps
 
 # All services should show "healthy" status
 # Expected services:
-# - sentinel-redis (Redis)
-# - sentinel-api (Express API)
-# - sentinel-worker (BullMQ Worker)
-# - sentinel-frontend (Nginx SPA)
-# - sentinel-caddy (Reverse Proxy)
+# - raqib-redis (Redis)
+# - raqib-api (Express API)
+# - raqib-worker (BullMQ Worker)
+# - raqib-frontend (Nginx SPA)
+# - raqib-caddy (Reverse Proxy)
 ```
 
 ### Step 7: Access the Application
@@ -198,7 +198,7 @@ cd frontend && npm install && cd ..
 In hybrid dev mode the API and worker run on your **host** while Redis runs in
 Docker, so Redis must be reachable at `127.0.0.1:6379` (the `REDIS_URL` set in
 Step 3). The `redis` service in `docker-compose.yml` deliberately publishes no
-host port — in full-Docker mode the API and worker share the `sentinel` network
+host port — in full-Docker mode the API and worker share the `raqib` network
 and reach it at `redis://redis:6379`, so exposing it on the host would be
 needless attack surface.
 
@@ -222,7 +222,7 @@ docker compose up -d redis
 Verify it is reachable from the host:
 
 ```bash
-docker exec sentinel-redis redis-cli ping   # → PONG  (server is alive)
+docker exec raqib-redis redis-cli ping   # → PONG  (server is alive)
 ss -ltn | grep 6379                         # → 127.0.0.1:6379  (host can reach it)
 ```
 
@@ -364,7 +364,7 @@ These are only needed if you want to test specific features:
 
 1. Go to [supabase.com/dashboard](https://supabase.com/dashboard)
 2. Click **New project**
-3. Choose organization, name (e.g., `defacement-monitor`), set password, select region
+3. Choose organization, name (e.g., `raqib`), set password, select region
 4. Click **Create new project** (wait ~2 minutes)
 
 ### Step 2: Deploy Database Schema
@@ -484,9 +484,9 @@ so nothing is listening on `127.0.0.1:6379`. The container being `healthy` does
 
 **Diagnose** — work outward from the container:
 ```bash
-docker exec sentinel-redis redis-cli ping   # server alive?      → PONG
+docker exec raqib-redis redis-cli ping   # server alive?      → PONG
 ss -ltn | grep 6379                         # host listener?     → 127.0.0.1:6379
-docker port sentinel-redis                  # published ports?   → 6379/tcp -> 127.0.0.1:6379
+docker port raqib-redis                  # published ports?   → 6379/tcp -> 127.0.0.1:6379
 ```
 
 If the first succeeds but the second prints nothing, you are missing the port

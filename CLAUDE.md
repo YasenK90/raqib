@@ -1,4 +1,4 @@
-# Implementation Plan: Sentinel UI/UX Redesign — "Dossier" Edition
+# Implementation Plan: Raqib UI/UX Redesign — "Dossier" Edition
 
 **Source spec:** `.omc/specs/deep-interview-ui-redesign.md` + `inspo/Bt6inspo.html` (reference design) + user-provided dual palette swatches
 **Created:** 2026-04-16 · **v2.0 revised:** 2026-07-20
@@ -50,7 +50,7 @@ All work happens on a dedicated feature branch (`feat/ui-redesign`). No merge to
 ## Requirements Summary
 
 ### What We're Building
-A complete visual rebuild of the Sentinel defacement-monitoring frontend in the BT6 "dossier" design language: shadcn/ui + Radix primitives restyled to sharp corners with mono uppercase labeling, JetBrains Mono + Cormorant Garamond + Inter type system, deep-navy surfaces with gold primary accent and orange/amber/steel signal colors, editorial hero layouts on public pages, 1px-rule dossier grids and scroll-reveal inside the app.
+A complete visual rebuild of the Raqib defacement-monitoring frontend in the BT6 "dossier" design language: shadcn/ui + Radix primitives restyled to sharp corners with mono uppercase labeling, JetBrains Mono + Cormorant Garamond + Inter type system, deep-navy surfaces with gold primary accent and orange/amber/steel signal colors, editorial hero layouts on public pages, 1px-rule dossier grids and scroll-reveal inside the app.
 
 ### What We're Preserving (unchanged from v1.1)
 - `frontend/src/contexts/AuthContext.jsx` — auth state, workspace switching (229 lines)
@@ -407,7 +407,7 @@ npx shadcn@latest add button card badge input label select textarea dialog dropd
 ## ADR
 
 ### Decision
-Rebuild the Sentinel frontend in a translated BT6 "dossier" design language — shadcn/ui primitives restyled to sharp-corner, mono-labeled, 1px-rule aesthetics; Cormorant Garamond display + Inter body + JetBrains Mono data; deep-navy surfaces (`#041C32` family) with gold (`#ECB365`) primary and orange/amber/steel (`#FC4100`/`#FFC55A`/`#2C4E80` family) signal colors; full editorial hero register on public/auth pages, translated dossier register inside the app — executed foundation-first with Settings canary, then parallel batches.
+Rebuild the Raqib frontend in a translated BT6 "dossier" design language — shadcn/ui primitives restyled to sharp-corner, mono-labeled, 1px-rule aesthetics; Cormorant Garamond display + Inter body + JetBrains Mono data; deep-navy surfaces (`#041C32` family) with gold (`#ECB365`) primary and orange/amber/steel (`#FC4100`/`#FFC55A`/`#2C4E80` family) signal colors; full editorial hero register on public/auth pages, translated dossier register inside the app — executed foundation-first with Settings canary, then parallel batches.
 
 ### Drivers
 1. User directive: match the BT6 reference with the two supplied palettes (both mandatory)

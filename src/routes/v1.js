@@ -217,7 +217,7 @@ router.get('/openapi.json', (_req, res) => {
     res.status(200).json({
         openapi: '3.0.3',
         info: {
-            title: 'Sentinel Public API',
+            title: 'Raqib Public API',
             version: '1.0.0',
             description: 'Read-only access to your workspace monitors and incidents. Authenticate with `Authorization: Bearer sk_live_…`.',
         },

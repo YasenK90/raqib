@@ -1,6 +1,6 @@
-# Production Deployment Runbook — Sentinel
+# Production Deployment Runbook — Raqib
 
-Everything needed to take Sentinel from a green CI build to a live, TLS-served
+Everything needed to take Raqib from a green CI build to a live, TLS-served
 product with real Supabase, Redis, Tap Payments, WhatsApp, and SMTP — and to
 prove the payment → monitoring → alert path works end to end.
 
@@ -49,15 +49,15 @@ apt install -y git ufw
 ufw allow OpenSSH && ufw allow 80 && ufw allow 443 && ufw --force enable
 
 # Deploy as a non-root user
-adduser --disabled-password --gecos "" sentinel
-usermod -aG docker sentinel
+adduser --disabled-password --gecos "" raqib
+usermod -aG docker raqib
 ```
 
-Then, as `sentinel`:
+Then, as `raqib`:
 
 ```bash
-git clone https://github.com/YasenK90/defacement-monitor.git
-cd defacement-monitor
+git clone https://github.com/YasenK90/raqib.git
+cd raqib
 cp .env.example .env     # you will overwrite every value below
 ```
 
@@ -183,12 +183,12 @@ what stops strangers from burning the Let's Encrypt rate limits of your IP.
 
 The flow a workspace owner follows (also in the Settings editor UI):
 
-1. Set the custom domain in Settings → Status page and save. Sentinel shows
+1. Set the custom domain in Settings → Status page and save. Raqib shows
    a verification token.
 2. Add DNS: either a `CNAME` from `status.clientname.com` →
    `app.yourdomain.com`, or a TXT record
-   `_sentinel-verify.status.clientname.com` with value
-   `sentinel-verify=<token>`.
+   `_raqib-verify.status.clientname.com` with value
+   `raqib-verify=<token>`.
 3. Click **Check DNS** (or wait for the workspace to retry). Once verified,
    the page serves at `https://status.clientname.com/` with its own
    certificate.
@@ -249,7 +249,7 @@ docker compose build --no-cache frontend && docker compose up -d frontend
 ## Step 5 — Bring it up
 
 ```bash
-cd ~/defacement-monitor
+cd ~/raqib
 docker compose build            # first build pulls Chromium; expect 5-10 min
 docker compose up -d
 docker compose ps               # all five services should be healthy
@@ -353,12 +353,12 @@ bite here:
 - **Status-page subscriber copies (WhatsApp)** are template-only by
   construction: business-initiated sends outside the 24h window are rejected
   otherwise. Register ONE template in Meta Business Manager (e.g.
-  `sentinel_incident_alert`, body with four variables in this order:
+  `raqib_incident_alert`, body with four variables in this order:
   `{{1}}` page/workspace name, `{{2}}` monitored domain URL, `{{3}}` incident
   type, `{{4}}` severity), submit it for approval, then set in `.env`:
 
   ```env
-  WHATSAPP_ALERT_TEMPLATE=sentinel_incident_alert
+  WHATSAPP_ALERT_TEMPLATE=raqib_incident_alert
   WHATSAPP_ALERT_TEMPLATE_LANGUAGE=en_US
   ```
 
@@ -553,7 +553,7 @@ Chromium with the same font pairing the web app ships.
 ### Deploying an update
 
 ```bash
-cd ~/defacement-monitor
+cd ~/raqib
 git pull
 docker compose build
 docker compose up -d
@@ -627,7 +627,7 @@ deployment task, not a code change:
    pre-region product.
 
 Verify after the second host is up: both workers log their region at startup,
-`/metrics` on each host carries `sentinel_region_info{region=…}`, and a test
+`/metrics` on each host carries `raqib_region_info{region=…}`, and a test
 domain's downtime alert fires only when both regions agree.
 
 ### Known operational gaps

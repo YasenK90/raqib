@@ -99,7 +99,7 @@ export function PublicStatusPage({ byHost = false } = {}) {
             link.href = logoUrl;
         }
         return () => {
-            document.title = 'Sentinel — Defacement & Uptime Monitor';
+            document.title = 'Raqib — Defacement & Uptime Monitor';
             if (logoUrl && link) link.remove();
         };
     }, [pageTitle, logoUrl]);
@@ -268,7 +268,7 @@ export function PublicStatusPage({ byHost = false } = {}) {
                         <p className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-badge) text-muted-foreground">
                             {t('status.poweredBy')}
                             {' '}
-                            <span className="text-primary">Sentinel</span>
+                            <span className="text-primary">Raqib</span>
                             {' · '}
                             {formatDate(new Date(), visitorLocale)}
                         </p>

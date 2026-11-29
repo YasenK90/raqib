@@ -220,7 +220,7 @@ export function StatusPageEditor() {
                             <div className="border border-status-warning bg-status-warning/10 p-3">
                                 <p className="text-[0.8rem] text-foreground">{t('status.editor.dnsInstructions')}</p>
                                 <code dir="ltr" className="mt-2 block overflow-x-auto bg-background px-2 py-1 font-mono text-[0.75rem] text-foreground">
-                                    _sentinel-verify.{customDomain} TXT "{customDomainToken}"
+                                    _raqib-verify.{customDomain} TXT "{customDomainToken}"
                                 </code>
                             </div>
                         )}

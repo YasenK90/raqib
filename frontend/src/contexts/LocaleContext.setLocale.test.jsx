@@ -64,7 +64,7 @@ describe('setLocale', () => {
     fireEvent.click(screen.getByText('to-ar'));
 
     await waitFor(() =>
-      expect(localStorage.getItem('sentinel:locale')).toBe('ar')
+      expect(localStorage.getItem('raqib:locale')).toBe('ar')
     );
     expect(screen.getByTestId('locale')).toHaveTextContent('ar');
   });

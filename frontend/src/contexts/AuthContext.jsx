@@ -5,7 +5,7 @@ import { queryClient } from '../lib/queryClient';
 
 const AuthContext = createContext({});
 
-const WS_STORAGE_KEY = 'sentinel_active_workspace';
+const WS_STORAGE_KEY = 'raqib_active_workspace';
 
 // Guard against any supabase-js call hanging forever (e.g. a stuck Web Lock).
 // Resolves to `fallback` if the promise doesn't settle within `ms`.

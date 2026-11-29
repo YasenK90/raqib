@@ -22,7 +22,7 @@ beforeEach(() => {
     jest.clearAllMocks();
     process.env.WHATSAPP_PHONE_NUMBER_ID = '123';
     process.env.WHATSAPP_ACCESS_TOKEN = 'tok';
-    process.env.WHATSAPP_ALERT_TEMPLATE = 'sentinel_incident_alert';
+    process.env.WHATSAPP_ALERT_TEMPLATE = 'raqib_incident_alert';
     delete process.env.WHATSAPP_ALERT_TEMPLATE_LANGUAGE;
     mockAxios.mockResolvedValue({ data: { messages: [{ id: 'wamid.x' }] } });
 });
@@ -45,7 +45,7 @@ describe('sendTemplateAlert', () => {
             to: '+971501234567',
             type: 'template',
             template: {
-                name: 'sentinel_incident_alert',
+                name: 'raqib_incident_alert',
                 language: { code: 'en_US' },
                 components: [{
                     type: 'body',

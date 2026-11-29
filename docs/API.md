@@ -1,4 +1,4 @@
-# Sentinel Public API
+# Raqib Public API
 
 Read-only access to a workspace's monitoring data via workspace API keys.
 The machine-readable spec lives at `GET /api/v1/openapi.json` (key-auth'd
@@ -74,7 +74,7 @@ disappear):
 **Verification.** Every delivery carries:
 
 ```
-X-Sentinel-Signature: t=1760000000,v1=<64-hex>
+X-Raqib-Signature: t=1760000000,v1=<64-hex>
 ```
 
 where `v1 = HMAC_SHA256(webhook_secret, "<t>.<raw-body>")` over the exact raw
@@ -84,7 +84,7 @@ Verify with a constant-time compare and reject timestamps older than 5
 minutes:
 
 ```js
-const [t, v1] = req.headers['x-sentinel-signature'].match(/^t=(\d+),v1=([0-9a-f]{64})$/).slice(1);
+const [t, v1] = req.headers['x-raqib-signature'].match(/^t=(\d+),v1=([0-9a-f]{64})$/).slice(1);
 const expected = crypto.createHmac('sha256', SECRET).update(`${t}.${rawBody}`).digest('hex');
 const fresh = Math.abs(Math.floor(Date.now() / 1000) - Number(t)) <= 300;
 if (fresh && crypto.timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(v1, 'hex'))) {

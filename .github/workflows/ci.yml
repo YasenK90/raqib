@@ -102,10 +102,10 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build API image
-        run: docker build -t sentinel-api .
+        run: docker build -t raqib-api .
 
       - name: Build Frontend image
-        run: docker build -t sentinel-frontend ./frontend
+        run: docker build -t raqib-frontend ./frontend
 
   e2e:
     name: E2E (deployed stack)

@@ -18,8 +18,8 @@ const log = logger.child({ component: 'heartbeat' });
 // carries a TTL of several intervals, which means a dead worker's key expires on
 // its own — absence is the signal, and nothing has to clean up after a crash.
 
-const HEARTBEAT_KEY = 'sentinel:worker:heartbeat';
-const CYCLE_KEY = 'sentinel:worker:last_cycle';
+const HEARTBEAT_KEY = 'raqib:worker:heartbeat';
+const CYCLE_KEY = 'raqib:worker:last_cycle';
 
 const INTERVAL_MS = parseInt(process.env.WORKER_HEARTBEAT_INTERVAL_MS, 10) || 30000;
 // Tolerate two missed writes before calling it dead: a single slow write during

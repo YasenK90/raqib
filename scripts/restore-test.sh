@@ -6,8 +6,8 @@
 # ============================================================================
 set -euo pipefail
 
-BACKUP_DIR="${BACKUP_DIR:-/var/backups/sentinel}"
-TEST_DB="${TEST_DB:-sentinel_restore_test}"
+BACKUP_DIR="${BACKUP_DIR:-/var/backups/raqib}"
+TEST_DB="${TEST_DB:-raqib_restore_test}"
 
 LATEST="$(ls -t "$BACKUP_DIR"/db-*.sql.gz 2>/dev/null | head -1)"
 if [ -z "$LATEST" ]; then echo "[restore-test] no db dump found in $BACKUP_DIR"; exit 1; fi

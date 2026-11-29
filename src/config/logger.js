@@ -10,7 +10,7 @@ const logger = pino({
     ...(process.env.NODE_ENV !== 'production' && {
         transport: { target: 'pino-pretty', options: { colorize: true, translateTime: 'SYS:HH:MM:ss.l' } }
     }),
-    base: { service: 'defacement-monitor' },
+    base: { service: 'raqib' },
     timestamp: pino.stdTimeFunctions.isoTime,
     serializers: {
         err: pino.stdSerializers.err

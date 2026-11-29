@@ -1,4 +1,4 @@
-# Threat Model — Sentinel Defacement Monitor
+# Threat Model — Raqib Defacement Monitor
 
 > Phase 1 Security Audit | 2026-03-08
 >
@@ -8,7 +8,7 @@
 
 ## 1. System Overview
 
-Sentinel is a multi-tenant web application that monitors customer domains for defacement, downtime, and SSL issues. It captures screenshots via headless Chromium, compares perceptual hashes against baselines, and dispatches alerts (WhatsApp, email, PDF reports).
+Raqib is a multi-tenant web application that monitors customer domains for defacement, downtime, and SSL issues. It captures screenshots via headless Chromium, compares perceptual hashes against baselines, and dispatches alerts (WhatsApp, email, PDF reports).
 
 **Stack:** Node.js/Express, Supabase (Postgres + Auth + Storage), Redis/BullMQ, Puppeteer, Tap Payments.
 
@@ -207,7 +207,7 @@ Goal: Activate enterprise plan without payment
 Goal: Access cloud metadata / internal services via SSRF
 ├── 1. DNS rebinding attack
 │   ├── 1a. Register domain with short-TTL DNS
-│   ├── 1b. Add domain to Sentinel monitoring
+│   ├── 1b. Add domain to Raqib monitoring
 │   ├── 1c. DNS returns public IP during SSRF validation
 │   ├── 1d. DNS returns 169.254.169.254 during Puppeteer navigation
 │   └── 1e. Screenshot of metadata endpoint uploaded to public storage

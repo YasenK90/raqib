@@ -38,6 +38,6 @@ describe('locale resolution', () => {
         <Probe />
       </LocaleProvider>
     );
-    expect(localStorage.getItem('sentinel:locale')).toBe('ar');
+    expect(localStorage.getItem('raqib:locale')).toBe('ar');
   });
 });

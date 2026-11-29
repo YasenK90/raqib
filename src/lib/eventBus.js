@@ -5,7 +5,7 @@
 // ----------------------------------------------------------------------------
 // The worker creates/resolves incidents; the API streams them to connected
 // dashboards (SSE). Processes are separate, so Redis pub/sub carries the
-// events: worker publishes to `sentinel:events:ws_{workspaceId}`, the API
+// events: worker publishes to `raqib:events:ws_{workspaceId}`, the API
 // subscribes on behalf of connected clients.
 //
 // Two connections by necessity: an ioredis connection in subscriber mode
@@ -29,7 +29,7 @@ const log = logger.child({ component: 'event-bus' });
  * @param {string} workspaceId
  * @returns {string} the Redis pub/sub channel carrying the workspace's events
  */
-const channelFor = (workspaceId) => `sentinel:events:ws_${workspaceId}`;
+const channelFor = (workspaceId) => `raqib:events:ws_${workspaceId}`;
 
 /** @type {import('ioredis').Redis|null} */
 let subscriber = null;

@@ -271,7 +271,7 @@ module.exports = {
     'alerts.email.label.screenshot': 'Screenshot',
     'alerts.email.screenshotAlt': 'Incident screenshot',
     'alerts.email.cta': 'View in dashboard',
-    'alerts.email.footer': 'Sentinel — automated monitoring alert for {workspace}. Do not reply to this email.',
+    'alerts.email.footer': 'Raqib — automated monitoring alert for {workspace}. Do not reply to this email.',
     'alerts.email.unsubscribe': 'Unsubscribe from these notifications',
     'alerts.email.resolved.badge': 'Resolved',
     'alerts.email.resolved.subject': 'Resolved: {type} — {domain}',

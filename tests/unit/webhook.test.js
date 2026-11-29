@@ -14,7 +14,7 @@ jest.mock('axios', () => ({ post: (...a) => mockAxiosPost(...a) }));
 
 const { buildEnvelope, sendWebhookAlert } = require('../../src/alerts/webhook');
 
-const WORKSPACE = { id: 'ws_1', name: 'Acme', locale: 'en', webhook_url: 'https://hooks.acme.example/sentinel' };
+const WORKSPACE = { id: 'ws_1', name: 'Acme', locale: 'en', webhook_url: 'https://hooks.acme.example/raqib' };
 const DOMAIN = { domainId: 'dom_1', url: 'https://acme.example/' };
 const INCIDENT = { id: 'inc_1', type: 'downtime', severity: 'high', status: 'open', details: { status_code: 503 } };
 
@@ -59,7 +59,7 @@ describe('sendWebhookAlert', () => {
 
         expect(mockAxiosPost).toHaveBeenCalledTimes(1);
         const [url, rawBody, config] = mockAxiosPost.mock.calls[0];
-        expect(url).toBe('https://hooks.acme.example/sentinel');
+        expect(url).toBe('https://hooks.acme.example/raqib');
         // The POST body is the exact raw string the signature covers.
         expect(JSON.parse(rawBody).event).toBe('opened');
         expect(config.headers['Content-Type']).toBe('application/json');

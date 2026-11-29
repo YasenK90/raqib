@@ -4,7 +4,7 @@
 -- Better Stack ships logo/brand-color/Powered-by-removal on paid tiers; the
 -- migration-16 header comment even promised "its own branding (title, logo)"
 -- that never landed. A workspace's clients should see the AGENCY's brand, not
--- Sentinel's.
+-- Raqib's.
 --
 -- logo_url is https-only (CSP img-src permits remote images); brand_color is
 -- a #hex string applied as a page-scoped CSS variable override. Customer

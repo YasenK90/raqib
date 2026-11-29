@@ -11,7 +11,7 @@ import ar from '../i18n/catalogs/ar';
 const CATALOGS = { en, ar };
 const SUPPORTED_LOCALES = ['en', 'ar'];
 const DEFAULT_LOCALE = 'en';
-const STORAGE_KEY = 'sentinel:locale';
+const STORAGE_KEY = 'raqib:locale';
 
 const LocaleContext = createContext(null);
 

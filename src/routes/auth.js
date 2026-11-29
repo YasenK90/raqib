@@ -421,7 +421,7 @@ router.patch('/workspace', rateLimiter('standard'), requireAuth, requireWorkspac
             });
         }
         // Signing: setting or changing the URL rotates the webhook secret —
-        // the receiver verifies X-Sentinel-Signature against it (see
+        // the receiver verifies X-Raqib-Signature against it (see
         // src/alerts/webhook.js). Clearing the URL clears the secret. An
         // unchanged URL never rotates (the editor sends the field on every
         // save — mirroring the custom_domain_token discipline).

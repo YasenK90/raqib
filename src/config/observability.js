@@ -120,45 +120,45 @@ const contentType = client ? client.register.contentType : 'text/plain';
 // ── App metrics (registered once; gauges set per scrape in routes/metrics) ──
 if (client) {
     new client.Counter({
-        name: 'sentinel_info', help: 'Build info',
+        name: 'raqib_info', help: 'Build info',
         registers: [/** @type {*} */ (registry)], labelNames: ['version'],
     });
     new client.Gauge({
-        name: 'sentinel_queue_waiting', help: 'BullMQ waiting jobs',
+        name: 'raqib_queue_waiting', help: 'BullMQ waiting jobs',
         registers: [/** @type {*} */ (registry)],
     });
     new client.Gauge({
-        name: 'sentinel_queue_active', help: 'BullMQ active jobs',
+        name: 'raqib_queue_active', help: 'BullMQ active jobs',
         registers: [/** @type {*} */ (registry)],
     });
     new client.Gauge({
-        name: 'sentinel_worker_heartbeat_age_seconds', help: 'Worker heartbeat age',
+        name: 'raqib_worker_heartbeat_age_seconds', help: 'Worker heartbeat age',
         registers: [/** @type {*} */ (registry)],
     });
     new client.Counter({
-        name: 'sentinel_http_requests_total', help: 'HTTP requests',
+        name: 'raqib_http_requests_total', help: 'HTTP requests',
         registers: [/** @type {*} */ (registry)], labelNames: ['method', 'route', 'status'],
     });
     new client.Histogram({
-        name: 'sentinel_http_request_duration_seconds', help: 'HTTP duration',
+        name: 'raqib_http_request_duration_seconds', help: 'HTTP duration',
         registers: [/** @type {*} */ (registry)], labelNames: ['method', 'route'],
         buckets: [0.05, 0.1, 0.3, 0.5, 1, 3, 5, 10],
     });
     new client.Counter({
-        name: 'sentinel_alerts_total', help: 'Alert dispatch outcomes',
+        name: 'raqib_alerts_total', help: 'Alert dispatch outcomes',
         registers: [/** @type {*} */ (registry)], labelNames: ['channel', 'outcome'],
     });
     new client.Counter({
-        name: 'sentinel_rate_limiter_fallback_total', help: 'Redis-down fallback activations',
+        name: 'raqib_rate_limiter_fallback_total', help: 'Redis-down fallback activations',
         registers: [/** @type {*} */ (registry)],
     });
     new client.Histogram({
-        name: 'sentinel_probe_duration_seconds', help: 'Probe duration per check outcome',
+        name: 'raqib_probe_duration_seconds', help: 'Probe duration per check outcome',
         registers: [/** @type {*} */ (registry)], labelNames: ['region', 'outcome'],
         buckets: [0.1, 0.25, 0.5, 1, 2, 5, 10, 30, 60],
     });
     new client.Counter({
-        name: 'sentinel_probe_results_total', help: 'Check outcomes',
+        name: 'raqib_probe_results_total', help: 'Check outcomes',
         registers: [/** @type {*} */ (registry)], labelNames: ['region', 'outcome'],
     });
 }

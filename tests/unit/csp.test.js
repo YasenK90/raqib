@@ -35,7 +35,7 @@ describe('CSP policy', () => {
 
     it('ships the theme boot as a same-origin file that only flips light', () => {
         const boot = readFileSync(join(ROOT, 'frontend', 'public', 'theme-boot.js'), 'utf8');
-        expect(boot).toContain("localStorage.getItem('sentinel:theme')");
+        expect(boot).toContain("localStorage.getItem('raqib:theme')");
         expect(boot).toContain("dataset.theme = 'light'");
         expect(boot).not.toMatch(/fetch|XMLHttpRequest|eval|new Function/);
     });

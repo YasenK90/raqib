@@ -70,7 +70,7 @@ function BrandBlock() {
       </div>
       <div className="min-w-0">
         <p className="font-mono text-[0.6875rem] font-semibold uppercase tracking-(--tracking-kicker) text-foreground">
-          Sentinel
+          Raqib
         </p>
         <p className="truncate font-display text-sm italic leading-tight text-muted-foreground">
           {t('nav.tagline')}

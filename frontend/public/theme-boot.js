@@ -3,7 +3,7 @@
 // scriptSrc 'self' allows it with no hash coupling, and Vite never minifies
 // public/ assets, so the bytes cannot drift.
 try {
-  if (localStorage.getItem('sentinel:theme') === 'light') {
+  if (localStorage.getItem('raqib:theme') === 'light') {
     document.documentElement.dataset.theme = 'light';
     var m = document.querySelector('meta[name="color-scheme"]');
     if (m) m.setAttribute('content', 'light');

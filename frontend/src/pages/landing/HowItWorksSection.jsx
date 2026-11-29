@@ -6,7 +6,7 @@ const STEPS = [
   {
     num: "01",
     label: "Add your domains",
-    body: "Point Sentinel at the sites you manage — one at a time or in bulk.",
+    body: "Point Raqib at the sites you manage — one at a time or in bulk.",
   },
   {
     num: "02",

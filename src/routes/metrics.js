@@ -14,13 +14,13 @@ const log = logger.child({ component: 'metrics' });
 const router = express.Router();
 
 // Registered once at module load (idempotent in prom-client).
-observability.inc('sentinel_info', 'Build info', { version: '1.0.0' });
+observability.inc('raqib_info', 'Build info', { version: '1.0.0' });
 
 // Which region THIS process probes from — Prometheus aggregates per-region
 // worker health by summing heartbeat-age gauges over this label.
 try {
     const { WORKER_REGION, isMultiRegion } = require('../worker/regions');
-    observability.inc('sentinel_region_info', 'Probe region of this worker process', { region: WORKER_REGION });
+    observability.inc('raqib_region_info', 'Probe region of this worker process', { region: WORKER_REGION });
     if (isMultiRegion()) {
         logger.info({ region: WORKER_REGION, regions: require('../worker/regions').REGIONS }, 'Multi-region worker metrics labeled');
     }
@@ -32,10 +32,10 @@ router.get('/', async (_req, res) => {
         try {
             const counts = await domainCheckQueue.getJobCounts('waiting', 'active', 'delayed');
             observability.registry
-                .getSingleMetric('sentinel_queue_waiting')
+                .getSingleMetric('raqib_queue_waiting')
                 ?.set(counts.waiting || 0);
             observability.registry
-                .getSingleMetric('sentinel_queue_active')
+                .getSingleMetric('raqib_queue_active')
                 ?.set(counts.active || 0);
         } catch { /* queue unavailable — gauges keep last value */ }
 
@@ -45,7 +45,7 @@ router.get('/', async (_req, res) => {
                 ? (Date.now() - new Date(worker.lastBeat).getTime()) / 1000
                 : -1;
             observability.registry
-                .getSingleMetric('sentinel_worker_heartbeat_age_seconds')
+                .getSingleMetric('raqib_worker_heartbeat_age_seconds')
                 ?.set(ageSec);
         } catch { /* heartbeat unavailable */ }
 

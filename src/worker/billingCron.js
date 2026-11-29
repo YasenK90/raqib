@@ -190,7 +190,7 @@ async function handleRenewal(workspace, jobLog) {
                 threeDSecure: false,
                 save_card: false,
                 description: `Defacement Monitor — ${plan.label} Plan (Auto-renewal, ${cycle})`,
-                statement_descriptor: 'MONITOR-SAAS',
+                statement_descriptor: 'RAQIB',
                 reference: { order: `${workspace.id}::${workspace.plan_tier}::${cycle}` },
                 receipt: { email: true, sms: true },
                 customer: { id: workspace.tap_customer_id },

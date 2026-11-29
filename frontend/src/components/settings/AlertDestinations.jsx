@@ -91,7 +91,7 @@ export function AlertDestinations() {
                             id="dest-webhook"
                             dir="ltr"
                             className="font-mono text-[0.8rem]"
-                            placeholder="https://hooks.yourapp.com/sentinel"
+                            placeholder="https://hooks.yourapp.com/raqib"
                             value={webhookUrl}
                             onChange={(e) => setWebhookUrl(e.target.value)}
                             autoComplete="off"

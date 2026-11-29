@@ -8,7 +8,7 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: true,
-        storageKey: 'sentinel-auth',
+        storageKey: 'raqib-auth',
         // Disable navigator.locks-based locking. supabase-js v2 wraps
         // getSession()/setSession() in a Web Lock; if a lock is ever held
         // (multi-tab, StrictMode double-mount, or a stuck lock) the call hangs

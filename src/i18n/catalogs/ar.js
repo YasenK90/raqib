@@ -267,7 +267,7 @@ module.exports = {
     'alerts.email.label.screenshot': 'لقطة الشاشة',
     'alerts.email.screenshotAlt': 'لقطة شاشة للحادث',
     'alerts.email.cta': 'العرض في لوحة التحكم',
-    'alerts.email.footer': 'Sentinel — تنبيه مراقبة تلقائي لـ {workspace}. يرجى عدم الرد على هذه الرسالة.',
+    'alerts.email.footer': 'Raqib — تنبيه مراقبة تلقائي لـ {workspace}. يرجى عدم الرد على هذه الرسالة.',
     'alerts.email.unsubscribe': 'إلغاء الاشتراك في هذه الإشعارات',
     'alerts.email.resolved.badge': 'تم الحل',
     'alerts.email.resolved.subject': 'تم الحل: {type} — {domain}',

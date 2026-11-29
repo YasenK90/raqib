@@ -44,18 +44,18 @@ ENV PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium-browser
 ENV NODE_ENV=production
 
 # Non-root user
-RUN addgroup -g 1001 -S sentinel && adduser -S sentinel -u 1001 -G sentinel
+RUN addgroup -g 1001 -S raqib && adduser -S raqib -u 1001 -G raqib
 
 # Copy deps + the built addon + source
-COPY --from=deps --chown=sentinel:sentinel /app/node_modules ./node_modules
-COPY --from=deps --chown=sentinel:sentinel /app/src/native/build/Release/hasher.node /app/src/native/build/Release/hasher.node
-COPY --chown=sentinel:sentinel package.json ./
-COPY --chown=sentinel:sentinel server.js ./
-COPY --chown=sentinel:sentinel src/ ./src/
+COPY --from=deps --chown=raqib:raqib /app/node_modules ./node_modules
+COPY --from=deps --chown=raqib:raqib /app/src/native/build/Release/hasher.node /app/src/native/build/Release/hasher.node
+COPY --chown=raqib:raqib package.json ./
+COPY --chown=raqib:raqib server.js ./
+COPY --chown=raqib:raqib src/ ./src/
 # Report fonts — the weekly PDF inlines them as data: URIs
-COPY --chown=sentinel:sentinel fonts/ ./fonts/
+COPY --chown=raqib:raqib fonts/ ./fonts/
 
-USER sentinel
+USER raqib
 EXPOSE 3000
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \

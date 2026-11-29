@@ -77,7 +77,7 @@ async function sendWebhookAlert({ event, domain, incident, workspace }) {
     await axios.post(workspace.webhook_url, rawBody, {
         headers: {
             'Content-Type': 'application/json',
-            ...(signature ? { 'X-Sentinel-Signature': signature } : {}),
+            ...(signature ? { 'X-Raqib-Signature': signature } : {}),
         },
         timeout: 10000,
     });

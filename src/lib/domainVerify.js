@@ -5,8 +5,8 @@
 // ----------------------------------------------------------------------------
 // A status page can be served from the agency's own hostname. Ownership is
 // proven by DNS before Caddy will issue a certificate for it: either a CNAME
-// pointing at the Sentinel app host, or a TXT record
-// (_sentinel-verify.<domain>) carrying the page's verification token.
+// pointing at the Raqib app host, or a TXT record
+// (_raqib-verify.<domain>) carrying the page's verification token.
 //
 // Both checks are read-only DNS lookups through the OS resolver — the same
 // discipline as the SSRF/WHOIS resolvers. NXDOMAIN/absence returns
@@ -47,7 +47,7 @@ function withTimeout(promise, ms, label) {
  *
  * @param {Object} args
  * @param {string} args.domain — the custom domain (lowercased, no scheme)
- * @param {string} args.appHost — the Sentinel app hostname CNAMEs point at
+ * @param {string} args.appHost — the Raqib app hostname CNAMEs point at
  * @param {string} args.token — the page's custom_domain_token (exact TXT value)
  * @returns {Promise<{verified: boolean, method: 'cname'|'txt'|null, error?: string}>}
  */
@@ -62,9 +62,9 @@ async function verifyDomainOwnership({ domain, appHost, token }) {
     }
 
     try {
-        const txts = await withTimeout(resolveTxt(`_sentinel-verify.${domain}`), DNS_TIMEOUT_MS, 'TXT');
+        const txts = await withTimeout(resolveTxt(`_raqib-verify.${domain}`), DNS_TIMEOUT_MS, 'TXT');
         const flat = (txts || []).flat().map(/** @param {string} t */ (t) => t.trim().toLowerCase());
-        if (flat.includes(`sentinel-verify=${String(token).toLowerCase()}`)) {
+        if (flat.includes(`raqib-verify=${String(token).toLowerCase()}`)) {
             return { verified: true, method: 'txt' };
         }
     } catch {

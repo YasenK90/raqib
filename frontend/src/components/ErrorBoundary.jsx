@@ -35,7 +35,7 @@ export class ErrorBoundary extends React.Component {
                 <div className="flex min-h-screen items-center justify-center bg-background px-6">
                     <div className="max-w-md text-center">
                         <p className="font-mono text-[0.6875rem] uppercase tracking-(--tracking-kicker) text-primary">
-                            Sentinel
+                            Raqib
                         </p>
                         <h1 className="mt-3 font-display text-3xl font-medium text-foreground">
                             {this.props.title || 'Something went wrong'}

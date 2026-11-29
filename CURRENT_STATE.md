@@ -1,4 +1,4 @@
-# Current State — Sentinel (Defacement & Uptime Monitor)
+# Current State — Raqib (Defacement & Uptime Monitor)
 
 > Snapshot updated **2026-10-28**. (The 2026-10-18 snapshot and every dated
 > section below are kept as history; this block is the live state.)
@@ -504,7 +504,7 @@ with every destination configured.
 `:root[data-theme="light"]` block — a warm paper register with the gold
 primary darkened ~20 points for WCAG contrast on white, and every signal and
 chart colour deepened one step. `ThemeContext` (LocaleContext-shaped:
-`sentinel:theme` storage key, memoised, throwing hook) drives
+`raqib:theme` storage key, memoised, throwing hook) drives
 `data-theme`, `color-scheme` and `theme-color`; a pre-paint boot script
 (`public/theme-boot.js`, a same-origin file — no inline scripts, so the CSP
 stays hash-free and exception-free; guard tests pin both sides) avoids a dark
@@ -609,7 +609,7 @@ The last un-gated tracked item is closed. **22 suites / 100 frontend tests**
 New behavioural suites for the six pages where silent regressions would cost
 the most:
 
-* **Domains** — the add-domain payload (the NO_GROUP sentinel must reach the
+* **Domains** — the add-domain payload (the NO_GROUP raqib must reach the
   API as `group_id: null`), delete as a named-consequence confirmation that
   does nothing on the first click, and the error state's retry loop.
 * **Incidents** — the list query contract (`page`/`limit`), a translated label
@@ -821,7 +821,7 @@ status page, and any future consumer now answer from one implementation.
 
 **Frontend.** `/status/:slug` renders outside the auth guard: overall-status
 banner, per-domain rows with a dependency-free 30-day uptime bar (color-stepped
-SVG-free), incident history, and a "Powered by Sentinel" footer. The Settings
+SVG-free), incident history, and a "Powered by Raqib" footer. The Settings
 editor (owner/admin) manages slug, title, publish toggle, and domain
 selection, with a slug suggested from the workspace name on first run. The
 frontend catalog namespace guard was widened once, deliberately, for the new
@@ -976,7 +976,7 @@ SSE suite + status-page subscribe tests), **121/121 frontend**, lint, build,
 and the browser/CSP gate green.
 
 **4a — live incident updates (SSE).** The worker publishes incident events to
-Redis pub/sub (`sentinel:events:ws_{id}`) from `logIncident` and the recovery
+Redis pub/sub (`raqib:events:ws_{id}`) from `logIncident` and the recovery
 path; the API streams them at `GET /api/events/stream` (auth by Bearer,
 narrowable to one domain, 25s keep-alive pings, subscriber connections share
 one Redis subscription connection). The frontend consumes via fetch +
@@ -1101,7 +1101,7 @@ A workspace can now serve its public status page from its own hostname.
 over published+verified domains for the lookup paths.
 
 **Ownership proof.** `src/lib/domainVerify.js` — CNAME at the app host OR a
-TXT record `_sentinel-verify.<domain>` carrying `sentinel-verify=<token>`,
+TXT record `_raqib-verify.<domain>` carrying `raqib-verify=<token>`,
 both through the OS resolver with a 5s timeout. Absence returns
 `{ verified: false }` — "not yet" is the normal state while records
 propagate, not an error. The losing timeout side is cleared (no dangling
@@ -1352,7 +1352,7 @@ deliberately: certificate and registrar data are globally authoritative).
 The suspected path `continue`s the sweep — one unresolved domain no longer
 aborts the rest. Downtime incidents carry `response_ms` (probe latency from
 the region's vantage) in details. `/metrics` gains a
-`sentinel_region_info{region}` label; DEPLOYMENT.md gains the "Adding a
+`raqib_region_info{region}` label; DEPLOYMENT.md gains the "Adding a
 second region" runbook (deploy → CHECK_REGIONS both hosts → WORKER_REGION
 per host → shared Supabase, per-host Redis).
 
@@ -1379,8 +1379,8 @@ insert matches, and the counter degrades fail-local. `receipt_url` (migration
 roster + counts, delete, resend-confirmation (Better Stack API parity).
 
 **Phase 2 — security + docs** (`8d155b0`). Outbound webhooks signed
-`X-Sentinel-Signature: t=<ts>,v1=HMAC(secret,"t.body")` (Better Stack ships
-unsigned; Sentry has no replay window — Sentinel beats both; migration 31,
+`X-Raqib-Signature: t=<ts>,v1=HMAC(secret,"t.body")` (Better Stack ships
+unsigned; Sentry has no replay window — Raqib beats both; migration 31,
 secret shown once, rotated on URL change). Limiters on the five uncovered
 routes + a 5-stream SSE cap per user. Lockout fail-local; groups UUID
 validation; oncall roster derived from auth/profiles (not the request body),

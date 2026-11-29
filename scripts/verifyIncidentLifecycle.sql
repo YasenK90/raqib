@@ -7,7 +7,7 @@
 -- committed so the claim is repeatable rather than a one-off manual check.
 --
 -- Run against a database with migration 5 applied:
---   docker exec -i supabase_db_sentinel-local \
+--   docker exec -i supabase_db_raqib-local \
 --     psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
 --     -f /path/to/verifyIncidentLifecycle.sql
 --

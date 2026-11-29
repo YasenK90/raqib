@@ -49,7 +49,7 @@ describe('verifyDomainOwnership', () => {
     it('verifies by TXT record when there is no CNAME', async () => {
         mockResolveTxt.mockImplementation((_d, cb) => cb(null, [
             ['something-else=1'],
-            ['Sentinel-Verify=TOK'], // flat() + lowercase normalisation
+            ['Raqib-Verify=TOK'], // flat() + lowercase normalisation
         ]));
 
         const result = await verifyDomainOwnership({
@@ -60,7 +60,7 @@ describe('verifyDomainOwnership', () => {
 
         expect(result).toEqual({ verified: true, method: 'txt' });
         // The lookup targets the underscore-prefixed verification name.
-        expect(mockResolveTxt).toHaveBeenCalledWith('_sentinel-verify.status.client.com', expect.any(Function));
+        expect(mockResolveTxt).toHaveBeenCalledWith('_raqib-verify.status.client.com', expect.any(Function));
     });
 
     it('fails closed when neither record exists', async () => {
@@ -88,7 +88,7 @@ describe('verifyDomainOwnership', () => {
     });
 
     it('rejects a TXT token that does not match the page token', async () => {
-        mockResolveTxt.mockImplementation((_d, cb) => cb(null, [['sentinel-verify=wrong-token']]));
+        mockResolveTxt.mockImplementation((_d, cb) => cb(null, [['raqib-verify=wrong-token']]));
 
         const result = await verifyDomainOwnership({
             domain: 'status.client.com',

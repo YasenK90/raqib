@@ -83,7 +83,7 @@ const WORKSPACE = {
     whatsapp_number: '+971500000000',
     slack_webhook_url: 'https://hooks.slack.com/services/T0000/B0000/x',
     telegram_chat_id: '-1001234567890',
-    webhook_url: 'https://hooks.acme.example/sentinel',
+    webhook_url: 'https://hooks.acme.example/raqib',
     alert_prefs: null,
 };
 

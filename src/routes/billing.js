@@ -152,7 +152,7 @@ router.post('/checkout', rateLimiter('strict', 'checkout'), requireAuth, require
             threeDSecure: true,
             save_card: true,
             description: `Defacement Monitor — ${targetPlan.label} Plan (${cycle})`,
-            statement_descriptor: 'MONITOR-SAAS',
+            statement_descriptor: 'RAQIB',
             reference: {
                 order: `${ws.id}::${target_tier}::${cycle}`
             },

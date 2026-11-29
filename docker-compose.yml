@@ -1,5 +1,5 @@
 # ══════════════════════════════════════════════════════════════════════════════
-# Sentinel — Production Docker Compose (Single-VPS Deployment)
+# Raqib — Production Docker Compose (Single-VPS Deployment)
 #
 # Services: Caddy (TLS + reverse proxy) → Frontend (Nginx SPA) + API (Express)
 #           Redis (BullMQ + rate limiting), Worker (BullMQ processor)
@@ -12,7 +12,7 @@ services:
   # ── Redis — BullMQ queues + rate limiting ──
   redis:
     image: redis:7-alpine
-    container_name: sentinel-redis
+    container_name: raqib-redis
     restart: unless-stopped
     volumes:
       - redis_data:/data
@@ -22,7 +22,7 @@ services:
     # instead rejects writes once maxmemory is hit — a loud failure we can see.
     command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction
     networks:
-      - sentinel
+      - raqib
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -35,7 +35,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: sentinel-api
+    container_name: raqib-api
     restart: unless-stopped
     expose:
       - "3000"
@@ -45,7 +45,7 @@ services:
       - PORT=3000
       - REDIS_URL=redis://redis:6379
     networks:
-      - sentinel
+      - raqib
     depends_on:
       redis:
         condition: service_healthy
@@ -63,7 +63,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: sentinel-worker
+    container_name: raqib-worker
     restart: unless-stopped
     command: ["node", "src/worker/processor.js"]
     env_file: .env
@@ -71,7 +71,7 @@ services:
       - NODE_ENV=production
       - REDIS_URL=redis://redis:6379
     networks:
-      - sentinel
+      - raqib
     depends_on:
       redis:
         condition: service_healthy
@@ -101,12 +101,12 @@ services:
         # running on a custom status-page domain and render that instead of
         # the landing. Same value as APP_DOMAIN.
         VITE_APP_DOMAIN: ${APP_DOMAIN}
-    container_name: sentinel-frontend
+    container_name: raqib-frontend
     restart: unless-stopped
     expose:
       - "80"
     networks:
-      - sentinel
+      - raqib
     depends_on:
       api:
         condition: service_healthy
@@ -119,7 +119,7 @@ services:
   # ── Caddy — Reverse Proxy + Automatic HTTPS ──
   caddy:
     image: caddy:2-alpine
-    container_name: sentinel-caddy
+    container_name: raqib-caddy
     restart: unless-stopped
     ports:
       # 443 is required for TLS. Without it Caddy cannot complete an ACME
@@ -136,7 +136,7 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     networks:
-      - sentinel
+      - raqib
     depends_on:
       frontend:
         condition: service_healthy
@@ -149,5 +149,5 @@ volumes:
   caddy_config:
 
 networks:
-  sentinel:
+  raqib:
     driver: bridge

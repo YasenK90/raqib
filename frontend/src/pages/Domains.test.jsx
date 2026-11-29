@@ -7,7 +7,7 @@ import { LocaleProvider } from '../contexts/LocaleContext';
 import { Domains } from './Domains';
 
 // The workhorse list page. What is pinned: the add-domain payload (the NO_GROUP
-// sentinel must reach the API as null, or every new domain lands in no group
+// raqib must reach the API as null, or every new domain lands in no group
 // even when the operator picked one), delete as a named-consequence confirm
 // instead of a silent row action, and the error state offering a retry rather
 // than a dead end.

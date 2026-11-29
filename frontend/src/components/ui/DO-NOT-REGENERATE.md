@@ -1,7 +1,7 @@
 # DO-NOT-REGENERATE — Dossier Restyle Protocol
 
 The shadcn-generated files in this directory have been **edited in place** to the
-Sentinel "dossier" design language (see `CLAUDE.md` → Design Language §4).
+Raqib "dossier" design language (see `CLAUDE.md` → Design Language §4).
 They are OUR component recipes now — shadcn was the scaffolding, not a live dependency.
 
 ## Rule

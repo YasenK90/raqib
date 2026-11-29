@@ -58,7 +58,7 @@ describe('backend catalogs', () => {
     });
 
     it('writes Arabic values in Arabic script', () => {
-        // Latin technical tokens (SSL, URL, X-Workspace-Id, Sentinel) are kept
+        // Latin technical tokens (SSL, URL, X-Workspace-Id, Raqib) are kept
         // deliberately, so require Arabic script to be present rather than
         // requiring Latin to be absent.
         const notArabic = Object.entries(ar)

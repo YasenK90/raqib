@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # ============================================================================
-# Sentinel backup — DB dump + storage-bucket mirror to off-host storage
+# Raqib backup — DB dump + storage-bucket mirror to off-host storage
 # ----------------------------------------------------------------------------
 # Run from cron on the VPS (or a compose sidecar). Requires:
 #   DATABASE_URL      — Supabase Postgres connection string (pg_dump format)
-#   BACKUP_DIR        — local spool directory (default /var/backups/sentinel)
+#   BACKUP_DIR        — local spool directory (default /var/backups/raqib)
 #   BACKUP_S3_*       — S3-compatible off-host target (R2/B2/Wasabi all work
 #                       with the aws CLI: ENDPOINT, ACCESS_KEY_ID, SECRET_ACCESS_KEY, BUCKET)
 #
@@ -14,9 +14,9 @@
 set -euo pipefail
 
 DATABASE_URL="${DATABASE_URL:?DATABASE_URL required}"
-BACKUP_DIR="${BACKUP_DIR:-/var/backups/sentinel}"
+BACKUP_DIR="${BACKUP_DIR:-/var/backups/raqib}"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-S3_TARGET="${BACKUP_S3_TARGET:-}"   # e.g. s3://my-bucket/sentinel
+S3_TARGET="${BACKUP_S3_TARGET:-}"   # e.g. s3://my-bucket/raqib
 
 mkdir -p "$BACKUP_DIR"
 

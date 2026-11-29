@@ -1,16 +1,58 @@
-# React + Vite
+# Raqib — Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+The React single-page app for **Raqib**, a defacement, uptime, and SSL monitoring
+platform for web agencies. This package is the operator console: dashboards, domain and
+incident views, alert settings, billing, an admin area, the public status pages, and the
+marketing landing page.
 
-Currently, two official plugins are available:
+It talks to the Express API in the repository root. For the backend, database, worker,
+and deployment, see the [root README](../README.md).
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+## Stack
 
-## React Compiler
+- **Build**: Vite 7
+- **UI**: React 19, React Router 7, Tailwind CSS v4, shadcn/ui on Radix primitives
+- **Charts**: Recharts
+- **Tests**: Vitest + Testing Library
+- **Design system**: the BT6 "dossier" register — deep-navy surfaces, gold accent, mono
+  kickers, 1px rules. Tokens live in `src/index.css`.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Scripts
 
-## Expanding the ESLint configuration
+| Command | Description |
+|---|---|
+| `npm run dev` | Vite dev server (proxies API calls to the backend) |
+| `npm run build` | Production build to `dist/` |
+| `npm run preview` | Serve the production build locally |
+| `npm run lint` | ESLint |
+| `npm test` | Vitest (single run) |
+| `npm run test:watch` | Vitest watch mode |
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+## Development
+
+```bash
+npm install
+npm run dev
+```
+
+The dev server expects the API at the URL configured in `.env.local` (see the root
+`.env.example`). Start the backend and worker from the repository root with
+`npm run dev` and `npm run worker`.
+
+## Internationalization
+
+The app is fully bilingual (English / Arabic) with `dir`/`lang` switching and logical CSS
+properties. Every user-visible string goes through `t()`; catalogs live in
+`src/i18n/catalogs/`. A test fails the build if user-visible copy bypasses `t()`.
+
+## Structure
+
+```
+src/
+├── pages/            # app pages, admin, landing, status pages
+├── components/ui/    # Dossier design system
+├── components/       # incidents, settings, layout, shared
+├── contexts/         # AuthContext, LocaleContext, ThemeContext
+├── i18n/catalogs/    # en / ar
+└── test/             # Vitest suites
+```

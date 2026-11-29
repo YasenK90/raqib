@@ -1,5 +1,5 @@
 # ══════════════════════════════════════════════════════════════════════════════
-# Sentinel — Caddy Reverse Proxy Configuration
+# Raqib — Caddy Reverse Proxy Configuration
 #
 # The site address is the hostname from $APP_DOMAIN. Caddy's automatic HTTPS only
 # engages when the site address contains a real hostname — a bare `:80` block, as

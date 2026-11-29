@@ -35,7 +35,7 @@ import { toast } from 'sonner';
 // Domains.jsx.legacy (api.domains.list/create/delete + api.groups.list).
 
 // Radix Select treats value="" as "no selection", which would swallow the
-// placeholder and make the option unselectable. Use an explicit sentinel and
+// placeholder and make the option unselectable. Use an explicit raqib and
 // map it back to null on submit.
 const NO_GROUP = '__none__';
 

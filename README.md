@@ -1,6 +1,19 @@
-# Sentinel — Defacement & Uptime Monitor
+<p align="center">
+  <img src="frontend/public/raqib-mark.svg" alt="Raqib" width="96" height="96" />
+</p>
 
-White-labeled B2B micro-SaaS platform for defacement detection, uptime monitoring, and SSL certificate tracking — built for MENA web agencies.
+# Raqib — Defacement & Uptime Monitor
+
+> **Raqib** (رقيب) means *the watcher*. It is a white-labeled B2B micro-SaaS platform for
+> defacement detection, uptime monitoring, and SSL certificate tracking — built for MENA
+> web agencies.
+
+<p>
+  <img alt="Node.js ≥ 22" src="https://img.shields.io/badge/Node.js-%E2%89%A522-339933?logo=node.js&logoColor=white" />
+  <img alt="React 19" src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black" />
+  <img alt="Supabase" src="https://img.shields.io/badge/Supabase-Postgres%20%2B%20Auth%20%2B%20RLS-3ECF8E?logo=supabase&logoColor=white" />
+  <img alt="License: UNLICENSED" src="https://img.shields.io/badge/license-UNLICENSED-lightgrey" />
+</p>
 
 Multi-tenant workspaces with role-based access, a BullMQ monitoring worker, WhatsApp/email/PDF
 alerting, Tap Payments billing, and a React SPA in English and Arabic.
@@ -19,13 +32,28 @@ windows, quiet hours, severity thresholds and per-domain overrides.
 
 For a full feature inventory and the current gap list, see [CURRENT_STATE.md](CURRENT_STATE.md).
 
+## Contents
+
+- [Public API](#public-api)
+- [Tech Stack](#tech-stack)
+- [Quick Start](#quick-start)
+- [Connecting Supabase](#connecting-supabase)
+- [Project Structure](#project-structure)
+- [Scripts](#scripts)
+- [Testing](#testing)
+- [Detection and alerting](#detection-and-alerting)
+- [Internationalization](#internationalization)
+- [Deployment](#deployment)
+- [Roadmap](#roadmap)
+- [License](#license)
+
 ## Public API
 
 The monitoring data is available read-only via workspace API keys
 (`Authorization: Bearer sk_live_…`) at `/api/v1/*` — domains with 30-day
 uptime and integrity scores, incident history, and the OpenAPI spec at
 `/api/v1/openapi.json`. Outbound alert webhooks are HMAC-signed
-(`X-Sentinel-Signature`). See [docs/API.md](docs/API.md) for the full
+(`X-Raqib-Signature`). See [docs/API.md](docs/API.md) for the full
 reference; the security posture lives in [THREAT_MODEL.md](THREAT_MODEL.md).
 
 ## Tech Stack
@@ -77,7 +105,7 @@ For the full containerized path (redis + api + worker + frontend + Caddy), see
 ### Step 1 — Create a Supabase project
 
 1. Go to [supabase.com/dashboard](https://supabase.com/dashboard) and sign in.
-2. Click **New project**, pick an organization, name it (e.g. `defacement-monitor`), set a strong database password, and choose a region close to your users (for MENA: a European or Middle-Eastern region).
+2. Click **New project**, pick an organization, name it (e.g. `raqib`), set a strong database password, and choose a region close to your users (for MENA: a European or Middle-Eastern region).
 3. Wait for provisioning (~2 minutes).
 
 ### Step 2 — Apply the schema
@@ -179,7 +207,7 @@ curl http://localhost:3000/health
 ## Project Structure
 
 ```
-defacement-monitor/
+raqib/
 ├── server.js                # Express API entry point
 ├── docker-compose.yml       # redis, api, worker, frontend, caddy
 ├── Dockerfile / Caddyfile
@@ -244,13 +272,16 @@ defacement-monitor/
 
 ## Testing
 
-Backend: `npm test` runs 34 suites (unit, integration, security) — **406 tests, all passing**. Frontend: `npm test` runs 26 Vitest suites — **112 tests, all passing** — plus a CI verification pass that loads the built app in headless Chromium under the production CSP (`npm run verify:csp`). Redis and Supabase are mocked, so no live services are required.
+Redis and Supabase are mocked, so no live services are required.
 
-Frontend: `cd frontend && npm test` runs 14 Vitest suites (**69 tests, all passing**) —
-locale context, catalog parity, bidi/RTL behaviour, font loading, typography policy, the
-notification bell, the skip-to-content link, the incident evidence rendering, the
-maintenance form, and a hardcoded-string guard that fails the build if user-visible copy
-bypasses `t()`.
+- **Backend** — `npm test` runs **58 Jest suites / 563 tests** across the unit,
+  integration, and security layers.
+- **Frontend** — `cd frontend && npm test` runs **133 Vitest tests** covering locale
+  context, catalog parity, bidi/RTL behaviour, font loading, typography policy, the
+  notification bell, the skip-to-content link, incident evidence rendering, the maintenance
+  form, and a hardcoded-string guard that fails the build if user-visible copy bypasses
+  `t()`. A separate CI pass (`npm run verify:csp`) loads the built app in headless Chromium
+  under the production CSP.
 
 Two things the Jest suite deliberately does not cover, because it mocks Supabase and has
 no real-database harness:

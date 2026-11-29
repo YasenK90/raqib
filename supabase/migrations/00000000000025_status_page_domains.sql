@@ -3,8 +3,8 @@
 -- ----------------------------------------------------------------------------
 -- A published status page can be served from the agency's own hostname
 -- (status.clientname.com). Ownership is proven by DNS: either a CNAME record
--- pointing at the Sentinel app host, or a TXT record
--- (_sentinel-verify.<domain>) carrying the page's verification token.
+-- pointing at the Raqib app host, or a TXT record
+-- (_raqib-verify.<domain>) carrying the page's verification token.
 --
 -- TLS is Caddy on-demand: Caddy asks GET /api/public/domain-check?domain=…
 -- before issuing a certificate (200 = verified + published).

@@ -10,7 +10,7 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from '
 // on a laptop in the sun. (Deliberately independent of AuthProvider: the
 // landing page and login must theme too.)
 
-const STORAGE_KEY = 'sentinel:theme';
+const STORAGE_KEY = 'raqib:theme';
 const SUPPORTED_THEMES = ['dark', 'light'];
 const DEFAULT_THEME = 'dark';
 

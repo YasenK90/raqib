@@ -51,7 +51,7 @@ services:
 
 ```bash
 docker compose up -d redis
-docker exec sentinel-redis redis-cli ping   # → PONG  (server alive)
+docker exec raqib-redis redis-cli ping   # → PONG  (server alive)
 ss -ltn | grep 6379                         # → 127.0.0.1:6379  (reachable from host)
 ```
 
@@ -76,7 +76,7 @@ All passwords: **`password123`**
 
 | Email | Role | Workspace | Plan |
 |---|---|---|---|
-| `apimaster90@gmail.com` | **admin** + owner | Sentinel HQ | Starter (trialing) |
+| `apimaster90@gmail.com` | **admin** + owner | Raqib HQ | Starter (trialing) |
 | `owner@acme.test` | owner | Acme Web Studio | Professional (active) |
 | `owner@nova.test` | owner | Nova Digital | Enterprise (past_due) |
 | `member@acme.test` | member | Acme Web Studio | — |

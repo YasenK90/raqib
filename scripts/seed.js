@@ -24,7 +24,7 @@ const PASSWORD = 'password123';
 
 // ── Seed accounts ────────────────────────────────────────────────────────────
 const USERS = [
-    { email: 'apimaster90@gmail.com', workspaceName: 'Sentinel HQ',     isAdmin: true  },
+    { email: 'apimaster90@gmail.com', workspaceName: 'Raqib HQ',     isAdmin: true  },
     { email: 'owner@acme.test',       workspaceName: 'Acme Web Studio',  isAdmin: false },
     { email: 'owner@nova.test',       workspaceName: 'Nova Digital',     isAdmin: false },
     { email: 'member@acme.test',      workspaceName: null,               isAdmin: false }, // extra member
@@ -252,7 +252,7 @@ async function seed() {
     // 10. Invitations (one pending per workspace)
     console.log('\n── Inserting invitations…');
     await admin.from('invitations').insert([
-        { workspace_id: wsHQ.id,   email: 'analyst@sentinel.test',  role: 'member', token_hash: tokHash(), invited_by: owners['apimaster90@gmail.com'].id, expires_at: daysFromNow(7) },
+        { workspace_id: wsHQ.id,   email: 'analyst@raqib.test',  role: 'member', token_hash: tokHash(), invited_by: owners['apimaster90@gmail.com'].id, expires_at: daysFromNow(7) },
         { workspace_id: wsAcme.id, email: 'designer@acme.test',     role: 'member', token_hash: tokHash(), invited_by: owners['owner@acme.test'].id,       expires_at: daysFromNow(7) },
         { workspace_id: wsNova.id, email: 'contractor@nova.test',   role: 'admin',  token_hash: tokHash(), invited_by: owners['owner@nova.test'].id,        expires_at: daysFromNow(3) },
     ]);
@@ -262,7 +262,7 @@ async function seed() {
     console.log('┌─────────────────────────────────────────────────────────────┐');
     console.log('│  SEEDED ACCOUNTS  (password: password123)                   │');
     console.log('├─────────────────────────────────────────────────────────────┤');
-    console.log('│  apimaster90@gmail.com  — admin + owner of Sentinel HQ      │');
+    console.log('│  apimaster90@gmail.com  — admin + owner of Raqib HQ      │');
     console.log('│  owner@acme.test        — owner of Acme Web Studio           │');
     console.log('│  owner@nova.test        — owner of Nova Digital              │');
     console.log('│  member@acme.test       — member of Acme Web Studio          │');

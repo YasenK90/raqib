@@ -1,6 +1,6 @@
-# Feature Roadmap — Defacement & Uptime Monitor
+# Feature Roadmap — Raqib
 
-Planned features for the web app, grouped by theme and priority. Use this to plan sprints or decide what to build next.
+Planned features for the Raqib web app, grouped by theme and priority. Use this to plan sprints or decide what to build next.
 
 ---
 

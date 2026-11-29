@@ -2,7 +2,7 @@
 # Ports match .env / frontend/.env.local (API 54321, DB 54322, Studio 54323).
 # Docs: https://supabase.com/docs/guides/cli/config
 
-project_id = "sentinel-local"
+project_id = "raqib-local"
 
 [api]
 enabled = true

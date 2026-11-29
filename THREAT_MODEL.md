@@ -1,4 +1,4 @@
-# Threat Model — Sentinel
+# Threat Model — Raqib
 
 **Revision:** 2026-11-08 (full refresh; the 2026-03-08 original is archived at
 `THREAT_MODEL-2026-03.md` — its STRIDE table had drifted in both directions:
@@ -90,10 +90,10 @@ certificates.
   parser and must stay ahead of it.
 
 ### 3.4 Outbound webhooks (alert channel)
-- Signed `X-Sentinel-Signature: t=<ts>,v1=HMAC_SHA256(secret, "t.rawBody")`
+- Signed `X-Raqib-Signature: t=<ts>,v1=HMAC_SHA256(secret, "t.rawBody")`
   (migration 31, `alerts/webhook.js`). Competitive position: Better Stack's
   outgoing webhooks are documented unsigned; Sentry signs without a replay
-  window — Sentinel carries both. Secret rotates on URL change, shown once.
+  window — Raqib carries both. Secret rotates on URL change, shown once.
 
 ### 3.4b Detection surface — stack-CVE awareness
 

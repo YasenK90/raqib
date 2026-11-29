@@ -181,7 +181,7 @@ async function sendTextAlert(phoneNumber, message) {
  * be approved in the Meta Business Manager first; its name and language come
  * from env so operators can match whatever they registered:
  *
- *   WHATSAPP_ALERT_TEMPLATE=sentinel_incident_alert
+ *   WHATSAPP_ALERT_TEMPLATE=raqib_incident_alert
  *   WHATSAPP_ALERT_TEMPLATE_LANGUAGE=en_US
  *
  * The template's body placeholders ({{1}}, {{2}}, …) are filled positionally

@@ -711,7 +711,7 @@ router.post('/status-page/subscribers/:id/resend', rateLimiter('strict', 'status
 
 // POST /api/status-page/custom-domain/verify — DNS ownership proof. The
 // workspace proves it controls the custom hostname (CNAME at the app host or
-// a _sentinel-verify TXT carrying the page token) before the domain is marked
+// a _raqib-verify TXT carrying the page token) before the domain is marked
 // verified — which is also what the Caddy ask endpoint requires before it
 // will let a certificate be issued for the hostname.
 router.post('/status-page/custom-domain/verify', rateLimiter('standard', 'custom-domain-verify'), requireRole('owner', 'admin'), async (req, res) => {

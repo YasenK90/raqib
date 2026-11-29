@@ -60,7 +60,7 @@ jobs:
           username: ${{ secrets.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           script: |
-            cd /opt/sentinel
+            cd /opt/raqib
             docker compose pull
             docker compose up -d
             sleep 15

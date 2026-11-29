@@ -50,7 +50,7 @@ async function alert(subject, body) {
     await transporter.sendMail({
         from: process.env.SMTP_FROM || process.env.SMTP_USER,
         to: process.env.OPS_EMAIL,
-        subject: `[Sentinel] ${subject}`,
+        subject: `[Raqib] ${subject}`,
         text: body,
     });
     await redis.set('self-alert:last-sent', Date.now()).catch(() => {});

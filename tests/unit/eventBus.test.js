@@ -52,7 +52,7 @@ describe('publishWorkspaceEvent', () => {
 
         expect(mockPublish).toHaveBeenCalledTimes(1);
         const [channel, payload] = mockPublish.mock.calls[0];
-        expect(channel).toBe('sentinel:events:ws_ws_1');
+        expect(channel).toBe('raqib:events:ws_ws_1');
         expect(JSON.parse(payload)).toEqual({ type: 'incident.opened', id: 'inc_1' });
     });
 
@@ -63,8 +63,8 @@ describe('publishWorkspaceEvent', () => {
     });
 
     it('channels are namespaced per workspace', () => {
-        expect(bus.channelFor('ws_1')).toBe('sentinel:events:ws_ws_1');
-        expect(bus.channelFor('ws_2')).toBe('sentinel:events:ws_ws_2');
+        expect(bus.channelFor('ws_1')).toBe('raqib:events:ws_ws_1');
+        expect(bus.channelFor('ws_2')).toBe('raqib:events:ws_ws_2');
     });
 });
 
@@ -86,11 +86,11 @@ describe('subscribeWorkspaceEvents', () => {
         expect(instances).toHaveLength(1);
         expect(messageHandlers).toHaveLength(1);
 
-        messageHandlers[0]('sentinel:events:ws_ws_1', JSON.stringify({ type: 'incident.opened' }));
+        messageHandlers[0]('raqib:events:ws_ws_1', JSON.stringify({ type: 'incident.opened' }));
         expect(events).toEqual([{ type: 'incident.opened' }]);
 
         unsubscribe();
-        messageHandlers[0]('sentinel:events:ws_ws_1', JSON.stringify({ type: 'second' }));
+        messageHandlers[0]('raqib:events:ws_ws_1', JSON.stringify({ type: 'second' }));
         expect(events).toEqual([{ type: 'incident.opened' }]);
     });
 
@@ -98,7 +98,7 @@ describe('subscribeWorkspaceEvents', () => {
         const events = [];
         bus.subscribeWorkspaceEvents('ws_1', (e) => events.push(e));
 
-        expect(() => messageHandlers[0]('sentinel:events:ws_ws_1', 'not json{')).not.toThrow();
+        expect(() => messageHandlers[0]('raqib:events:ws_ws_1', 'not json{')).not.toThrow();
         expect(events).toEqual([]);
     });
 
@@ -107,7 +107,7 @@ describe('subscribeWorkspaceEvents', () => {
         bus.subscribeWorkspaceEvents('ws_1', () => { throw new Error('bad handler'); });
         bus.subscribeWorkspaceEvents('ws_1', (e) => seen.push(e));
 
-        messageHandlers[0]('sentinel:events:ws_ws_1', JSON.stringify({ type: 't' }));
+        messageHandlers[0]('raqib:events:ws_ws_1', JSON.stringify({ type: 't' }));
         expect(seen).toEqual([{ type: 't' }]);
     });
 });

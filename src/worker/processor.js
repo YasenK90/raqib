@@ -305,10 +305,10 @@ async function updateDomainStatus(domainId, status, extra = {}) {
  * @param {{ responseMs?: number, region?: string }} [meta]
  */
 async function recordCheckResult(domainId, status, { responseMs = null, region = null, phases = {} } = {}) {
-    observability.observe('sentinel_probe_duration_seconds', 'Probe duration per check outcome',
+    observability.observe('raqib_probe_duration_seconds', 'Probe duration per check outcome',
         { region: region || 'unknown', outcome: status },
         responseMs != null ? responseMs / 1000 : 0);
-    observability.inc('sentinel_probe_results_total', 'Check outcomes',
+    observability.inc('raqib_probe_results_total', 'Check outcomes',
         { region: region || 'unknown', outcome: status });
     try {
         const { error } = await supabaseAdmin
@@ -903,7 +903,7 @@ function startProcessor() {
 // heartbeat is the backstop for a genuinely wedged worker.
 // ============================================================================
 if (require.main === module) {
-    observability.initObservability({ serviceName: 'sentinel-worker' });
+    observability.initObservability({ serviceName: 'raqib-worker' });
     process.on('unhandledRejection', (reason) => {
         observability.captureException(reason, { surface: 'worker-unhandled-rejection' });
         logger.error({ err: reason }, 'Worker: unhandled promise rejection');

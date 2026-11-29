@@ -12,7 +12,7 @@ export function LandingFooter() {
         </div>
       </div>
       <p className="mx-auto mt-8 max-w-6xl text-xs text-muted-foreground">
-        © Sentinel — the defacement watch.
+        © Raqib — the defacement watch.
       </p>
     </footer>
   );
